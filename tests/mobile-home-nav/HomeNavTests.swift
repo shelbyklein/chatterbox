@@ -2393,6 +2393,11 @@ final class HomeNavTests: XCTestCase {
   capture("settings",app)
   app.buttons["Appearance"].tap()
   XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout:5) && app.buttons["Dark"].exists, "Appearance opens inside Settings")
+  let geminiSection = app.staticTexts["GEMINI"]
+  let geminiText = app.staticTexts["Gemini"]
+  for _ in 0..<3 where !(geminiSection.exists || geminiText.exists) { app.swipeUp() }
+  XCTAssertTrue(geminiSection.exists || geminiText.exists, "Appearance has a Gemini color section")
+  capture("appearance",app)
   app.navigationBars.buttons.element(boundBy:0).tap()
   app.buttons["settings-unpair"].tap()
   // On iPhone the confirmation is a popover; its own Unpair button is the question.
