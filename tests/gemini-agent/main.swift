@@ -264,6 +264,49 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let block = (requests().last { $0["method"]?.string == "session/prompt" }?["params"]?["prompt"]?.array ?? []).first { $0["type"]?.string == "image" }
     try check(block?["mimeType"]?.string == "image/png" && (block?["data"]?.string?.isEmpty == false), "a picture goes as an image block")
 
+    // Forking a Gemini chat clears the fork's session so it never shares agy memory with the original.
+    let forkModel = AppModel()
+    var origRec = ConversationRecord(title: "Magazine", model: "opus", effort: "", personality: .neutral)
+    origRec.activeBackend = .gemini
+    origRec.gemini = GeminiSettings(sessionId: "shared-mag-session", model: "gemini-4-neon", effort: "high", mode: "bypass")
+    origRec.geminiHost = HostLink(processID: "gemini-orig-proc", offset: 42, running: false)
+    let firstMsg = DisplayItem(kind: .user, text: "V6 magazine edits")
+    origRec.items = [firstMsg, DisplayItem(kind: .assistant, text: "All V6 magazine edits are done.", phase: .final)]
+    origRec.geminiSeenThrough = firstMsg.id
+    let origSession = forkModel.insertSession(origRec)
+    let forked = forkModel.fork(origSession)!
+    try check(forked.record.gemini?.sessionId == nil && forked.record.geminiHost == nil && forked.record.geminiSeenThrough == nil,
+              "forking a Gemini chat clears its sessionId, host link and seen marker")
+    try check(forked.record.gemini?.model == "gemini-4-neon" && forked.record.gemini?.effort == "high" && forked.record.gemini?.mode == "bypass",
+              "forking preserves Gemini model, effort and mode")
+    try check(origSession.record.gemini?.sessionId == "shared-mag-session",
+              "forking leaves the original chat's Gemini session untouched")
+    forked.send("Now design the cover")
+    try await wait("forked chat reply") { !forked.isRunning && forked.record.gemini?.sessionId?.hasPrefix("fake-session-") == true }
+    let forkPrompt = requests().last { $0["method"]?.string == "session/prompt" }
+    let forkPromptText = (forkPrompt?["params"]?["prompt"]?.array ?? []).compactMap { $0["text"]?.string }.joined(separator: "\n")
+    try check(forked.record.gemini?.sessionId != "shared-mag-session" && forkPromptText.contains("V6 magazine edits") && forkPromptText.contains("Now design the cover"),
+              "a forked Gemini chat opens a brand-new session caught up on its own transcript")
+    forked.shutdown()
+
+    // Startup repair splits any existing chats that accidentally share a Gemini session ID.
+    let splitRuntime = try ConversationRuntime(root: root.appendingPathComponent("split-\(UUID().uuidString.prefix(6))"))
+    var recA = ConversationRecord(title: "2027 Outdoor Magazine", model: "opus", effort: "", personality: .neutral)
+    recA.activeBackend = .gemini
+    recA.gemini = GeminiSettings(sessionId: "dup-session-1", model: "gemini-4-neon", mode: "bypass")
+    var recB = ConversationRecord(title: "2027 Mag Cover", model: "opus", effort: "", personality: .neutral)
+    recB.activeBackend = .gemini
+    recB.gemini = GeminiSettings(sessionId: "dup-session-1", model: "gemini-4-neon", mode: "bypass")
+    var recC = ConversationRecord(title: "Unrelated Gemini", model: "opus", effort: "", personality: .neutral)
+    recC.activeBackend = .gemini
+    recC.gemini = GeminiSettings(sessionId: "unique-session-2", model: "gemini-4-neon", mode: "auto")
+    let sessA = try splitRuntime.insert(recA)
+    let sessB = try splitRuntime.insert(recB)
+    let sessC = try splitRuntime.insert(recC)
+    splitRuntime.splitSharedGeminiSessions()
+    try check(sessA.record.gemini?.sessionId == nil && sessB.record.gemini?.sessionId == nil && sessC.record.gemini?.sessionId == "unique-session-2",
+              "splitSharedGeminiSessions detaches both chats sharing a Gemini session ID while keeping unique ones")
+
     chat.shutdown()
     print("ALL PASS")
 }

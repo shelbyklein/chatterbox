@@ -147,9 +147,10 @@ typealias AppModel=DaemonContext
         guard canFork(s) else{return nil}
         var r=s.record;r.id=UUID();r.title += " (fork)";r.createdAt=Date();r.updatedAt=Date();r.archivedAt=nil;r.forkedFrom=s.id
         if r.convertedProjectFolder != nil { r.sidechatProjectFolder=s.convertedProjectScope;r.convertedProjectFolder=nil }
-        r.currentIssue=nil;r.turnStartedAt=nil;r.backgroundTasks=nil;r.claudeHost=nil;r.codexHost=nil
+        r.currentIssue=nil;r.turnStartedAt=nil;r.backgroundTasks=nil;r.claudeHost=nil;r.codexHost=nil;r.geminiHost=nil
         r.claudeForkPending=r.claudeSessionID != nil ? true:nil
         if let thread=r.codex?.threadId{r.codex?.forkFrom=thread;r.codex?.threadId=nil}
+        r.gemini?.sessionId=nil;r.geminiSeenThrough=nil
         for i in r.items.indices{r.items[i].queued=nil;if r.items[i].approvalState == .pending{r.items[i].approvalState = .expired}}
         r.items.append(DisplayItem(kind:.notice,text:"Forked from \(s.title)."))
         return try? runtime.insert(r)
