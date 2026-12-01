@@ -200,7 +200,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let noon = await sweeps.check(now: sweep24_12_30)
     let sweepEvent = DeskInbox.shared.events.last { $0.kind == "email.check" }
     try check(early == 0 && noon == 1 && sweepEvent?.sourceEventID == "sweep:2026-11-24 12" && sweepEvent?.detail.contains("computer use") == true
-              && sweepEvent?.detail.contains("read-only") == true, "at noon on a weekday, one Outlook check is queued, read-only with computer use")
+              && sweepEvent?.detail.contains("read-only") == true && sweepEvent?.detail.contains("Sent Items") == true
+              && sweepEvent?.detail.contains("On hold") == true && sweepEvent?.detail.contains("\"resume\": true") == true,
+              "at noon on a weekday, one Outlook check is queued, read-only with computer use, covering Sent Items and On hold resolution")
     let again1 = await sweeps.check(now: sweep24_12_45), again2 = await sweeps.check(now: sweep24_14_0)
     let three = await sweeps.check(now: sweep24_15_5)
     try check(again1 == 0 && again2 == 0 && three == 1, "each slot is queued once; the next comes at 3")

@@ -19,10 +19,12 @@
   desk ingest FILE [--chat ID]
                     from an active Desk check: commit a JSON manifest of individual items,
                     updates and unavailable sources; print its persisted receipt
-  desk source REF --status STATUS [--from NAME] [--title T] [--url URL] [--task DESK_ID]
+  desk source [REF] --status STATUS [--from NAME] [--title T] [--url URL] [--task DESK_ID] [--resume]
                     what a task's source says now: ClickUp's status ("in progress",
                     "complete"), or an email's "new reply" (--from who wrote it),
-                    "waiting on them" or "answered"
+                    "waiting on them" or "answered". Pass --resume when an On hold /
+                    Waiting for response card is resolved (ClickUp update, reply, or
+                    sent email); REF may be omitted when --task and --resume are given.
   desk list         all stored Desk tasks, including linked and completed work
   desk places       the Studios and projects work can go in
 
@@ -82,12 +84,13 @@ def main():
     add.add_argument("--confidence", choices=["yes", "no"], help="can an agent prepare a reviewable result without Shelby? Final outbound approval is separate.")
     add.add_argument("--reason", help="why: what makes it safe, or what needs Shelby")
     src = commands.add_parser("source", help="report what a task's source (ClickUp, an email) says now")
-    src.add_argument("ref", help="clickup:<task id or link>, or email:<message id>")
+    src.add_argument("ref", nargs="?", help="clickup:<task id or link>, or email:<message id> (optional with --task and --resume)")
     src.add_argument("--status", required=True)
     src.add_argument("--from", dest="reply_from", help="an email's new reply: who wrote it")
     src.add_argument("--title", help="the ClickUp task's name or the email's subject")
     src.add_argument("--url", help="verified web link to the original email or task")
     src.add_argument("--task", help="update only this Desk task ID; also attaches a missing source")
+    src.add_argument("--resume", action="store_true", help="take a resolved On hold card off hold back to Review / To do")
     listing = commands.add_parser("list", help="all stored tasks, including working, review and done")
     listing.add_argument("--json", action="store_true", help="full board including working, review and done source references, for de-duplication")
     ingest = commands.add_parser("ingest", help="commit a source check's individual items and updates")
@@ -148,7 +151,11 @@ def main():
         place = (mine or {}).get("proposed")
         print(f"On the Desk{', proposed for ' + place['name'] if place else ', with no place proposed (Shelby will choose)'}.")
     elif args.command == "source":
-        body = {"action": "origin", "ref": args.ref, "status": args.status}
+        if not args.ref and not args.task:
+            fail("give a source ref (clickup:... or email:...) or --task DESK_ID.")
+        body = {"action": "origin", "status": args.status}
+        if args.ref:
+            body["ref"] = args.ref
         if args.reply_from:
             body["replyFrom"] = args.reply_from
         if args.title:
@@ -157,8 +164,11 @@ def main():
             body["url"] = args.url
         if args.task:
             body["task"] = args.task
+        if args.resume:
+            body["resume"] = True
         service.request("desk", body)
-        print(f"Noted: {args.ref} says {args.status}.")
+        target = args.ref or f"task {args.task}"
+        print(f"Noted: {target} says {args.status}" + (" (resumed from On hold)." if args.resume else "."))
     elif args.command == "remind":
         body = {"action": "remind", "at": args.at, "note": args.note}
         if args.task:
@@ -185,7 +195,14 @@ def main():
             origin = r.get("origin")
             if origin:
                 note += f" (source {origin.get('kind')}:{origin.get('id')}" + (f", {origin['status']}" if origin.get("status") else "") + ")"
-            state = "done" if r.get("completedAt") else "linked to thread" if r.get("chatID") else "to do"
+            if r.get("completedAt"):
+                state = "done"
+            elif r.get("heldAt"):
+                state = "waiting for response" if r.get("heldReason") == "response" else "on hold"
+            elif r.get("chatID"):
+                state = "linked to thread"
+            else:
+                state = "to do"
             print(f"- {r.get('text')} [{state}; {place}; from {r.get('source')}; task {r.get('id')}]{note}")
     else:
         for p in service.request("desk", {"action": "places"}) or []:

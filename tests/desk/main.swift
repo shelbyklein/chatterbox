@@ -1171,6 +1171,33 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         && desk.tasks.first { $0.id == reviewTask.id }?.chatID == review.id
         && desk.tasks.first { $0.id == heldTask.id }?.completedAt != nil,
         "ingestion preserves Review links, On hold confidence and Done progress")
+    // A resolved held card (ClickUp complete/reply, or Shelby's sent email) comes off On hold
+    // back to Review / To do when the update passes resume: true — with or without a source ID.
+    let resolveRun = try checkRun("Resolve waiting cards")
+    let heldWithOriginChat = try runtime.insert(record("Lanyard mockup", items: [DisplayItem(kind: .assistant, text: "Mockup ready.", phase: .final)]))
+    let heldWithOrigin = try desk.add(.init(text: "Prepare lanyard mockup", origin: "clickup:resolve-held-1", confidence: "no", reason: "Waiting on vendor"))
+    try desk.link(heldWithOrigin.id, .init(chatID: heldWithOriginChat.id))
+    try desk.hold(heldWithOrigin.id, reason: "response")
+    let heldNoOrigin = try desk.add(.init(text: "2027 Outdoor Magazine", place: archery.name, confidence: "yes", reason: "Waiting on reply"))
+    try desk.hold(heldNoOrigin.id)
+    let resolveAutoBefore = desk.autoStartOverride
+    desk.autoStartOverride = true
+    let resolveResult = try desk.ingest(.init(items: [], updates: [
+        .init(ref: "clickup:resolve-held-1", status: "complete", resume: true),
+        .init(task: heldNoOrigin.id, status: "Sent reply Dec 1", resume: true),
+    ], unavailable: []), in: resolveRun)
+    desk.autoStartOverride = resolveAutoBefore
+    let resolvedLinked = desk.tasks.first { $0.id == heldWithOrigin.id }!
+    let resolvedUnlinked = desk.tasks.first { $0.id == heldNoOrigin.id }!
+    let resolvedBoard = desk.snapshot()
+    try check(resolveResult.complete && Set(resolveResult.updated) == [heldWithOrigin.id, heldNoOrigin.id]
+        && resolvedLinked.heldAt == nil && resolvedLinked.heldReason == nil && resolvedLinked.origin?.status == "complete"
+        && resolvedBoard.ready?.contains { $0.task == heldWithOrigin.id } == true
+        && resolvedUnlinked.heldAt == nil && resolvedUnlinked.note?.contains("Sent reply Dec 1") == true
+        && resolvedUnlinked.suggested == true && resolvedUnlinked.chatID == nil
+        && resolvedBoard.incoming.contains { $0.id == heldNoOrigin.id },
+        "resolved On hold cards (with or without a source ID) resume to Review / To do without auto-starting")
+    resolveRun.isRunning = false; resolveRun.returnSidequest(to: reporting)
     let receiptReload = DeskStore(file: root.appendingPathComponent("desk.json"))
     try check(receiptReload.sourceCheckResult(sourceRun.id) == result && result.added.allSatisfy { id in receiptReload.tasks.contains { $0.id == id } },
               "receipt and all individual task writes persist together")
