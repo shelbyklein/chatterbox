@@ -44,22 +44,55 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     ModelSelection.startLikeLast(claudeOnly,kind:.chats,requested:.claude)
     try check(claudeOnly.record.backend == .claude && claudeOnly.record.model=="opus","New Claude Session stays on Claude")
 
-    // Amazon Bedrock: profile catalog parsing, SigV4, Converse codec, EventStream -> SSE, and session switching.
+    // Amazon Bedrock: profile catalog parsing (filtering Legacy/EOL + on-demand + image modalities), SigV4, Converse codec, EventStream -> SSE, and session switching.
     let sampleProfiles = """
     {"inferenceProfileSummaries":[
       {"inferenceProfileId":"us.anthropic.claude-sonnet-4-6","inferenceProfileName":"US Anthropic Claude Sonnet 4.6","status":"ACTIVE"},
       {"inferenceProfileId":"global.anthropic.claude-sonnet-4-6","inferenceProfileName":"Global Anthropic Claude Sonnet 4.6","status":"ACTIVE"},
+      {"inferenceProfileId":"us.amazon.ergo-1.0","inferenceProfileName":"US Amazon Ergo 1.0","status":"ACTIVE"},
       {"inferenceProfileId":"us.amazon.nova-2-lite-v1:0","inferenceProfileName":"US Amazon Nova 2 Lite","status":"ACTIVE"},
+      {"inferenceProfileId":"us.amazon.nova-premier-v1:0","inferenceProfileName":"US Nova Premier","status":"ACTIVE"},
       {"inferenceProfileId":"us.meta.llama4-maverick-17b-instruct-v1:0","inferenceProfileName":"US Llama 4 Maverick 17B Instruct","status":"ACTIVE"},
       {"inferenceProfileId":"us.stability.stable-outpaint-v1:0","inferenceProfileName":"US Stable Image Outpaint","status":"ACTIVE"},
       {"inferenceProfileId":"us.cohere.embed-v4:0","inferenceProfileName":"US Cohere Embed v4","status":"ACTIVE"}
     ]}
     """.data(using:.utf8)!
-    let parsedBedrock = BedrockModels.parseInferenceProfiles(sampleProfiles)
-    try check(parsedBedrock.map(\.id) == ["us.anthropic.claude-sonnet-4-6","us.amazon.nova-2-lite-v1:0","us.meta.llama4-maverick-17b-instruct-v1:0"],
-              "Bedrock catalog filters non-chat profiles and deduplicates us.* over global.*")
-    try check(parsedBedrock[0].name == "Claude Sonnet 4.6" && parsedBedrock[0].isClaude && parsedBedrock[1].name == "Nova 2 Lite" && !parsedBedrock[1].isClaude && parsedBedrock[2].name == "Llama 4 Maverick 17B",
-              "Bedrock display names and Claude classification are clean")
+    let sampleFoundations = """
+    {"modelSummaries":[
+      {"modelId":"anthropic.claude-sonnet-4-6","modelName":"Claude Sonnet 4.6","modelLifecycle":{"status":"ACTIVE"},"inputModalities":["TEXT","IMAGE"],"outputModalities":["TEXT"],"inferenceTypesSupported":["INFERENCE_PROFILE"]},
+      {"modelId":"amazon.ergo-1.0","modelName":"Amazon Ergo 1.0","modelLifecycle":{"status":"ACTIVE"},"inputModalities":["TEXT"],"outputModalities":["TEXT"],"inferenceTypesSupported":["INFERENCE_PROFILE"]},
+      {"modelId":"amazon.nova-2-lite-v1:0","modelName":"Nova 2 Lite","modelLifecycle":{"status":"ACTIVE"},"inputModalities":["TEXT","IMAGE"],"outputModalities":["TEXT"],"inferenceTypesSupported":["INFERENCE_PROFILE"]},
+      {"modelId":"deepseek.v3.2","modelName":"DeepSeek V3.2","modelLifecycle":{"status":"ACTIVE"},"inputModalities":["TEXT"],"outputModalities":["TEXT"],"inferenceTypesSupported":["ON_DEMAND"]},
+      {"modelId":"deepseek.r1-v1:0","modelName":"DeepSeek-R1","modelLifecycle":{"status":"LEGACY"},"inputModalities":["TEXT"],"outputModalities":["TEXT"],"inferenceTypesSupported":["INFERENCE_PROFILE"]},
+      {"modelId":"meta.llama4-maverick-17b-instruct-v1:0","modelName":"Llama 4 Maverick","modelLifecycle":{"status":"LEGACY"},"inputModalities":["TEXT","IMAGE"],"outputModalities":["TEXT"],"inferenceTypesSupported":["INFERENCE_PROFILE"]}
+    ]}
+    """.data(using:.utf8)!
+    let parsedBedrock = BedrockModels.parseCatalog(inferenceProfiles: sampleProfiles, foundationModels: sampleFoundations)
+    try check(parsedBedrock.map(\.id) == ["us.anthropic.claude-sonnet-4-6","us.amazon.ergo-1.0","us.amazon.nova-2-lite-v1:0","deepseek.v3.2"],
+              "Bedrock catalog filters Legacy/EOL/non-chat models, deduplicates us.* over global.*, and adds active on-demand models")
+    try check(parsedBedrock[0].name == "Claude Sonnet 4.6" && parsedBedrock[0].isClaude && parsedBedrock[0].supportsImages
+              && parsedBedrock[1].name == "Amazon Ergo 1.0" && !parsedBedrock[1].isClaude && !parsedBedrock[1].supportsImages
+              && parsedBedrock[2].name == "Nova 2 Lite" && parsedBedrock[2].supportsImages
+              && parsedBedrock[3].name == "DeepSeek V3.2" && !parsedBedrock[3].supportsImages,
+              "Bedrock display names, Claude classification, and image modality flags are accurate")
+
+    // Image stripping for text-only Bedrock models (including tool_result images from reading PNGs).
+    let imgReq: [String: Any] = [
+        "model": "us.amazon.ergo-1.0",
+        "messages": [
+            ["role": "user", "content": [
+                ["type": "text", "text": "Inspect this sprite"],
+                ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="]],
+                ["type": "tool_result", "tool_use_id": "tu_img", "content": [
+                    ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": "iVBORw0KGgo="]]
+                ]]
+            ]]
+        ]
+    ]
+    let stripped = BedrockConverseCodec.toConverseRequest(from: imgReq, fallbackModel: "us.amazon.ergo-1.0", supportsImages: false)
+    let strippedJSON = String(decoding: try JSONSerialization.data(withJSONObject: stripped.payload), as: UTF8.self)
+    try check(!stripped.hasImages && !strippedJSON.contains("\"image\"") && strippedJSON.contains("Image omitted"),
+              "text-only Bedrock models replace user and tool_result image blocks with a text note instead of sending unsupported image blocks")
 
     // SigV4 signing for model IDs containing colons.
     let sigReq = BedrockSigV4.signedRequest(
