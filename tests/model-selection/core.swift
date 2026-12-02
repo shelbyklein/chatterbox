@@ -130,8 +130,12 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     let inf = converted.payload["inferenceConfig"] as? [String: Any]
     let msgs = converted.payload["messages"] as? [[String: Any]] ?? []
     let toolCfg = converted.payload["toolConfig"] as? [String: Any]
-    try check(converted.stream && (inf?["maxTokens"] as? Int) == 4096 && msgs.count == 3 && (toolCfg?["tools"] as? [[String: Any]])?.count == 1,
+    try check(converted.stream && (inf?["maxTokens"] as? Int) == 16384 && msgs.count == 3 && (toolCfg?["tools"] as? [[String: Any]])?.count == 1,
               "Anthropic request translates cleanly to Bedrock Converse with explicit maxTokens and tools")
+    var novaV1Req = anthropicReq
+    novaV1Req["model"] = "us.amazon.nova-pro-v1:0"
+    let novaV1Inf = BedrockConverseCodec.toConverseRequest(from: novaV1Req, fallbackModel: "fallback").payload["inferenceConfig"] as? [String: Any]
+    try check((novaV1Inf?["maxTokens"] as? Int) == 5120, "Nova v1 models cap maxTokens at 5120")
 
     // AWS binary EventStream framing -> Anthropic SSE translation.
     func makeEventFrame(eventType: String, json: String) -> Data {

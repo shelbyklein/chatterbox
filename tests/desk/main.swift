@@ -777,6 +777,31 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     _ = try await agent.request("desk", body: ["action": "origin", "ref": "clickup:86camp", "status": "complete"])
     do { _ = try await ui.request("desk", body: ["action": "writeBack", "id": .string(clickTask.id.uuidString)]); try check(false, "nothing to write back") }
     catch { try check(error.localizedDescription.contains("agrees"), "once the source agrees, there's nothing to write back") }
+    // Per-task Sync: only Shelby's tap (UI), never an agent; checks ClickUp and Outlook (including
+    // Sent Items) just for that task, read-only, into its active thread or a fresh Sync session.
+    do { _ = try await agent.request("desk", body: ["action": "sync", "id": .string(clickTask.id.uuidString)]); try check(false, "an agent can't trigger task sync") }
+    catch { try check(error.localizedDescription.contains("permission_denied"), "an agent can't trigger per-task sync") }
+    let syncBefore = sent.count
+    let syncedUnlinked = try await ui.request("desk", body: ["action": "sync", "id": .string(clickTask.id.uuidString)]).decode(Companion.ChatDetail.self)
+    try check(sent.count == syncBefore + 1 && sent.last?.chat == syncedUnlinked.summary.id
+              && syncedUnlinked.summary.title.hasPrefix("Sync:")
+              && sent.last?.text.contains("Check ONLY this task") == true
+              && sent.last?.text.contains("Sent Items") == true
+              && sent.last?.text.contains("clickup:86camp") == true
+              && sent.last?.text.contains(clickTask.id.uuidString) == true,
+              "sync on an unlinked task opens a focused read-only ClickUp/Outlook check naming the task and source")
+    let heldSyncDesk = try await agent.request("desk", body: ["action": "add", "text": "Check Pan Am Jerseys approval", "note": "Waiting on Allison"]).decode(Companion.Desk.self)
+    let heldSyncTask = heldSyncDesk.incoming.first { $0.text == "Check Pan Am Jerseys approval" }!
+    let heldSyncSession = try await ui.request("desk", body: ["action": "start", "id": .string(heldSyncTask.id.uuidString), "place": ["kind": "loose", "name": "Loose session"]]).decode(Companion.ChatDetail.self)
+    _ = try await ui.request("desk", body: ["action": "hold", "id": .string(heldSyncTask.id.uuidString), "reason": "response"])
+    let syncedHeld = try await ui.request("desk", body: ["action": "sync", "id": .string(heldSyncTask.id.uuidString)]).decode(Companion.ChatDetail.self)
+    try check(syncedHeld.summary.id == heldSyncSession.summary.id
+              && sent.last?.chat == heldSyncSession.summary.id
+              && sent.last?.text.contains("Waiting for response") == true
+              && sent.last?.text.contains("--resume") == true,
+              "sync on a linked held task runs directly in its thread with --resume guidance")
+    _ = try await ui.request("desk", body: ["action": "resume", "id": .string(heldSyncTask.id.uuidString)])
+    _ = try await ui.request("desk", body: ["action": "complete", "chatID": .string(heldSyncSession.summary.id.uuidString)])
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     let open = Companion.DeskOrigin(kind: "clickup", id: "1", status: "to do")
     try check(DeskOriginRules.check(open, column: .working, since: t0)?.writeBack == "Set ClickUp to In progress"
