@@ -431,6 +431,7 @@ import CoreFoundation
             if let x=body["fastMode"]?.bool{s.setFastMode(x)}
             if let x=body["runOn"]{s.setRunOn(x.string)}
             if let x=body["openModel"]{s.setOpenModel(x.string)}
+            if let x=body["bedrockModel"]{s.setBedrockModel(x.string)}
             if let x=body["mode"]?.string{s.setMode(x)}
             if let x=body["personality"]?.string.flatMap(Personality.init(rawValue:)){s.setPersonality(x)}
             return revision(s)

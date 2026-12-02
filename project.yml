@@ -273,7 +273,9 @@ targets:
     - path: Core/Chatterbox/Engine/ChatSession+Claude.swift
     - path: Core/Chatterbox/Engine/ChatSession+Codex.swift
     - path: Core/Chatterbox/Engine/ChatSession+Gemini.swift
+    - path: Core/Chatterbox/Engine/ChatSession+Bedrock.swift
     - path: Core/Chatterbox/Engine/GeminiACP.swift
+    - path: Core/Chatterbox/Engine/BedrockModels.swift
     - path: Core/Chatterbox/Engine/DeskInbox.swift
     - path: Core/Chatterbox/Engine/DeskWatchers.swift
     - path: Core/Chatterbox/Engine/ChatSession+Host.swift

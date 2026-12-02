@@ -84,6 +84,7 @@ Task { @MainActor in
             if session.record.workOf != nil || session.record.sidequestOf != nil {DispatchQueue.main.asyncAfter(deadline:.now()+2){runtime.releaseIdleAgents()}}
         }
         print("chatterboxd ready");fflush(stdout)
+        Task { await BedrockModels.shared.refresh() }
         let started=Date()
         await runtime.resume()
         let waiting=runtime.sessions.filter(\.awaitingHostResume).count
