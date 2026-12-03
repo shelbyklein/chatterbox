@@ -1745,9 +1745,11 @@ final class HomeNavTests: XCTestCase {
   let front=app.buttons["desk-ready-open-"+uuid("Chatterbox")]
   XCTAssertTrue(front.waitForExistence(timeout:5)); front.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
-  // No Work strip: a pill under the title counts the running work threads.
+  // Open work threads appear as one-tap pills right above the transcript (Shelby, 2026-12-03),
+  // alongside the working count pill in the header.
   XCTAssertTrue(app.descendants(matching:.any)["workingPill"].waitForExistence(timeout:8), "the title's pill: work threads running")
-  XCTAssertFalse(app.descendants(matching:.any)["work-strip"].exists, "no Work strip above the transcript")
+  XCTAssertTrue(app.descendants(matching:.any)["work-strip"].waitForExistence(timeout:5), "one-tap Work strip shows open work threads above the transcript")
+  XCTAssertTrue(app.buttons["work-strip-C4F14522-94D6-5AF4-BCF1-77AE08737652"].exists && app.buttons["work-strip-CFD6F12A-EE25-5C7D-BCE0-C004F850001E"].exists, "Work strip lists open work threads directly")
   // About: a swipe in from the right edge opens it (the title does too), and puts the
   // keyboard away.
   let composerField=field("messageComposer",app)
