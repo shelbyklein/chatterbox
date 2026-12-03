@@ -122,6 +122,40 @@ func runModelTests() {
     let salvaged = A2UIParser.parse(damagedPayload, closed: true)
     precondition(salvaged.isValid, "damaged updateComponents line should salvage valid components")
     assertEqual(salvaged.primarySurface?.components.count, 2, "valid components salvaged around unparseable entry")
+
+    // 5c. Mixed pretty-printed multi-line surfaceUpdate + single-line dataModelUpdate/beginRendering
+    // with a truncated `"explicitList":[` typo (`"children":{"exp","hC","oldDbx","studio","local"]}`).
+    let mixedMultilinePayload = """
+    {"surfaceUpdate":{"surfaceId":"round2","components":[
+    {"id":"root","component":{"Column":{"children":{"explicitList":["title","cardC","go"]}}}},
+    {"id":"title","component":{"Text":{"text":{"literalString":"What's still using space"},"usageHint":"h2"}}},
+    {"id":"cardC","component":{"Card":{"child":"colC"}}},
+    {"id":"colC","component":{"Column":{"children":{"exp","hC","oldDbx","studio","local"]}}}},
+    {"id":"hC","component":{"Text":{"text":{"literalString":"Check with you first"},"usageHint":"h3"}}},
+    {"id":"oldDbx","component":{"CheckBox":{"label":{"literalString":"Old Dropbox"},"value":{"path":"/oldDropboxCheck"}}}},
+    {"id":"studio","component":{"CheckBox":{"label":{"literalString":"Old Studio"},"value":{"path":"/oldStudio"}}}},
+    {"id":"local","component":{"CheckBox":{"label":{"literalString":"LocalWP"},"value":{"path":"/localSites"}}}},
+    {"id":"go","component":{"Button":{"child":"goText","primary":true,"action":{"name":"cleanup_round2","context":[
+    {"key":"oldDropboxCheck","value":{"path":"/oldDropboxCheck"}},
+    {"key":"oldStudio","value":{"path":"/oldStudio"}}]}}}},
+    {"id":"goText","component":{"Text":{"text":{"literalString":"Go"}}}}
+    ]}}
+    {"dataModelUpdate":{"surfaceId":"round2","contents":[{"key":"oldDropboxCheck","valueBoolean":false},{"key":"oldStudio","valueBoolean":false},{"key":"localSites","valueBoolean":false}]}}
+    {"beginRendering":{"surfaceId":"round2","root":"root"}}
+    """
+    let mixedParsed = A2UIParser.parse(mixedMultilinePayload, closed: true)
+    precondition(mixedParsed.isValid, "mixed multi-line surfaceUpdate with truncated explicitList should recover cleanly")
+    assertEqual(mixedParsed.primarySurface?.id, "round2", "surfaceId preserved")
+    assertEqual(mixedParsed.primarySurface?.rootId, "root", "rootId from trailing beginRendering preserved")
+    assertEqual(mixedParsed.primarySurface?.components.count, 10, "all 10 components recovered including colC and multi-line Button")
+    if case .column(let children, _, _, _) = mixedParsed.primarySurface?.components["colC"]?.kind,
+       case .explicit(let ids) = children {
+        assertEqual(ids, ["hC", "oldDbx", "studio", "local"], "truncated explicitList repaired cleanly")
+    } else {
+        fatalError("colC should have recovered as Column with explicit children")
+    }
+    let mixedStore = A2UIDataStore(initialData: mixedParsed.primarySurface!.initialData)
+    assertEqual(mixedStore.value(at: "/oldDropboxCheck")?.boolValue, false, "trailing dataModelUpdate applied")
     print("PASS relative pointers, 200-component cap, deleteSurface, invalid JSON fallback, and LLM typo recovery")
 
     // 6. SwiftUI layout & snapshot render test (including Swift Charts + cycle guard!)
@@ -137,6 +171,7 @@ func runModelTests() {
         AnyView(A2UISurfaceView(source: v08, surface: s08, closed: true).environment(\.replyActions, context).frame(width: 520)),
         AnyView(A2UISurfaceView(source: v09, surface: s09, closed: true).environment(\.replyActions, context).frame(width: 520)),
         AnyView(A2UISurfaceView(source: cyclicJSON, surface: cyclicSurface, closed: true).environment(\.replyActions, context).frame(width: 520)),
+        AnyView(A2UISurfaceView(source: mixedMultilinePayload, surface: mixedParsed.primarySurface!, closed: true).environment(\.replyActions, context).frame(width: 520)),
     ]
     for (idx, view) in views.enumerated() {
         let renderer = ImageRenderer(content: view)
