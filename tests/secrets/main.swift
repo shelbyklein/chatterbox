@@ -121,6 +121,75 @@ import Darwin
     try check(chat.items[5].text == "already here: ••••(SECOND_KEY)", "a newly saved secret is masked in rows masked before it")
     try check(vault.redact("e\u{301} first-fixture-secret\u{301}") == "e\u{301} ••••(FIRST_KEY)\u{301}", "a value is masked byte for byte, even before a combining mark")
     print("PASS incremental transcript masking")
+
+    // Companion /v1/secrets API: write-only from paired phones, never leaks values.
+    AppPreferences.defaults.setVolatileDomain(["companionEnabled": true, "mobilePushEnabled": false, "codexFolder": RuntimePaths.data.path], forName: UserDefaults.argumentDomain)
+    let runtime = try ConversationRuntime(root: RuntimePaths.data)
+    let model = DaemonContext(runtime)
+    let server = CompanionServer.shared
+    server.model = model
+    func req(_ path: String, _ method: String = "GET", _ body: Data = Data(), _ headers: [String: String] = [:]) -> HTTPRequest {
+        HTTPRequest(method: method, path: path, query: [:], headers: headers, body: body)
+    }
+    try check(server.respond(to: req("/v1/secrets")).status == 401, "unauthenticated /v1/secrets is rejected")
+    let pairRes = server.respond(to: req("/v1/pair", "POST", try Companion.encoder.encode(Companion.PairRequest(code: server.pairingCode, deviceName: "Secrets test phone"))))
+    try check(pairRes.status == 200, "paired test phone for secrets API")
+    let token = try Companion.decoder.decode(Companion.PairResponse.self, from: pairRes.body).token
+    let auth = [Companion.tokenHeader.lowercased(): token]
+
+    let list1 = server.respond(to: req("/v1/secrets", "GET", Data(), auth))
+    try check(list1.status == 200, "GET /v1/secrets succeeds")
+    let list1Text = String(data: list1.body, encoding: .utf8) ?? ""
+    try check(!list1Text.contains("first-fixture-secret") && !list1Text.contains("second-fixture-secret"), "GET /v1/secrets never leaks stored values")
+    let decoded1 = try Companion.decoder.decode(Companion.SecretsResponse.self, from: list1.body)
+    try check(decoded1.secrets.contains(where: { $0.variable == "FIRST_KEY" && $0.hasValue }), "GET /v1/secrets reports existing metadata and hasValue")
+
+    // Create an Account secret from the phone
+    let createBody = try Companion.encoder.encode(Companion.SecretSaveRequest(
+        name: "ReviewStudio", variable: "reviewstudio", note: "USA Archery proofs",
+        username: "shelby@usarchery.org", value: "phone-super-secret-pass"
+    ))
+    let createRes = server.respond(to: req("/v1/secrets", "POST", createBody, auth))
+    try check(createRes.status == 200, "POST /v1/secrets creates account secret")
+    let createText = String(data: createRes.body, encoding: .utf8) ?? ""
+    try check(!createText.contains("phone-super-secret-pass"), "POST /v1/secrets reply never echoes secret value")
+    let createdResp = try Companion.decoder.decode(Companion.SecretsResponse.self, from: createRes.body)
+    let rs = createdResp.secrets.first(where: { $0.variable == "REVIEWSTUDIO" })
+    try check(rs != nil && rs?.username == "shelby@usarchery.org" && rs?.hasValue == true && rs?.isAccount == true, "created account secret has normalized variable, username, and hasValue")
+    try check(vault.value(forVariable: "REVIEWSTUDIO") == "phone-super-secret-pass", "created secret is immediately readable in service vault")
+
+    // Duplicate variable rejected
+    let dupBody = try Companion.encoder.encode(Companion.SecretSaveRequest(name: "Dup", variable: "REVIEWSTUDIO", value: "another-secret"))
+    try check(server.respond(to: req("/v1/secrets", "POST", dupBody, auth)).status == 409, "duplicate variable is rejected with 409")
+    // Empty value on new secret rejected
+    let emptyBody = try Companion.encoder.encode(Companion.SecretSaveRequest(name: "Empty", variable: "EMPTY_KEY", value: ""))
+    try check(server.respond(to: req("/v1/secrets", "POST", emptyBody, auth)).status == 400, "new secret without value is rejected with 400")
+
+    // Edit metadata keeping saved password
+    let editMetaBody = try Companion.encoder.encode(Companion.SecretSaveRequest(
+        id: rs!.id, name: "ReviewStudio Team", variable: "REVIEWSTUDIO", note: "Updated note",
+        username: "shelby@usarchery.org", value: nil
+    ))
+    let editMetaRes = server.respond(to: req("/v1/secrets", "POST", editMetaBody, auth))
+    try check(editMetaRes.status == 200, "POST /v1/secrets edits metadata without changing value")
+    try check(vault.value(forVariable: "REVIEWSTUDIO") == "phone-super-secret-pass", "metadata-only edit preserves stored value")
+
+    // Edit replacing password
+    let editValBody = try Companion.encoder.encode(Companion.SecretSaveRequest(
+        id: rs!.id, name: "ReviewStudio Team", variable: "REVIEWSTUDIO", note: "Updated note",
+        username: "shelby@usarchery.org", value: "rotated-secret-pass"
+    ))
+    let editValRes = server.respond(to: req("/v1/secrets", "POST", editValBody, auth))
+    try check(editValRes.status == 200 && !(String(data: editValRes.body, encoding: .utf8) ?? "").contains("rotated-secret-pass"), "password update succeeds without echoing value")
+    try check(vault.value(forVariable: "REVIEWSTUDIO") == "rotated-secret-pass", "password update writes new value to vault")
+
+    // Delete secret
+    let delRes = server.respond(to: req("/v1/secrets/\(rs!.id.uuidString)", "DELETE", Data(), auth))
+    try check(delRes.status == 200, "DELETE /v1/secrets/<id> succeeds")
+    let afterDel = try Companion.decoder.decode(Companion.SecretsResponse.self, from: delRes.body)
+    try check(!afterDel.secrets.contains(where: { $0.id == rs!.id }) && vault.value(forVariable: "REVIEWSTUDIO") == nil, "deleted secret is gone from response and vault")
+    try check(server.respond(to: req("/v1/secrets/\(rs!.id.uuidString)", "DELETE", Data(), auth)).status == 404, "deleting already-removed secret returns 404")
+    print("PASS Companion /v1/secrets API")
 }
 
 Task { @MainActor in
