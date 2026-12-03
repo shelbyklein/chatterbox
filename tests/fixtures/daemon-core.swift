@@ -15,16 +15,17 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         "claudePath":ProcessInfo.processInfo.environment["FAKE_PROVIDER"]!,"codexPath":ProcessInfo.processInfo.environment["FAKE_PROVIDER"]!,
         // Never the real agy (Gemini's lifecycle is test-gemini-agent.sh, with its own fake).
         "agyPath":root.appendingPathComponent("no-agy").path,
-        "easyCLIProxyEnabled":false,"remoteControlClaudeChats":false
+        "remoteControlClaudeChats":false
     ], forName:UserDefaults.argumentDomain)
     var runtime:ConversationRuntime?=try ConversationRuntime(root:root)
     await runtime!.resume()
     do { let second=try ConversationRuntime(root:root);_ = second;throw RuntimeFailure("Duplicate writer accepted") }
     catch {try check(error.localizedDescription.contains("active writer"),"duplicate writer refused")}
-    try RuntimePreferences.update(["proxyClaudeChats":true,"proxyCodexChats":false])
+    try RuntimePreferences.update(["easyCLIProxyEnabled":true,"proxyClaudeChats":true,"proxyCodexChats":false])
+    AppPreferences.defaults.removeObject(forKey:"easyCLIProxyEnabled")
     AppPreferences.defaults.removeObject(forKey:"proxyClaudeChats")
     try RuntimePreferences.load()
-    try check(EasyCLIProxy.shared.claudeOn && !EasyCLIProxy.shared.codexOn,"proxy preferences persist and reload under their actual keys")
+    try check(EasyCLIProxy.shared.isEnabled && EasyCLIProxy.shared.claudeOn && !EasyCLIProxy.shared.codexOn,"proxy preferences persist and reload under their actual keys")
     await EasyCLIProxy.shared.refresh()
     var proxyRecord=ConversationRecord(model:"default",effort:"",personality:.neutral)
     proxyRecord.activeBackend = .claude
@@ -32,6 +33,8 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     if EasyCLIProxy.shared.isRunning {
         try check(proxySession.claudeProxyEnvironment["ANTHROPIC_BASE_URL"] == EasyCLIProxy.shared.endpoint?.base,"Claude launch environment selects healthy proxy")
     }
+    try RuntimePreferences.update(["easyCLIProxyEnabled":false])
+    try check(!EasyCLIProxy.shared.isEnabled && !EasyCLIProxy.shared.claudeOn && proxySession.claudeProxyEnvironment.isEmpty,"disabling EasyCLIProxy master toggle forces direct routing even when per-agent flag was true")
     try RuntimePreferences.update(["proxyClaudeChats":false])
     try check(proxySession.claudeProxyEnvironment.isEmpty,"disabled Claude routing remains direct")
     // Companion-created Studio chats persist unrestricted modes for both agents.

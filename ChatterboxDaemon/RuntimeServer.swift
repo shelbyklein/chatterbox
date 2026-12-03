@@ -195,8 +195,30 @@ import CoreFoundation
                 subscribed.insert(peer.id)
                 result=["resync":.bool(replay.resync),"sequence":.number(Double(runtime.state.sequence)),"events":try .value(replay.events)]
             case "usage":
-                // The providers' limits with their burn rates, for the Mac's usage popover.
-                result=["claude":try .value(UsageLimits.shared.claude),"codex":try .value(UsageLimits.shared.codex),"gemini":try .value(UsageLimits.shared.gemini)]
+                // The providers' limits with their burn rates, plus the active direct Claude account.
+                if ClaudeModels.shared.accountEmail == nil {
+                    Task { _ = await ClaudeModels.shared.refreshAccount() }
+                }
+                var payload: [String: JSON] = [
+                    "claude": try .value(UsageLimits.shared.claude),
+                    "codex": try .value(UsageLimits.shared.codex),
+                    "gemini": try .value(UsageLimits.shared.gemini),
+                    "proxyEnabled": .bool(EasyCLIProxy.shared.isEnabled),
+                ]
+                if let email = ClaudeModels.shared.accountEmail { payload["claudeAccount"] = .string(email) }
+                if let plan = ClaudeModels.shared.plan { payload["claudePlan"] = .string(plan) }
+                result = .object(payload)
+            case "restartClaudeAccount":
+                guard role == "ui" else { throw RuntimeFailure("permission_denied") }
+                _ = await ClaudeModels.shared.refreshAccount(force: true)
+                UsageLimits.shared.clearClaude()
+                for session in runtime.sessions where session.record.backend == .claude {
+                    session.restartClaudeForNewTools()
+                }
+                var payload: [String: JSON] = ["ok": true]
+                if let email = ClaudeModels.shared.accountEmail { payload["claudeAccount"] = .string(email) }
+                if let plan = ClaudeModels.shared.plan { payload["claudePlan"] = .string(plan) }
+                result = .object(payload)
             case "pressure":
                 // How hard the Mac is working, and what's held back (PressureMonitor).
                 result=try PressureHooks.snapshot().map{try JSON.value($0)} ?? .null
@@ -337,6 +359,7 @@ import CoreFoundation
                     session.restartClaudeForNewTools()
                 }
             }
+            Task { await EasyCLIProxy.shared.refresh() }
             runtime.publishConfiguration()
         case "pins":
             guard role=="ui",let raw=r.body["pins"] else{throw RuntimeFailure("permission_denied")}

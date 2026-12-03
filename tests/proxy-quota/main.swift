@@ -5,11 +5,14 @@ import SwiftUI
 // accounts, from the same numbers as the usage meter. Renders it and saves a picture.
 @MainActor func run() throws {
     let now = Date()
-    UsageLimits.shared.show(claude: [], codex: [], gemini: [
+    UsageLimits.shared.show(claude: [
+        UsageWindow(id: "five_hour", label: "5-hour", utilization: 0.18, resetsAt: now.addingTimeInterval(2 * 3600)),
+        UsageWindow(id: "seven_day", label: "Weekly", utilization: 0.42, resetsAt: now.addingTimeInterval(3 * 86_400)),
+    ], codex: [], gemini: [
         UsageWindow(id: "5h", label: "5-hour", utilization: 0.25, resetsAt: now.addingTimeInterval(3 * 3600)),
         UsageWindow(id: "weekly", label: "Weekly", utilization: 0.6, resetsAt: now.addingTimeInterval(4 * 86_400)),
-    ])
-    let view = ProxyQuotaView(route: "Codex · Global provider: cpa-gui").padding(20).frame(width: 580).background(Color(nsColor: .windowBackgroundColor))
+    ], claudeAccount: "shelbykleindesign@gmail.com", claudePlan: "Max 20x")
+    let view = ProxyQuotaView(route: "Claude · Direct (shelbykleindesign@gmail.com)").padding(20).frame(width: 580).background(Color(nsColor: .windowBackgroundColor))
         .environment(\.colorScheme, .dark)
     let renderer = ImageRenderer(content: view)
     renderer.scale = 2
