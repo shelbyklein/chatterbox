@@ -1,0 +1,2124 @@
+#!/bin/sh
+":" //#; if [ -x /opt/homebrew/bin/node ]; then exec /opt/homebrew/bin/node "$0" "$@"; else exec node "$0" "$@"; fi
+'use strict';
+
+/**
+ * Chatterbox Persistent Agent Browser + Zero-Exposure Auto-Login (CLI & MCP)
+ *
+ * Keeps a dedicated, isolated Google Chrome profile on disk so cookies,
+ * localStorage, and device trust survive across chats and restarts without
+ * touching your personal Chrome. When a service like ReviewStudio times out an
+ * idle session, `login` / `browser_ensure_logged_in` silently fills credentials
+ * from Chatterbox Secrets environment variables (<SECRET>_USER, <SECRET>,
+ * optional <SECRET>_TOTP) directly inside CDP without ever exposing passwords
+ * to the AI model or chat transcript.
+ *
+ * Usage:
+ *   agent-browser status
+ *   agent-browser open <url> [--site <name>] [--tab <id>] [--visible]
+ *   agent-browser login <site> [--url <targetUrl>] [--secret <VAR>] [--totp <VAR>]
+ *   agent-browser show [url]
+ *   agent-browser headless
+ *   agent-browser stop
+ *   agent-browser tabs
+ *   agent-browser snapshot [--selector <css>] [--max-chars <n>] [--tab <id>]
+ *   agent-browser click [--ref <n> | --selector <css> | --text <str>] [--tab <id>]
+ *   agent-browser type <text> (--ref <n> | --selector <css>) [--clear] [--submit] [--tab <id>]
+ *   agent-browser press <key> [--tab <id>]
+ *   agent-browser wait [--selector <css>] [--text <str>] [--url-contains <str>] [--ms <n>] [--timeout <ms>]
+ *   agent-browser eval <js> [--tab <id>]
+ *   agent-browser screenshot [path] [--full-page] [--tab <id>]
+ *   agent-browser upload <selector> <file1> [file2...] [--tab <id>]
+ *   agent-browser downloads
+ *   agent-browser cookies [--domain <host>]
+ *   agent-browser site list
+ *   agent-browser site add <id> --url <url> --secret <VAR> [--name <label>] [--login-url <url>] [--totp <VAR>] [--user-selector <css>] [--pass-selector <css>] [--submit-selector <css>] [--logged-in-selector <css>]
+ *   agent-browser site remove <id>
+ *   agent-browser mcp
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const { spawn, execFileSync } = require('node:child_process');
+
+// ---------------------------------------------------------------------------
+// Paths & Configuration (honors Chatterbox real vs Dev via CHATTERBOX_DATA_DIR)
+// ---------------------------------------------------------------------------
+
+const DATA_DIR = process.env.CHATTERBOX_DATA_DIR
+  || path.join(os.homedir(), 'Library', 'Application Support', 'Chatterbox');
+const IS_DEV = path.basename(DATA_DIR) === 'Chatterbox Dev';
+const BROWSER_ROOT = process.env.CHATTERBOX_BROWSER_DIR
+  || path.join(DATA_DIR, 'AgentBrowser');
+const PROFILE_DIR = path.join(BROWSER_ROOT, 'Profile');
+const DOWNLOADS_DIR = path.join(BROWSER_ROOT, 'Downloads');
+const SCREENSHOTS_DIR = path.join(BROWSER_ROOT, 'Screenshots');
+const SITES_FILE = path.join(BROWSER_ROOT, 'sites.json');
+const STATE_FILE = path.join(BROWSER_ROOT, 'state.json');
+const CDP_HOST = '127.0.0.1';
+const CDP_PORT = Number(process.env.CHATTERBOX_BROWSER_PORT) || (IS_DEV ? 47450 : 47350);
+
+const BUILTIN_SITES = {
+  reviewstudio: {
+    name: 'ReviewStudio',
+    url: 'https://app.reviewstudio.com',
+    loginUrl: 'https://app.reviewstudio.com/login',
+    secret: 'REVIEWSTUDIO',
+    totpSecret: 'REVIEWSTUDIO_TOTP',
+    loggedOutUrlPatterns: ['/login', '/signin', '/sign-in', '/auth'],
+    note: 'Override url/loginUrl with your team subdomain via `agent-browser site add reviewstudio --url https://<team>.reviewstudio.com --secret REVIEWSTUDIO`.',
+  },
+};
+
+const CHROME_CANDIDATES = [
+  process.env.CHATTERBOX_CHROME_BIN,
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/Applications/Chromium.app/Contents/MacOS/Chromium',
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+].filter(Boolean);
+
+// ---------------------------------------------------------------------------
+// Helpers: filesystem, sleep, TOTP, secret scrubbing
+// ---------------------------------------------------------------------------
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function ensureDir(dir, mode = 0o700) {
+  fs.mkdirSync(dir, { recursive: true, mode });
+}
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function writeJsonAtomic(filePath, data, mode = 0o600) {
+  ensureDir(path.dirname(filePath), 0o700);
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode });
+  fs.renameSync(tmp, filePath);
+}
+
+function findChromeBinary() {
+  for (const candidate of CHROME_CANDIDATES) {
+    try {
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return candidate;
+    } catch {
+      // keep looking
+    }
+  }
+  throw new Error(
+    `Could not find Google Chrome, Chromium, or Brave. Checked: ${CHROME_CANDIDATES.join(', ')}. Set CHATTERBOX_CHROME_BIN to override.`
+  );
+}
+
+function isPidAlive(pid) {
+  if (!pid || !Number.isInteger(pid) || pid <= 1) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function findRunningChromeForProfile(profileDir) {
+  try {
+    const out = execFileSync('pgrep', ['-f', `--user-data-dir=${profileDir}`], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out
+      .trim()
+      .split(/\s+/)
+      .map((s) => Number(s))
+      .filter((n) => Number.isInteger(n) && n > 1 && n !== process.pid);
+  } catch {
+    return [];
+  }
+}
+
+function base32Decode(input) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  const cleaned = String(input || '')
+    .toUpperCase()
+    .replace(/[\s=-]+/g, '');
+  let bits = 0;
+  let value = 0;
+  const out = [];
+  for (const ch of cleaned) {
+    const idx = alphabet.indexOf(ch);
+    if (idx === -1) throw new Error('Invalid base32 character in TOTP secret.');
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      out.push((value >>> (bits - 8)) & 0xff);
+      bits -= 8;
+    }
+  }
+  return Buffer.from(out);
+}
+
+function generateTOTP(base32Secret, timestampMs = Date.now(), stepSeconds = 30, digits = 6) {
+  const key = base32Decode(base32Secret);
+  const counter = BigInt(Math.floor(timestampMs / 1000 / stepSeconds));
+  const counterBuf = Buffer.alloc(8);
+  counterBuf.writeBigUInt64BE(counter, 0);
+  const hmac = crypto.createHmac('sha1', key).update(counterBuf).digest();
+  const offset = hmac[hmac.length - 1] & 0x0f;
+  const binCode =
+    ((hmac[offset] & 0x7f) << 24) |
+    ((hmac[offset + 1] & 0xff) << 16) |
+    ((hmac[offset + 2] & 0xff) << 8) |
+    (hmac[offset + 3] & 0xff);
+  return String(binCode % 10 ** digits).padStart(digits, '0');
+}
+
+function scrubSecrets(text, secretValues) {
+  let out = String(text ?? '');
+  for (const val of secretValues) {
+    if (val && val.length >= 4) {
+      out = out.split(val).join('[REDACTED]');
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Site Recipes
+// ---------------------------------------------------------------------------
+
+function loadUserSites() {
+  const raw = readJsonSafe(SITES_FILE, {});
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+function loadAllSites() {
+  const user = loadUserSites();
+  const merged = {};
+  for (const [id, spec] of Object.entries(BUILTIN_SITES)) {
+    merged[id] = { ...spec, id, source: 'built-in' };
+  }
+  for (const [id, spec] of Object.entries(user)) {
+    merged[id] = { ...(merged[id] || {}), ...spec, id, source: 'saved' };
+  }
+  return merged;
+}
+
+function normalizeSiteId(id) {
+  return String(id || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-');
+}
+
+function saveSite(id, spec) {
+  const cleanId = normalizeSiteId(id);
+  if (!cleanId) throw new Error('Site id is required.');
+  const user = loadUserSites();
+  const existing = user[cleanId] || {};
+  const next = {
+    name: spec.name || existing.name || cleanId,
+    url: spec.url || existing.url || '',
+    loginUrl: spec.loginUrl || existing.loginUrl || spec.url || existing.url || '',
+    secret: spec.secret || existing.secret || cleanId.toUpperCase().replace(/-/g, '_'),
+    ...(spec.totpSecret || existing.totpSecret ? { totpSecret: spec.totpSecret || existing.totpSecret } : {}),
+    ...(spec.username || existing.username ? { username: spec.username || existing.username } : {}),
+    ...(spec.usernameSelector || existing.usernameSelector ? { usernameSelector: spec.usernameSelector || existing.usernameSelector } : {}),
+    ...(spec.passwordSelector || existing.passwordSelector ? { passwordSelector: spec.passwordSelector || existing.passwordSelector } : {}),
+    ...(spec.submitSelector || existing.submitSelector ? { submitSelector: spec.submitSelector || existing.submitSelector } : {}),
+    ...(spec.loggedInSelector || existing.loggedInSelector ? { loggedInSelector: spec.loggedInSelector || existing.loggedInSelector } : {}),
+    ...(spec.loggedOutUrlPatterns || existing.loggedOutUrlPatterns ? { loggedOutUrlPatterns: spec.loggedOutUrlPatterns || existing.loggedOutUrlPatterns } : {}),
+  };
+  if (!next.url) throw new Error('Site --url is required.');
+  user[cleanId] = next;
+  writeJsonAtomic(SITES_FILE, user, 0o600);
+  return { id: cleanId, ...next, source: 'saved' };
+}
+
+function removeSite(id) {
+  const cleanId = normalizeSiteId(id);
+  const user = loadUserSites();
+  const existed = Boolean(user[cleanId]);
+  delete user[cleanId];
+  writeJsonAtomic(SITES_FILE, user, 0o600);
+  return { id: cleanId, removed: existed };
+}
+
+function resolveSiteCredentials(site) {
+  const secretVar = String(site.secret || '').trim();
+  const totpVar = String(site.totpSecret || (secretVar ? `${secretVar}_TOTP` : '')).trim();
+  const username =
+    (secretVar && (process.env[`${secretVar}_USER`] || process.env[`${secretVar}_EMAIL`] || process.env[`${secretVar}_USERNAME`])) ||
+    site.username ||
+    '';
+  const password =
+    (secretVar && (process.env[secretVar] || process.env[`${secretVar}_PASSWORD`])) ||
+    '';
+  const totp = (totpVar && process.env[totpVar]) || '';
+  return {
+    secretVar,
+    totpVar,
+    username,
+    password,
+    totp,
+    hasUsername: Boolean(username),
+    hasPassword: Boolean(password),
+    hasTotp: Boolean(totp),
+  };
+}
+
+function listSitesWithStatus() {
+  const all = loadAllSites();
+  return Object.values(all).map((site) => {
+    const creds = resolveSiteCredentials(site);
+    return {
+      id: site.id,
+      name: site.name,
+      url: site.url,
+      loginUrl: site.loginUrl || site.url,
+      source: site.source,
+      secret: creds.secretVar,
+      usernamePresent: creds.hasUsername,
+      passwordPresent: creds.hasPassword,
+      totpPresent: creds.hasTotp,
+      ...(site.note ? { note: site.note } : {}),
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// CDP Transport (zero external dependencies; uses Node native fetch & WebSocket)
+// ---------------------------------------------------------------------------
+
+async function fetchJson(url, options = {}, timeoutMs = 4000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { ...options, signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status} from ${url}`);
+    }
+    return await res.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getBrowserVersion() {
+  try {
+    return await fetchJson(`http://${CDP_HOST}:${CDP_PORT}/json/version`, {}, 1500);
+  } catch {
+    return null;
+  }
+}
+
+class CDPClient {
+  constructor(wsUrl) {
+    this.wsUrl = wsUrl;
+    this.ws = null;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+  }
+
+  async connect(timeoutMs = 10000) {
+    if (typeof globalThis.WebSocket !== 'function') {
+      throw new Error('Node WebSocket API is unavailable (requires Node 22+; check /opt/homebrew/bin/node).');
+    }
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(this.wsUrl);
+      this.ws = ws;
+      const timer = setTimeout(() => {
+        try { ws.close(); } catch {}
+        reject(new Error(`Timed out connecting to CDP at ${this.wsUrl}`));
+      }, timeoutMs);
+
+      ws.addEventListener('open', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      ws.addEventListener('error', (err) => {
+        clearTimeout(timer);
+        reject(new Error(`CDP WebSocket error: ${err?.message || 'connection failed'}`));
+      });
+      ws.addEventListener('message', (event) => {
+        let msg;
+        try {
+          msg = JSON.parse(typeof event.data === 'string' ? event.data : Buffer.from(event.data).toString('utf8'));
+        } catch {
+          return;
+        }
+        if (msg.id && this.pending.has(msg.id)) {
+          const entry = this.pending.get(msg.id);
+          this.pending.delete(msg.id);
+          clearTimeout(entry.timer);
+          if (msg.error) {
+            entry.reject(new Error(`CDP ${entry.method}: ${msg.error.message || JSON.stringify(msg.error)}`));
+          } else {
+            entry.resolve(msg.result ?? {});
+          }
+        } else if (msg.method) {
+          const fns = this.listeners.get(msg.method);
+          if (fns) {
+            for (const fn of [...fns]) {
+              try { fn(msg.params ?? {}); } catch {}
+            }
+          }
+        }
+      });
+      ws.addEventListener('close', () => {
+        for (const [, entry] of this.pending) {
+          clearTimeout(entry.timer);
+          entry.reject(new Error('CDP connection closed unexpectedly.'));
+        }
+        this.pending.clear();
+      });
+    });
+    return this;
+  }
+
+  on(method, fn) {
+    if (!this.listeners.has(method)) this.listeners.set(method, new Set());
+    this.listeners.get(method).add(fn);
+    return () => this.listeners.get(method)?.delete(fn);
+  }
+
+  send(method, params = {}, timeoutMs = 30000) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error(`CDP not connected for ${method}`));
+    }
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error(`CDP timeout after ${timeoutMs}ms: ${method}`));
+      }, timeoutMs);
+      this.pending.set(id, { resolve, reject, timer, method });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  async close() {
+    if (!this.ws) return;
+    try {
+      if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
+        this.ws.close();
+      }
+    } catch {
+      // ignore
+    }
+    this.ws = null;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Chrome Process Lifecycle
+// ---------------------------------------------------------------------------
+
+async function stopBrowser() {
+  const version = await getBrowserVersion();
+  const state = readJsonSafe(STATE_FILE, {});
+  const pids = new Set();
+  if (state.pid) pids.add(state.pid);
+  for (const p of findRunningChromeForProfile(PROFILE_DIR)) pids.add(p);
+
+  if (version?.webSocketDebuggerUrl) {
+    try {
+      const cdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
+      try {
+        await cdp.send('Browser.close', {}, 3000);
+      } catch {
+        // Chrome may close WS immediately upon Browser.close
+      }
+      await cdp.close();
+    } catch {
+      // fallback to signal
+    }
+  }
+
+  const deadline = Date.now() + 6000;
+  while (Date.now() < deadline) {
+    const alive = [...pids].some(isPidAlive);
+    const stillUp = await getBrowserVersion();
+    if (!alive && !stillUp) break;
+    await sleep(150);
+  }
+
+  for (const pid of pids) {
+    if (isPidAlive(pid)) {
+      try { process.kill(pid, 'SIGTERM'); } catch {}
+    }
+  }
+  await sleep(300);
+  try { fs.unlinkSync(STATE_FILE); } catch {}
+  return { stopped: true, profileDir: PROFILE_DIR };
+}
+
+async function ensureBrowser({ visible = false, forceMode = false, initialUrl = null } = {}) {
+  const existing = await getBrowserVersion();
+  const state = readJsonSafe(STATE_FILE, {});
+
+  if (existing) {
+    const currentMode = state.mode || (existing['User-Agent']?.includes('Headless') ? 'headless' : 'visible');
+    if (visible && currentMode === 'headless') {
+      await stopBrowser();
+    } else if (!visible && forceMode && currentMode === 'visible') {
+      await stopBrowser();
+    } else {
+      return {
+        alreadyRunning: true,
+        mode: currentMode,
+        port: CDP_PORT,
+        profileDir: PROFILE_DIR,
+        version: existing,
+      };
+    }
+  }
+
+  ensureDir(BROWSER_ROOT, 0o700);
+  ensureDir(PROFILE_DIR, 0o700);
+  ensureDir(DOWNLOADS_DIR, 0o755);
+  ensureDir(SCREENSHOTS_DIR, 0o755);
+
+  // Clean stale Singleton files ONLY if no Chrome process holds this profile
+  const livePids = findRunningChromeForProfile(PROFILE_DIR);
+  if (livePids.length === 0) {
+    for (const lockName of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) {
+      try { fs.unlinkSync(path.join(PROFILE_DIR, lockName)); } catch {}
+    }
+  } else {
+    // Wait briefly in case a previous instance is mid-shutdown
+    const waitEnd = Date.now() + 3000;
+    while (Date.now() < waitEnd && findRunningChromeForProfile(PROFILE_DIR).length > 0) {
+      await sleep(150);
+    }
+  }
+
+  const chromeBin = findChromeBinary();
+  const args = [
+    `--user-data-dir=${PROFILE_DIR}`,
+    `--remote-debugging-address=${CDP_HOST}`,
+    `--remote-debugging-port=${CDP_PORT}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--use-mock-keychain',
+    '--disable-blink-features=AutomationControlled',
+    '--disable-background-timer-throttling',
+    '--disable-renderer-backgrounding',
+    '--window-size=1440,960',
+  ];
+  if (!visible) {
+    args.push('--headless=new');
+  }
+  args.push(initialUrl || 'about:blank');
+
+  const child = spawn(chromeBin, args, {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+
+  let version = null;
+  const deadline = Date.now() + 15000;
+  while (Date.now() < deadline) {
+    version = await getBrowserVersion();
+    if (version?.webSocketDebuggerUrl) break;
+    await sleep(150);
+  }
+  if (!version?.webSocketDebuggerUrl) {
+    throw new Error(`Chrome started (pid ${child.pid}) but CDP did not respond on http://${CDP_HOST}:${CDP_PORT} within 15s.`);
+  }
+
+  writeJsonAtomic(STATE_FILE, {
+    pid: child.pid,
+    port: CDP_PORT,
+    mode: visible ? 'visible' : 'headless',
+    profileDir: PROFILE_DIR,
+    startedAt: new Date().toISOString(),
+  });
+
+  // Set default download directory for the browser
+  try {
+    const bcdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
+    try {
+      await bcdp.send('Browser.setDownloadBehavior', {
+        behavior: 'allow',
+        downloadPath: DOWNLOADS_DIR,
+        eventsEnabled: false,
+      });
+    } finally {
+      await bcdp.close();
+    }
+  } catch {
+    // non-fatal
+  }
+
+  return {
+    alreadyRunning: false,
+    mode: visible ? 'visible' : 'headless',
+    pid: child.pid,
+    port: CDP_PORT,
+    profileDir: PROFILE_DIR,
+    version,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Tab & Page Helpers
+// ---------------------------------------------------------------------------
+
+async function listTabs() {
+  const version = await getBrowserVersion();
+  if (!version) return [];
+  const targets = await fetchJson(`http://${CDP_HOST}:${CDP_PORT}/json/list`, {}, 3000);
+  return targets
+    .filter((t) => t.type === 'page' && !String(t.url || '').startsWith('devtools://'))
+    .map((t, index) => ({
+      index,
+      id: t.id,
+      title: t.title || '',
+      url: t.url || '',
+      webSocketDebuggerUrl: t.webSocketDebuggerUrl,
+    }));
+}
+
+async function createTab(url = 'about:blank') {
+  try {
+    const target = await fetchJson(
+      `http://${CDP_HOST}:${CDP_PORT}/json/new?${encodeURIComponent(url)}`,
+      { method: 'PUT' },
+      5000
+    );
+    return target;
+  } catch {
+    const version = await getBrowserVersion();
+    if (!version?.webSocketDebuggerUrl) throw new Error('Browser not running.');
+    const bcdp = await new CDPClient(version.webSocketDebuggerUrl).connect(5000);
+    try {
+      const { targetId } = await bcdp.send('Target.createTarget', { url });
+      await sleep(200);
+      const tabs = await listTabs();
+      return tabs.find((t) => t.id === targetId) || tabs[0];
+    } finally {
+      await bcdp.close();
+    }
+  }
+}
+
+async function resolveTab(tabSelector, { visible = false } = {}) {
+  await ensureBrowser({ visible });
+  let tabs = await listTabs();
+  if (tabs.length === 0) {
+    await createTab('about:blank');
+    tabs = await listTabs();
+  }
+  if (tabSelector !== undefined && tabSelector !== null && tabSelector !== '') {
+    const str = String(tabSelector);
+    if (/^\d+$/.test(str)) {
+      const idx = Number(str);
+      if (tabs[idx]) return tabs[idx];
+    }
+    const byId = tabs.find((t) => t.id === str || t.id.startsWith(str));
+    if (byId) return byId;
+    const byUrl = tabs.find((t) => t.url.includes(str) || t.title.toLowerCase().includes(str.toLowerCase()));
+    if (byUrl) return byUrl;
+    throw new Error(`No open tab matches "${str}".`);
+  }
+  return tabs[0];
+}
+
+async function withPage(tabSelector, fn, opts = {}) {
+  const tab = await resolveTab(tabSelector, opts);
+  if (!tab?.webSocketDebuggerUrl) {
+    throw new Error('Could not attach to a browser tab.');
+  }
+  const cdp = await new CDPClient(tab.webSocketDebuggerUrl).connect(10000);
+  try {
+    await cdp.send('Page.enable');
+    await cdp.send('Runtime.enable');
+    await cdp.send('DOM.enable');
+    return await fn(cdp, tab);
+  } finally {
+    await cdp.close();
+  }
+}
+
+async function evalInPage(cdp, expression, { awaitPromise = true } = {}) {
+  const res = await cdp.send('Runtime.evaluate', {
+    expression,
+    returnByValue: true,
+    awaitPromise,
+    userGesture: true,
+  });
+  if (res.exceptionDetails) {
+    const desc =
+      res.exceptionDetails.exception?.description ||
+      res.exceptionDetails.text ||
+      'JavaScript evaluation error';
+    throw new Error(desc);
+  }
+  return res.result?.value;
+}
+
+async function callFunctionInPage(cdp, fnDeclaration, args = [], { awaitPromise = true } = {}) {
+  const { result: windowObj } = await cdp.send('Runtime.evaluate', {
+    expression: 'window',
+    returnByValue: false,
+  });
+  const res = await cdp.send('Runtime.callFunctionOn', {
+    objectId: windowObj.objectId,
+    functionDeclaration: fnDeclaration,
+    arguments: args.map((v) => ({ value: v })),
+    returnByValue: true,
+    awaitPromise,
+    userGesture: true,
+  });
+  if (res.exceptionDetails) {
+    const desc =
+      res.exceptionDetails.exception?.description ||
+      res.exceptionDetails.text ||
+      'Page function call error';
+    throw new Error(desc);
+  }
+  return res.result?.value;
+}
+
+async function waitForPageReady(cdp, timeoutMs = 20000, settleMs = 400) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const state = await evalInPage(cdp, 'document.readyState');
+      if (state === 'complete' || state === 'interactive') {
+        if (state === 'complete') break;
+        // give interactive a short window to reach complete
+        await sleep(300);
+        const again = await evalInPage(cdp, 'document.readyState');
+        if (again === 'complete') break;
+        if (Date.now() + 2000 > deadline) break;
+      }
+    } catch {
+      // page navigating
+    }
+    await sleep(150);
+  }
+  if (settleMs > 0) await sleep(settleMs);
+}
+
+// ---------------------------------------------------------------------------
+// Core Browser Operations
+// ---------------------------------------------------------------------------
+
+async function cmdStatus() {
+  const version = await getBrowserVersion();
+  const state = readJsonSafe(STATE_FILE, {});
+  const tabs = version ? await listTabs() : [];
+  return {
+    running: Boolean(version),
+    mode: version ? (state.mode || (version['User-Agent']?.includes('Headless') ? 'headless' : 'visible')) : 'stopped',
+    pid: version ? (state.pid || null) : null,
+    port: CDP_PORT,
+    profileDir: PROFILE_DIR,
+    downloadsDir: DOWNLOADS_DIR,
+    sitesFile: SITES_FILE,
+    tabs: tabs.map(({ index, id, title, url }) => ({ index, id, title, url })),
+    sites: listSitesWithStatus(),
+  };
+}
+
+async function cmdOpen({ url, site, tab, visible = false, autoLogin = true }) {
+  const sites = loadAllSites();
+  const siteSpec = site ? sites[normalizeSiteId(site)] : null;
+  if (site && !siteSpec) {
+    throw new Error(`Unknown site "${site}". Add it with \`agent-browser site add ${site} --url <url> --secret <VAR>\`.`);
+  }
+  const targetUrl = url || siteSpec?.url;
+  if (!targetUrl) throw new Error('A URL or --site is required.');
+
+  if (siteSpec && autoLogin) {
+    return await cmdLogin({ site: siteSpec.id, url: targetUrl, tab, visible });
+  }
+
+  return await withPage(
+    tab,
+    async (cdp, tabInfo) => {
+      await cdp.send('Page.navigate', { url: targetUrl });
+      await waitForPageReady(cdp);
+      const info = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+      return { tabId: tabInfo.id, ...info };
+    },
+    { visible }
+  );
+}
+
+async function cmdShow({ url, tab } = {}) {
+  const info = await ensureBrowser({ visible: true });
+  if (url) {
+    const res = await withPage(
+      tab,
+      async (cdp, tabInfo) => {
+        await cdp.send('Page.navigate', { url });
+        await waitForPageReady(cdp, 15000, 250);
+        const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+        return { tabId: tabInfo.id, ...page };
+      },
+      { visible: true }
+    );
+    return {
+      mode: 'visible',
+      port: info.port,
+      profileDir: info.profileDir,
+      ...res,
+      note: 'Persistent Chrome window is open on your Mac. Sign in once (cookies persist to disk), then switch back with `agent-browser headless` if desired.',
+    };
+  }
+  return {
+    mode: 'visible',
+    port: info.port,
+    profileDir: info.profileDir,
+    note: 'Persistent Chrome window is open on your Mac. Sign in once (cookies persist to disk).',
+  };
+}
+
+async function cmdHeadless() {
+  const info = await ensureBrowser({ visible: false, forceMode: true });
+  return {
+    mode: info.mode,
+    port: info.port,
+    profileDir: info.profileDir,
+    note: 'Switched persistent Agent Browser back to headless mode (cookies preserved).',
+  };
+}
+
+async function cmdSnapshot({ selector = null, maxChars = 8000, tab = null } = {}) {
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const data = await callFunctionInPage(
+      cdp,
+      `function(rootSel, limit) {
+        const root = rootSel ? document.querySelector(rootSel) : document.body;
+        if (!root) return { error: 'Selector not found: ' + rootSel };
+        const isVisible = (el) => {
+          if (!el) return false;
+          const style = window.getComputedStyle(el);
+          if (style.display === 'none' || style.visibility === 'hidden' || Number(style.opacity) === 0) return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width > 0 && rect.height > 0;
+        };
+        const labelFor = (el) => {
+          if (el.getAttribute('aria-label')) return el.getAttribute('aria-label').trim();
+          if (el.placeholder) return el.placeholder.trim();
+          if (el.id) {
+            const lbl = document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+            if (lbl && lbl.innerText) return lbl.innerText.trim();
+          }
+          const parentLbl = el.closest('label');
+          if (parentLbl && parentLbl.innerText) return parentLbl.innerText.trim().slice(0, 80);
+          const txt = (el.innerText || el.value || el.title || el.name || '').trim();
+          return txt.replace(/\\s+/g, ' ').slice(0, 80);
+        };
+        const candidates = root.querySelectorAll(
+          'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="textbox"], [role="tab"], [contenteditable="true"]'
+        );
+        const elements = [];
+        let ref = 0;
+        for (const el of candidates) {
+          if (!isVisible(el)) continue;
+          el.setAttribute('data-ab-ref', String(ref));
+          const tag = el.tagName.toLowerCase();
+          const type = tag === 'input' ? (el.type || 'text').toLowerCase() : null;
+          const item = {
+            ref,
+            tag,
+            ...(type ? { type } : {}),
+            label: labelFor(el),
+          };
+          if (tag === 'a' && el.getAttribute('href')) item.href = el.getAttribute('href');
+          if (el.name) item.name = el.name;
+          if (el.id) item.id = el.id;
+          if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+            item.value = type === 'password' ? (el.value ? '[redacted]' : '') : String(el.value || '').slice(0, 80);
+          }
+          elements.push(item);
+          ref += 1;
+          if (elements.length >= 120) break;
+        }
+        const rawText = (root.innerText || '').replace(/\\n{3,}/g, '\\n\\n').trim();
+        return {
+          url: location.href,
+          title: document.title,
+          text: rawText.slice(0, limit),
+          truncated: rawText.length > limit,
+          elements,
+        };
+      }`,
+      [selector, Number(maxChars) || 8000]
+    );
+    if (data?.error) throw new Error(data.error);
+    return { tabId: tabInfo.id, ...data };
+  });
+}
+
+async function cmdClick({ ref = null, selector = null, text = null, tab = null }) {
+  if (ref === null && !selector && !text) {
+    throw new Error('Provide --ref, --selector, or --text to click.');
+  }
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const result = await callFunctionInPage(
+      cdp,
+      `function(refArg, selArg, textArg) {
+        let el = null;
+        if (refArg !== null && refArg !== undefined && refArg !== '') {
+          el = document.querySelector('[data-ab-ref="' + String(refArg) + '"]');
+        } else if (selArg) {
+          el = document.querySelector(selArg);
+        } else if (textArg) {
+          const needle = String(textArg).trim().toLowerCase();
+          const all = Array.from(document.querySelectorAll('a, button, input[type="submit"], input[type="button"], [role="button"], [role="link"], [role="tab"]'));
+          el = all.find((n) => {
+            const rect = n.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            const t = (n.innerText || n.value || n.getAttribute('aria-label') || '').trim().toLowerCase();
+            return t === needle || t.includes(needle);
+          });
+        }
+        if (!el) return { found: false };
+        el.scrollIntoView({ block: 'center', inline: 'center' });
+        const rect = el.getBoundingClientRect();
+        el.focus?.();
+        el.click();
+        return {
+          found: true,
+          tag: el.tagName.toLowerCase(),
+          text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 80),
+          x: Math.round(rect.left + rect.width / 2),
+          y: Math.round(rect.top + rect.height / 2),
+        };
+      }`,
+      [ref, selector, text]
+    );
+    if (!result?.found) {
+      throw new Error(`Element not found for click (${ref !== null ? `ref=${ref}` : selector || text}).`);
+    }
+    await sleep(350);
+    await waitForPageReady(cdp, 10000, 150);
+    const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+    return { tabId: tabInfo.id, clicked: result, ...page };
+  });
+}
+
+async function setInputValueSafely(cdp, selectorOrRef, value, { clear = true, isRef = false } = {}) {
+  const res = await callFunctionInPage(
+    cdp,
+    `function(target, isRef, val, shouldClear) {
+      const el = isRef
+        ? document.querySelector('[data-ab-ref="' + String(target) + '"]')
+        : document.querySelector(target);
+      if (!el) return { found: false };
+      el.scrollIntoView({ block: 'center', inline: 'center' });
+      el.focus();
+      const tag = el.tagName.toLowerCase();
+      if (tag === 'input' || tag === 'textarea') {
+        const proto = tag === 'textarea' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+        const nextVal = shouldClear ? val : (el.value || '') + val;
+        if (setter) setter.call(el, nextVal);
+        else el.value = nextVal;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      } else if (el.isContentEditable) {
+        if (shouldClear) el.textContent = '';
+        el.textContent = (el.textContent || '') + val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      } else {
+        return { found: true, editable: false, tag };
+      }
+      return { found: true, editable: true, tag, type: (el.type || '').toLowerCase() };
+    }`,
+    [selectorOrRef, isRef, value, clear]
+  );
+  return res;
+}
+
+async function dispatchKey(cdp, key) {
+  const keyMap = {
+    Enter: { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' },
+    Tab: { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 },
+    Escape: { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
+    Backspace: { key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 },
+    ArrowDown: { key: 'ArrowDown', code: 'ArrowDown', windowsVirtualKeyCode: 40 },
+    ArrowUp: { key: 'ArrowUp', code: 'ArrowUp', windowsVirtualKeyCode: 38 },
+  };
+  const spec = keyMap[key] || { key, code: key, text: key.length === 1 ? key : undefined };
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: spec.key,
+    code: spec.code,
+    windowsVirtualKeyCode: spec.windowsVirtualKeyCode || 0,
+    ...(spec.text ? { text: spec.text } : {}),
+  });
+  await cdp.send('Input.dispatchKeyEvent', {
+    type: 'keyUp',
+    key: spec.key,
+    code: spec.code,
+    windowsVirtualKeyCode: spec.windowsVirtualKeyCode || 0,
+  });
+}
+
+async function cmdType({ text, ref = null, selector = null, clear = true, submit = false, tab = null }) {
+  if (ref === null && !selector) throw new Error('Provide --ref or --selector to type into.');
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const res = await setInputValueSafely(
+      cdp,
+      ref !== null ? ref : selector,
+      String(text ?? ''),
+      { clear, isRef: ref !== null }
+    );
+    if (!res?.found) throw new Error(`Input not found (${ref !== null ? `ref=${ref}` : selector}).`);
+    if (!res.editable) throw new Error(`Target <${res.tag}> is not editable.`);
+    if (submit) {
+      await dispatchKey(cdp, 'Enter');
+      await sleep(350);
+      await waitForPageReady(cdp, 10000, 150);
+    }
+    const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+    return { tabId: tabInfo.id, typed: true, submitted: Boolean(submit), ...page };
+  });
+}
+
+async function cmdPress({ key, tab = null }) {
+  if (!key) throw new Error('Key name is required (e.g. Enter, Tab, Escape).');
+  return await withPage(tab, async (cdp, tabInfo) => {
+    await dispatchKey(cdp, key);
+    await sleep(250);
+    const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+    return { tabId: tabInfo.id, pressed: key, ...page };
+  });
+}
+
+async function cmdWait({ selector = null, text = null, urlContains = null, ms = null, timeoutMs = 15000, tab = null }) {
+  if (ms !== null && !selector && !text && !urlContains) {
+    await sleep(Number(ms));
+    return { waitedMs: Number(ms) };
+  }
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const deadline = Date.now() + Number(timeoutMs || 15000);
+    while (Date.now() < deadline) {
+      const ok = await callFunctionInPage(
+        cdp,
+        `function(sel, txt, urlSub) {
+          if (urlSub && !location.href.includes(urlSub)) return false;
+          if (sel) {
+            const el = document.querySelector(sel);
+            if (!el) return false;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+          }
+          if (txt && !(document.body?.innerText || '').toLowerCase().includes(String(txt).toLowerCase())) {
+            return false;
+          }
+          return true;
+        }`,
+        [selector, text, urlContains]
+      );
+      if (ok) {
+        const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+        return { tabId: tabInfo.id, matched: true, ...page };
+      }
+      await sleep(200);
+    }
+    throw new Error(`Timed out waiting for condition (${JSON.stringify({ selector, text, urlContains })}).`);
+  });
+}
+
+async function cmdEval({ expression, tab = null }) {
+  if (!expression) throw new Error('JavaScript expression is required.');
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const value = await evalInPage(cdp, expression);
+    return { tabId: tabInfo.id, value };
+  });
+}
+
+async function cmdScreenshot({ outputPath = null, fullPage = false, tab = null } = {}) {
+  return await withPage(tab, async (cdp, tabInfo) => {
+    ensureDir(SCREENSHOTS_DIR, 0o755);
+    const filePath = outputPath
+      ? path.resolve(outputPath)
+      : path.join(SCREENSHOTS_DIR, `shot-${Date.now()}.png`);
+    ensureDir(path.dirname(filePath), 0o755);
+    const params = { format: 'png' };
+    if (fullPage) {
+      const metrics = await cdp.send('Page.getLayoutMetrics');
+      const size = metrics.contentSize || metrics.cssContentSize;
+      if (size) {
+        params.clip = { x: 0, y: 0, width: size.width, height: size.height, scale: 1 };
+        params.captureBeyondViewport = true;
+      }
+    }
+    const { data } = await cdp.send('Page.captureScreenshot', params);
+    fs.writeFileSync(filePath, Buffer.from(data, 'base64'));
+    const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+    return { tabId: tabInfo.id, path: filePath, ...page };
+  });
+}
+
+async function cmdUpload({ selector, files, tab = null }) {
+  if (!selector || !files || files.length === 0) {
+    throw new Error('Provide selector and at least one local file path.');
+  }
+  const absFiles = files.map((f) => {
+    const abs = path.resolve(f);
+    if (!fs.existsSync(abs)) throw new Error(`File does not exist: ${abs}`);
+    return abs;
+  });
+  return await withPage(tab, async (cdp, tabInfo) => {
+    const doc = await cdp.send('DOM.getDocument', { depth: -1 });
+    const { nodeId } = await cdp.send('DOM.querySelector', {
+      nodeId: doc.root.nodeId,
+      selector,
+    });
+    if (!nodeId) throw new Error(`File input not found for selector: ${selector}`);
+    await cdp.send('DOM.setFileInputFiles', { nodeId, files: absFiles });
+    await sleep(300);
+    return { tabId: tabInfo.id, uploaded: absFiles, selector };
+  });
+}
+
+async function cmdDownloads() {
+  ensureDir(DOWNLOADS_DIR, 0o755);
+  const files = fs
+    .readdirSync(DOWNLOADS_DIR)
+    .filter((name) => !name.startsWith('.'))
+    .map((name) => {
+      const fullPath = path.join(DOWNLOADS_DIR, name);
+      const stat = fs.statSync(fullPath);
+      return {
+        name,
+        path: fullPath,
+        bytes: stat.size,
+        modifiedAt: stat.mtime.toISOString(),
+      };
+    })
+    .sort((a, b) => (a.modifiedAt < b.modifiedAt ? 1 : -1));
+  return { downloadsDir: DOWNLOADS_DIR, files };
+}
+
+async function cmdCookies({ domain = null, tab = null } = {}) {
+  return await withPage(tab, async (cdp) => {
+    const { cookies } = await cdp.send('Network.getAllCookies');
+    const filtered = (cookies || [])
+      .filter((c) => !domain || String(c.domain || '').toLowerCase().includes(String(domain).toLowerCase()))
+      .map((c) => ({
+        name: c.name,
+        domain: c.domain,
+        path: c.path,
+        httpOnly: Boolean(c.httpOnly),
+        secure: Boolean(c.secure),
+        session: Boolean(c.session),
+        expires: c.expires > 0 ? new Date(c.expires * 1000).toISOString() : null,
+      }));
+    return { count: filtered.length, cookies: filtered };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Exposure Auto-Login Engine
+// ---------------------------------------------------------------------------
+
+async function inspectAuthPage(cdp, site) {
+  return await callFunctionInPage(
+    cdp,
+    `function(spec) {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const s = window.getComputedStyle(el);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const firstVisible = (sels) => {
+        for (const s of sels) {
+          if (!s) continue;
+          const nodes = document.querySelectorAll(s);
+          for (const n of nodes) {
+            if (isVisible(n)) return n;
+          }
+        }
+        return null;
+      };
+
+      const url = location.href;
+      const lowerUrl = url.toLowerCase();
+      const bodyText = (document.body?.innerText || '').slice(0, 4000);
+      const lowerText = bodyText.toLowerCase();
+
+      // Detect CAPTCHA / anti-bot gates (never attempt to bypass)
+      const hasCaptcha = Boolean(
+        document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .h-captcha, .cf-turnstile')
+      ) || /verify you are human|complete the captcha|checking your browser/i.test(bodyText);
+
+      // Detect logged-in custom selector
+      const loggedInMatch = spec.loggedInSelector ? Boolean(firstVisible([spec.loggedInSelector])) : false;
+
+      // Detect password input
+      const passEl = firstVisible([spec.passwordSelector, 'input[type="password"]']);
+
+      // Detect email / username input
+      const userEl = firstVisible([
+        spec.usernameSelector,
+        'input[type="email"]',
+        'input[autocomplete="username"]',
+        'input[name*="email" i]',
+        'input[name*="user" i]',
+        'input[id*="email" i]',
+        'input[id*="user" i]',
+        'input[placeholder*="email" i]',
+        'input[placeholder*="username" i]',
+      ]);
+
+      // Detect 2FA / OTP input
+      const otpEl = firstVisible([
+        'input[autocomplete="one-time-code"]',
+        'input[name*="otp" i]',
+        'input[name*="totp" i]',
+        'input[name*="2fa" i]',
+        'input[name*="mfa" i]',
+        'input[id*="otp" i]',
+        'input[id*="totp" i]',
+        'input[placeholder*="6-digit" i]',
+        'input[placeholder*="verification code" i]',
+        'input[placeholder*="authenticator" i]',
+      ]) || (!passEl && !userEl && /two-factor|2fa|authenticator|verification code|one-time/i.test(lowerText)
+        ? firstVisible(['input[inputmode="numeric"]', 'input[type="tel"]', 'input[name*="code" i]', 'input[type="text"]'])
+        : null);
+
+      const patterns = spec.loggedOutUrlPatterns || ['/login', '/signin', '/sign-in', '/auth/login'];
+      const urlLooksLoggedOut = patterns.some((p) => lowerUrl.includes(String(p).toLowerCase()));
+
+      // Look for visible login error banner
+      const errEl = firstVisible([
+        '[role="alert"]',
+        '.error',
+        '.alert-danger',
+        '.alert-error',
+        '[class*="error" i]',
+        '[data-testid*="error" i]',
+      ]);
+      const errorText = errEl ? (errEl.innerText || '').trim().slice(0, 240) : '';
+
+      const looksLikeLoginForm = Boolean(passEl) || (Boolean(userEl) && (urlLooksLoggedOut || /sign in|log in|login/i.test(lowerText)));
+      const isLoggedIn = loggedInMatch || (!looksLikeLoginForm && !urlLooksLoggedOut && !otpEl && !hasCaptcha);
+
+      return {
+        url,
+        title: document.title,
+        hasCaptcha,
+        hasPasswordField: Boolean(passEl),
+        hasUsernameField: Boolean(userEl),
+        hasOtpField: Boolean(otpEl),
+        urlLooksLoggedOut,
+        loggedInMatch,
+        looksLikeLoginForm,
+        isLoggedIn,
+        errorText,
+      };
+    }`,
+    [site]
+  );
+}
+
+async function fillAndSubmitLoginStep(cdp, site, { username, password, otp }) {
+  return await callFunctionInPage(
+    cdp,
+    `function(spec, userVal, passVal, otpVal) {
+      const isVisible = (el) => {
+        if (!el) return false;
+        const s = window.getComputedStyle(el);
+        if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const firstVisible = (sels) => {
+        for (const s of sels) {
+          if (!s) continue;
+          const nodes = document.querySelectorAll(s);
+          for (const n of nodes) {
+            if (isVisible(n)) return n;
+          }
+        }
+        return null;
+      };
+      const setVal = (el, v) => {
+        el.scrollIntoView({ block: 'center' });
+        el.focus();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        if (setter) setter.call(el, v);
+        else el.value = v;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+
+      let filledUser = false;
+      let filledPass = false;
+      let filledOtp = false;
+      let focusEl = null;
+
+      if (otpVal) {
+        const otpEl = firstVisible([
+          'input[autocomplete="one-time-code"]',
+          'input[name*="otp" i]',
+          'input[name*="totp" i]',
+          'input[name*="2fa" i]',
+          'input[name*="mfa" i]',
+          'input[id*="otp" i]',
+          'input[id*="totp" i]',
+          'input[inputmode="numeric"]',
+          'input[name*="code" i]',
+          'input[type="text"]',
+        ]);
+        if (otpEl) {
+          setVal(otpEl, otpVal);
+          filledOtp = true;
+          focusEl = otpEl;
+        }
+      } else {
+        if (userVal) {
+          const userEl = firstVisible([
+            spec.usernameSelector,
+            'input[type="email"]',
+            'input[autocomplete="username"]',
+            'input[name*="email" i]',
+            'input[name*="user" i]',
+            'input[id*="email" i]',
+            'input[id*="user" i]',
+            'input[placeholder*="email" i]',
+            'input[placeholder*="username" i]',
+            'input[type="text"]',
+          ]);
+          if (userEl) {
+            setVal(userEl, userVal);
+            filledUser = true;
+            focusEl = userEl;
+          }
+        }
+        if (passVal) {
+          const passEl = firstVisible([spec.passwordSelector, 'input[type="password"]']);
+          if (passEl) {
+            setVal(passEl, passVal);
+            filledPass = true;
+            focusEl = passEl;
+          }
+        }
+      }
+
+      // Find submit button inside the same form first, then globally
+      const form = focusEl?.closest('form') || document.querySelector('form');
+      const scope = form || document;
+      let submitEl = null;
+      const customSels = [spec.submitSelector, 'button[type="submit"]', 'input[type="submit"]'].filter(Boolean);
+      for (const s of customSels) {
+        const found = scope.querySelector(s);
+        if (found && isVisible(found)) { submitEl = found; break; }
+      }
+      if (!submitEl) {
+        const btns = Array.from(scope.querySelectorAll('button, input[type="button"], [role="button"]'));
+        submitEl = btns.find((b) => {
+          if (!isVisible(b)) return false;
+          const t = (b.innerText || b.value || b.getAttribute('aria-label') || '').trim();
+          return /^(sign in|log in|login|continue|next|verify|submit)$/i.test(t);
+        });
+      }
+
+      let clickedSubmit = false;
+      if (submitEl) {
+        submitEl.click();
+        clickedSubmit = true;
+      }
+
+      return { filledUser, filledPass, filledOtp, clickedSubmit };
+    }`,
+    [site, username || null, password || null, otp || null]
+  );
+}
+
+async function cmdLogin({ site, url = null, secret = null, totpSecret = null, tab = null, visible = false }) {
+  const sites = loadAllSites();
+  let siteSpec;
+  if (site && sites[normalizeSiteId(site)]) {
+    siteSpec = { ...sites[normalizeSiteId(site)] };
+  } else if (url) {
+    siteSpec = {
+      id: normalizeSiteId(site || new URL(url).hostname),
+      name: site || new URL(url).hostname,
+      url,
+      loginUrl: url,
+      secret: secret || '',
+      totpSecret: totpSecret || '',
+      loggedOutUrlPatterns: ['/login', '/signin', '/sign-in', '/auth'],
+    };
+  } else {
+    throw new Error(
+      `Unknown site "${site}". Register it first with \`agent-browser site add ${site} --url <url> --secret <VAR>\` or pass --url.`
+    );
+  }
+  if (secret) siteSpec.secret = secret;
+  if (totpSecret) siteSpec.totpSecret = totpSecret;
+
+  const targetUrl = url || siteSpec.url;
+  const creds = resolveSiteCredentials(siteSpec);
+  const sensitiveValues = [creds.password, creds.totp].filter(Boolean);
+
+  try {
+    return await withPage(
+      tab,
+      async (cdp, tabInfo) => {
+        await cdp.send('Page.navigate', { url: targetUrl });
+        await waitForPageReady(cdp, 20000, 500);
+
+        let auth = await inspectAuthPage(cdp, siteSpec);
+        if (auth.isLoggedIn) {
+          return {
+            tabId: tabInfo.id,
+            site: siteSpec.id,
+            loggedIn: true,
+            status: 'already_signed_in',
+            url: auth.url,
+            title: auth.title,
+          };
+        }
+
+        if (auth.hasCaptcha) {
+          return {
+            tabId: tabInfo.id,
+            site: siteSpec.id,
+            loggedIn: false,
+            needsHuman: true,
+            reason: 'CAPTCHA or anti-bot verification detected.',
+            url: auth.url,
+            suggestion: `Run \`agent-browser show "${auth.url}"\` (or browser_open_visible) to sign in once; cookies will persist in the profile.`,
+          };
+        }
+
+        // Check credentials availability
+        const missing = [];
+        if (auth.hasUsernameField && !creds.hasUsername) missing.push(`${creds.secretVar}_USER`);
+        if (!creds.hasPassword) missing.push(creds.secretVar || '<SECRET>');
+        if (missing.length > 0) {
+          return {
+            tabId: tabInfo.id,
+            site: siteSpec.id,
+            loggedIn: false,
+            needsCredentials: true,
+            secretVariable: creds.secretVar,
+            missing,
+            url: auth.url,
+            message: `Save an Account secret with variable ${creds.secretVar} (username + password) in Chatterbox -> Settings -> Secrets, or run \`agent-browser show "${auth.url}"\` to log in manually once.`,
+          };
+        }
+
+        // Step 1: Fill username + password (or username-only if 2-step login)
+        const step1 = await fillAndSubmitLoginStep(cdp, siteSpec, {
+          username: creds.username,
+          password: auth.hasPasswordField ? creds.password : null,
+          otp: null,
+        });
+        if (!step1.clickedSubmit) {
+          await dispatchKey(cdp, 'Enter');
+        }
+
+        // Wait for either navigation, password field (2-step), OTP field, or login completion
+        const step1Deadline = Date.now() + 10000;
+        while (Date.now() < step1Deadline) {
+          await sleep(300);
+          try {
+            auth = await inspectAuthPage(cdp, siteSpec);
+            if (auth.isLoggedIn || auth.hasCaptcha || auth.hasOtpField) break;
+            if (!step1.filledPass && auth.hasPasswordField) break;
+            if (auth.errorText && step1.filledPass) break;
+          } catch {
+            // navigating
+          }
+        }
+
+        // Step 2: Two-step login (password appeared after username step)
+        if (!auth.isLoggedIn && !auth.hasCaptcha && !step1.filledPass && auth.hasPasswordField) {
+          const step2 = await fillAndSubmitLoginStep(cdp, siteSpec, {
+            username: null,
+            password: creds.password,
+            otp: null,
+          });
+          if (!step2.clickedSubmit) {
+            await dispatchKey(cdp, 'Enter');
+          }
+          const step2Deadline = Date.now() + 12000;
+          while (Date.now() < step2Deadline) {
+            await sleep(300);
+            try {
+              auth = await inspectAuthPage(cdp, siteSpec);
+              if (auth.isLoggedIn || auth.hasCaptcha || auth.hasOtpField || auth.errorText) break;
+            } catch {
+              // navigating
+            }
+          }
+        }
+
+        // Step 3: Optional TOTP 2FA step
+        if (!auth.isLoggedIn && !auth.hasCaptcha && auth.hasOtpField) {
+          if (!creds.hasTotp) {
+            return {
+              tabId: tabInfo.id,
+              site: siteSpec.id,
+              loggedIn: false,
+              needsHuman: true,
+              reason: `2FA code requested and ${creds.totpVar} is not set.`,
+              url: auth.url,
+              suggestion: `Add ${creds.totpVar} in Chatterbox -> Settings -> Secrets, or run \`agent-browser show "${auth.url}"\` to finish 2FA once.`,
+            };
+          }
+          const code = generateTOTP(creds.totp);
+          sensitiveValues.push(code);
+          const step3 = await fillAndSubmitLoginStep(cdp, siteSpec, {
+            username: null,
+            password: null,
+            otp: code,
+          });
+          if (!step3.clickedSubmit) {
+            await dispatchKey(cdp, 'Enter');
+          }
+          const step3Deadline = Date.now() + 12000;
+          while (Date.now() < step3Deadline) {
+            await sleep(300);
+            try {
+              auth = await inspectAuthPage(cdp, siteSpec);
+              if (auth.isLoggedIn || auth.hasCaptcha || auth.errorText) break;
+            } catch {
+              // navigating
+            }
+          }
+        }
+
+        await waitForPageReady(cdp, 5000, 250);
+        auth = await inspectAuthPage(cdp, siteSpec);
+
+        if (auth.isLoggedIn) {
+          // If the caller asked for a deep URL and login redirected to a dashboard root, hop to targetUrl
+          if (url && !auth.url.startsWith(url) && !siteSpec.loggedOutUrlPatterns?.some((p) => url.toLowerCase().includes(p))) {
+            await cdp.send('Page.navigate', { url });
+            await waitForPageReady(cdp, 15000, 300);
+            auth = await inspectAuthPage(cdp, siteSpec);
+          }
+          return {
+            tabId: tabInfo.id,
+            site: siteSpec.id,
+            loggedIn: true,
+            status: 'auto_logged_in',
+            url: auth.url,
+            title: auth.title,
+          };
+        }
+
+        return {
+          tabId: tabInfo.id,
+          site: siteSpec.id,
+          loggedIn: false,
+          needsHuman: true,
+          reason: scrubSecrets(auth.errorText || 'Still on login page after submitting credentials.', sensitiveValues),
+          url: auth.url,
+          title: auth.title,
+          suggestion: `Run \`agent-browser show "${auth.url}"\` (or browser_open_visible) to sign in once; cookies will stay saved.`,
+        };
+      },
+      { visible }
+    );
+  } catch (err) {
+    throw new Error(scrubSecrets(err.message, sensitiveValues));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// MCP Server (JSON-RPC 2.0 over stdio — zero external dependencies)
+// ---------------------------------------------------------------------------
+
+const MCP_TOOLS = [
+  {
+    name: 'browser_status',
+    description: 'Check persistent Agent Browser status (running/stopped, headless/visible, open tabs, saved sites, and whether each site secret is available).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_open',
+    description: 'Open a URL in the persistent Agent Browser. Pass `site` (e.g. "reviewstudio") to automatically verify login and silently re-authenticate from Chatterbox Secrets if the session expired.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'URL to open (optional when `site` is given).' },
+        site: { type: 'string', description: 'Saved site id (e.g. "reviewstudio") for automatic session check & zero-exposure relogin.' },
+        tab: { type: 'string', description: 'Optional tab index, id prefix, or URL substring.' },
+        visible: { type: 'boolean', description: 'Open in a visible Chrome window instead of headless.' },
+      },
+    },
+  },
+  {
+    name: 'browser_ensure_logged_in',
+    description: 'Ensure the persistent browser is signed into a site. If cookies are still valid, returns immediately; if the session expired, silently fills credentials from Chatterbox Secrets (<SECRET>_USER, <SECRET>, optional <SECRET>_TOTP) without exposing passwords.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        site: { type: 'string', description: 'Site id (e.g. "reviewstudio").' },
+        url: { type: 'string', description: 'Optional deep target URL to land on after confirming login.' },
+        secret: { type: 'string', description: 'Optional Chatterbox Secret variable override (e.g. "REVIEWSTUDIO").' },
+        totpSecret: { type: 'string', description: 'Optional TOTP secret variable override (e.g. "REVIEWSTUDIO_TOTP").' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+    },
+  },
+  {
+    name: 'browser_open_visible',
+    description: 'Open or switch the persistent Agent Browser to a visible Chrome window on the Mac so the user can complete a CAPTCHA, SSO, or passkey once (cookies persist afterward).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Optional URL to navigate to once visible.' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+    },
+  },
+  {
+    name: 'browser_switch_headless',
+    description: 'Gracefully switch the persistent Agent Browser from visible mode back to background headless mode while preserving all cookies.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_tabs',
+    description: 'List open tabs in the persistent Agent Browser.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_snapshot',
+    description: 'Read the current page URL, title, visible text, and an indexed list of interactive elements (`ref` numbers for browser_click and browser_type). Password values are always redacted.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', description: 'Optional CSS root selector.' },
+        maxChars: { type: 'number', description: 'Maximum visible text characters to return (default 8000).' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+    },
+  },
+  {
+    name: 'browser_click',
+    description: 'Click an element by snapshot `ref`, CSS `selector`, or visible `text`.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ref: { type: 'number', description: 'Element ref number from browser_snapshot.' },
+        selector: { type: 'string', description: 'CSS selector.' },
+        text: { type: 'string', description: 'Visible button/link text.' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+    },
+  },
+  {
+    name: 'browser_type',
+    description: 'Type non-secret text into an input or textarea (works on React/Vue/Angular controlled inputs). Never use this for passwords; use browser_ensure_logged_in instead.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Text to enter.' },
+        ref: { type: 'number', description: 'Element ref number from browser_snapshot.' },
+        selector: { type: 'string', description: 'CSS selector.' },
+        clear: { type: 'boolean', description: 'Clear existing value first (default true).' },
+        submit: { type: 'boolean', description: 'Press Enter after typing (default false).' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+      required: ['text'],
+    },
+  },
+  {
+    name: 'browser_press',
+    description: 'Send a keyboard key (e.g. Enter, Tab, Escape, ArrowDown) to the active page.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        key: { type: 'string' },
+        tab: { type: 'string' },
+      },
+      required: ['key'],
+    },
+  },
+  {
+    name: 'browser_wait',
+    description: 'Wait for a CSS selector, visible text, URL substring, or fixed milliseconds.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string' },
+        text: { type: 'string' },
+        urlContains: { type: 'string' },
+        ms: { type: 'number' },
+        timeoutMs: { type: 'number' },
+        tab: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'browser_eval',
+    description: 'Evaluate a JavaScript expression in the active page and return its JSON value.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        expression: { type: 'string' },
+        tab: { type: 'string' },
+      },
+      required: ['expression'],
+    },
+  },
+  {
+    name: 'browser_screenshot',
+    description: 'Capture a PNG screenshot of the current page and return its local file path.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Optional output PNG file path.' },
+        fullPage: { type: 'boolean', description: 'Capture full scrollable page (default false).' },
+        tab: { type: 'string' },
+      },
+    },
+  },
+  {
+    name: 'browser_upload_file',
+    description: 'Attach one or more local Mac files directly to an <input type="file"> element.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        selector: { type: 'string', description: 'CSS selector for the file input.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Absolute paths to local files.' },
+        tab: { type: 'string' },
+      },
+      required: ['selector', 'files'],
+    },
+  },
+  {
+    name: 'browser_list_downloads',
+    description: 'List files downloaded by the persistent Agent Browser with their full local Mac paths.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_site_save',
+    description: 'Save or update a site auto-login recipe (metadata only; credentials always stay in Chatterbox Secrets).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Short site id (e.g. "reviewstudio").' },
+        name: { type: 'string' },
+        url: { type: 'string', description: 'Primary URL of the service.' },
+        loginUrl: { type: 'string', description: 'Optional login page URL.' },
+        secret: { type: 'string', description: 'Chatterbox Secret variable name (e.g. "REVIEWSTUDIO").' },
+        totpSecret: { type: 'string', description: 'Optional TOTP secret variable name.' },
+        usernameSelector: { type: 'string' },
+        passwordSelector: { type: 'string' },
+        submitSelector: { type: 'string' },
+        loggedInSelector: { type: 'string' },
+      },
+      required: ['id', 'url', 'secret'],
+    },
+  },
+  {
+    name: 'browser_site_list',
+    description: 'List saved and built-in site auto-login recipes and whether their secrets are available.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'browser_stop',
+    description: 'Gracefully close the persistent Agent Browser (flushing cookies to disk).',
+    inputSchema: { type: 'object', properties: {} },
+  },
+];
+
+async function executeMcpTool(name, args = {}) {
+  switch (name) {
+    case 'browser_status':
+      return await cmdStatus();
+    case 'browser_open':
+      return await cmdOpen(args);
+    case 'browser_ensure_logged_in':
+      return await cmdLogin(args);
+    case 'browser_open_visible':
+      return await cmdShow(args);
+    case 'browser_switch_headless':
+      return await cmdHeadless();
+    case 'browser_tabs':
+      return { tabs: await listTabs() };
+    case 'browser_snapshot':
+      return await cmdSnapshot(args);
+    case 'browser_click':
+      return await cmdClick(args);
+    case 'browser_type':
+      return await cmdType(args);
+    case 'browser_press':
+      return await cmdPress(args);
+    case 'browser_wait':
+      return await cmdWait(args);
+    case 'browser_eval':
+      return await cmdEval(args);
+    case 'browser_screenshot':
+      return await cmdScreenshot({ outputPath: args.path, fullPage: args.fullPage, tab: args.tab });
+    case 'browser_upload_file':
+      return await cmdUpload(args);
+    case 'browser_list_downloads':
+      return await cmdDownloads();
+    case 'browser_site_save':
+      return saveSite(args.id, args);
+    case 'browser_site_list':
+      return { sites: listSitesWithStatus() };
+    case 'browser_stop':
+      return await stopBrowser();
+    default:
+      throw new Error(`Unknown tool: ${name}`);
+  }
+}
+
+function runMcpServer() {
+  let buffer = Buffer.alloc(0);
+  let useContentLength = false;
+
+  const sendMessage = (msg) => {
+    const payload = JSON.stringify(msg);
+    if (useContentLength) {
+      const byteLen = Buffer.byteLength(payload, 'utf8');
+      process.stdout.write(`Content-Length: ${byteLen}\r\n\r\n${payload}`);
+    } else {
+      process.stdout.write(payload + '\n');
+    }
+  };
+
+  const handleMessage = async (msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    const { id, method, params } = msg;
+    if (!method) return;
+
+    // Notifications have no id
+    if (id === undefined || id === null) return;
+
+    try {
+      if (method === 'initialize') {
+        const clientVersion = params?.protocolVersion || '2024-11-05';
+        sendMessage({
+          jsonrpc: '2.0',
+          id,
+          result: {
+            protocolVersion: clientVersion,
+            capabilities: { tools: {} },
+            serverInfo: { name: 'chatterbox-agent-browser', version: '1.0.0' },
+          },
+        });
+        return;
+      }
+      if (method === 'ping') {
+        sendMessage({ jsonrpc: '2.0', id, result: {} });
+        return;
+      }
+      if (method === 'tools/list') {
+        sendMessage({ jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } });
+        return;
+      }
+      if (method === 'tools/call') {
+        const toolName = params?.name;
+        const toolArgs = params?.arguments || {};
+        try {
+          const result = await executeMcpTool(toolName, toolArgs);
+          sendMessage({
+            jsonrpc: '2.0',
+            id,
+            result: {
+              content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+            },
+          });
+        } catch (err) {
+          sendMessage({
+            jsonrpc: '2.0',
+            id,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: String(err?.message || err) }],
+            },
+          });
+        }
+        return;
+      }
+      sendMessage({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32601, message: `Method not found: ${method}` },
+      });
+    } catch (err) {
+      sendMessage({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32603, message: String(err?.message || err) },
+      });
+    }
+  };
+
+  const drainBuffer = () => {
+    while (buffer.length > 0) {
+      // Check for Content-Length framing
+      const head = buffer.subarray(0, Math.min(buffer.length, 64)).toString('ascii');
+      if (/^Content-Length:/i.test(head)) {
+        useContentLength = true;
+        const sep = buffer.indexOf('\r\n\r\n');
+        if (sep === -1) return;
+        const headerText = buffer.subarray(0, sep).toString('ascii');
+        const match = headerText.match(/Content-Length:\s*(\d+)/i);
+        if (!match) {
+          buffer = buffer.subarray(sep + 4);
+          continue;
+        }
+        const len = Number(match[1]);
+        const total = sep + 4 + len;
+        if (buffer.length < total) return;
+        const body = buffer.subarray(sep + 4, total).toString('utf8');
+        buffer = buffer.subarray(total);
+        try { handleMessage(JSON.parse(body)); } catch {}
+        continue;
+      }
+
+      // Line-delimited JSON-RPC
+      const nl = buffer.indexOf('\n');
+      if (nl === -1) return;
+      const line = buffer.subarray(0, nl).toString('utf8').trim();
+      buffer = buffer.subarray(nl + 1);
+      if (!line) continue;
+      try { handleMessage(JSON.parse(line)); } catch {}
+    }
+  };
+
+  process.stdin.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk]);
+    drainBuffer();
+  });
+  process.stdin.resume();
+}
+
+// ---------------------------------------------------------------------------
+// CLI Argument Parser & Entrypoint
+// ---------------------------------------------------------------------------
+
+function parseArgs(argv) {
+  const positionals = [];
+  const flags = {};
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--') {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      if (eq !== -1) {
+        flags[arg.slice(2, eq)] = arg.slice(eq + 1);
+      } else {
+        const key = arg.slice(2);
+        const next = argv[i + 1];
+        if (next !== undefined && !next.startsWith('--')) {
+          flags[key] = next;
+          i += 1;
+        } else {
+          flags[key] = true;
+        }
+      }
+    } else {
+      positionals.push(arg);
+    }
+  }
+  return { positionals, flags };
+}
+
+function printHelp() {
+  console.log(`agent-browser — Persistent Agent Chrome + Zero-Exposure Auto-Login
+
+Commands:
+  status                         Show browser status, open tabs, and saved sites
+  open <url> [--site NAME]       Navigate (with --site, auto-relogins if expired)
+  login <site> [--url URL]       Ensure signed in using Chatterbox Secrets
+  show [url]                     Pop persistent Chrome open visibly on Mac (for CAPTCHA/SSO)
+  headless                       Switch visible Chrome cleanly back to headless
+  stop                           Gracefully close Chrome (flushes cookies to disk)
+  tabs                           List open tabs
+  snapshot [--selector CSS]      Get page text + indexed interactive element refs
+  click (--ref N | --selector CSS | --text STR)
+  type <text> (--ref N | --selector CSS) [--clear] [--submit]
+  press <key>                    Press Enter, Tab, Escape, etc.
+  wait [--selector CSS] [--text STR] [--url-contains STR] [--ms N]
+  eval <js>                      Evaluate JavaScript on the page
+  screenshot [path] [--full-page]
+  upload <selector> <file...>    Upload local Mac file(s) to a file input
+  downloads                      List downloaded files
+  cookies [--domain HOST]        List cookie metadata (never prints values)
+  site list                      List built-in & saved sites + secret readiness
+  site add <id> --url URL --secret VAR [--name LABEL] [--login-url URL] [--totp VAR]
+  site remove <id>               Remove a saved site recipe
+  mcp                            Run as an MCP stdio server (for Settings -> Tools)
+`);
+}
+
+async function main() {
+  const { positionals, flags } = parseArgs(process.argv.slice(2));
+  const cmd = positionals[0];
+
+  if (!cmd || cmd === 'help' || flags.help) {
+    printHelp();
+    return;
+  }
+  if (cmd === 'mcp') {
+    runMcpServer();
+    return;
+  }
+  // Internal helper for tests
+  if (cmd === '_totp') {
+    const secret = positionals[1];
+    const ts = flags.time ? Number(flags.time) : Date.now();
+    console.log(generateTOTP(secret, ts));
+    return;
+  }
+
+  let result;
+  switch (cmd) {
+    case 'status':
+      result = await cmdStatus();
+      break;
+    case 'open':
+    case 'navigate':
+      result = await cmdOpen({
+        url: positionals[1] || flags.url,
+        site: flags.site,
+        tab: flags.tab,
+        visible: Boolean(flags.visible),
+        autoLogin: flags['no-auto-login'] ? false : true,
+      });
+      break;
+    case 'login':
+      result = await cmdLogin({
+        site: positionals[1] || flags.site,
+        url: flags.url,
+        secret: flags.secret,
+        totpSecret: flags.totp,
+        tab: flags.tab,
+        visible: Boolean(flags.visible),
+      });
+      break;
+    case 'show':
+      result = await cmdShow({ url: positionals[1] || flags.url, tab: flags.tab });
+      break;
+    case 'headless':
+      result = await cmdHeadless();
+      break;
+    case 'stop':
+      result = await stopBrowser();
+      break;
+    case 'tabs':
+      result = { tabs: await listTabs() };
+      break;
+    case 'snapshot':
+      result = await cmdSnapshot({
+        selector: flags.selector || null,
+        maxChars: flags['max-chars'] ? Number(flags['max-chars']) : 8000,
+        tab: flags.tab,
+      });
+      break;
+    case 'click':
+      result = await cmdClick({
+        ref: flags.ref !== undefined ? Number(flags.ref) : null,
+        selector: flags.selector || positionals[1] || null,
+        text: flags.text || null,
+        tab: flags.tab,
+      });
+      break;
+    case 'type':
+      result = await cmdType({
+        text: positionals[1] ?? flags.text ?? '',
+        ref: flags.ref !== undefined ? Number(flags.ref) : null,
+        selector: flags.selector || null,
+        clear: flags['no-clear'] ? false : true,
+        submit: Boolean(flags.submit),
+        tab: flags.tab,
+      });
+      break;
+    case 'press':
+      result = await cmdPress({ key: positionals[1] || flags.key, tab: flags.tab });
+      break;
+    case 'wait':
+      result = await cmdWait({
+        selector: flags.selector || null,
+        text: flags.text || null,
+        urlContains: flags['url-contains'] || null,
+        ms: flags.ms !== undefined ? Number(flags.ms) : null,
+        timeoutMs: flags.timeout ? Number(flags.timeout) : 15000,
+        tab: flags.tab,
+      });
+      break;
+    case 'eval':
+      result = await cmdEval({ expression: positionals[1] || flags.expr, tab: flags.tab });
+      break;
+    case 'screenshot':
+      result = await cmdScreenshot({
+        outputPath: positionals[1] || flags.out || null,
+        fullPage: Boolean(flags['full-page']),
+        tab: flags.tab,
+      });
+      break;
+    case 'upload':
+      result = await cmdUpload({
+        selector: positionals[1] || flags.selector,
+        files: positionals.slice(2),
+        tab: flags.tab,
+      });
+      break;
+    case 'downloads':
+      result = await cmdDownloads();
+      break;
+    case 'cookies':
+      result = await cmdCookies({ domain: flags.domain || null, tab: flags.tab });
+      break;
+    case 'site': {
+      const sub = positionals[1];
+      if (!sub || sub === 'list') {
+        result = { sites: listSitesWithStatus() };
+      } else if (sub === 'add' || sub === 'save') {
+        result = saveSite(positionals[2], {
+          name: flags.name,
+          url: flags.url,
+          loginUrl: flags['login-url'],
+          secret: flags.secret,
+          totpSecret: flags.totp,
+          username: flags.username,
+          usernameSelector: flags['user-selector'],
+          passwordSelector: flags['pass-selector'],
+          submitSelector: flags['submit-selector'],
+          loggedInSelector: flags['logged-in-selector'],
+        });
+      } else if (sub === 'remove' || sub === 'rm') {
+        result = removeSite(positionals[2]);
+      } else {
+        throw new Error(`Unknown site subcommand "${sub}". Use: list, add, remove.`);
+      }
+      break;
+    }
+    default:
+      throw new Error(`Unknown command "${cmd}". Run \`agent-browser help\`.`);
+  }
+
+  console.log(JSON.stringify(result, null, 2));
+}
+
+main().catch((err) => {
+  console.error(JSON.stringify({ error: String(err?.message || err) }));
+  process.exit(1);
+});

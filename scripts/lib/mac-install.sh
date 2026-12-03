@@ -59,6 +59,8 @@ mac_install_bundle() {
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/issue "$HOME/.local/bin/issue"
   # …and hand information to another session with `tell` (bin/tell).
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/tell "$HOME/.local/bin/tell"
+  # …and browse persistently-logged-in sites with `agent-browser` (bin/agent-browser).
+  ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/agent-browser "$HOME/.local/bin/agent-browser"
   # Chats' shells carry the background service's environment (CHATTERBOX_DATA_DIR and friends),
   # and `open` hands the caller's environment to the app. Launch it without any of them.
   clean_open() {

@@ -67,3 +67,4 @@ bin/work                         test-work-threads.sh
 Core/Chatterbox/Views/ProxyQuotaView.swift  test-proxy-quota.sh
 Core/ChatterboxRuntime/ChatSession+Media.swift  test-turn-outputs.sh
 Core/Chatterbox/Views/MediaViews.swift  test-turn-outputs.sh
+bin/agent-browser                       test-agent-browser.sh

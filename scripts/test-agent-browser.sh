@@ -1,0 +1,324 @@
+#!/bin/bash
+# End-to-end test for bin/agent-browser against real headless Google Chrome:
+# persistent cookies across Chrome restarts, server-side session expiry + zero-exposure
+# auto-relogin, two-step + TOTP 2FA login, CAPTCHA human-handoff detection, DOM snapshot/
+# click/type/upload/screenshot, and MCP JSON-RPC stdio round-trips.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source "$(dirname "$0")/lib/test-hygiene.sh"
+
+TMP=$(mktemp -d /tmp/chatterbox-agent-browser.XXXXXX)
+export CHATTERBOX_BROWSER_DIR="$TMP/AgentBrowser"
+export CHATTERBOX_BROWSER_PORT=$(free_port)
+SERVER_PORT=$(free_port)
+NODE_BIN=$([[ -x /opt/homebrew/bin/node ]] && echo /opt/homebrew/bin/node || command -v node)
+
+cleanup_browser() {
+  bin/agent-browser stop >/dev/null 2>&1 || true
+}
+trap cleanup_browser EXIT
+
+echo "1. Checking RFC 6238 TOTP test vector..."
+TOTP_OUT=$(bin/agent-browser _totp GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ --time 59000)
+[[ "$TOTP_OUT" == "287082" ]] || { echo "FAIL: expected TOTP 287082, got $TOTP_OUT" >&2; exit 1; }
+
+echo "2. Starting local mock ReviewStudio + 2FA + CAPTCHA server on port $SERVER_PORT..."
+cat <<'EOF' > "$TMP/mock-server.js"
+const http = require('node:http');
+const crypto = require('node:crypto');
+
+const PORT = Number(process.env.MOCK_PORT);
+const EXPECT_USER = 'shelby@example.test';
+const EXPECT_PASS = 'Sup3r-Secret-Proof-Pass!';
+const TOTP_SECRET = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
+
+function base32Decode(s) {
+  const alpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0, val = 0, out = [];
+  for (const ch of s.toUpperCase().replace(/[\s=-]+/g, '')) {
+    val = (val << 5) | alpha.indexOf(ch);
+    bits += 5;
+    if (bits >= 8) { out.push((val >>> (bits - 8)) & 0xff); bits -= 8; }
+  }
+  return Buffer.from(out);
+}
+function totpAt(offsetSteps = 0) {
+  const key = base32Decode(TOTP_SECRET);
+  const counter = BigInt(Math.floor(Date.now() / 1000 / 30) + offsetSteps);
+  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(counter, 0);
+  const h = crypto.createHmac('sha1', key).update(buf).digest();
+  const off = h[h.length - 1] & 0x0f;
+  const code = (((h[off] & 0x7f) << 24) | ((h[off+1] & 0xff) << 16) | ((h[off+2] & 0xff) << 8) | (h[off+3] & 0xff)) % 1000000;
+  return String(code).padStart(6, '0');
+}
+function validTotp(code) {
+  return [-1, 0, 1].some((d) => totpAt(d) === String(code || '').trim());
+}
+
+let activeTokens = new Set();
+let active2faTokens = new Set();
+let loginCount = 0;
+
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
+  }
+  return out;
+}
+
+function readBody(req) {
+  return new Promise((resolve) => {
+    let data = '';
+    req.on('data', (c) => (data += c));
+    req.on('end', () => resolve(data));
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  const cookies = parseCookies(req);
+
+  if (url.pathname === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, loginCount }));
+    return;
+  }
+
+  if (url.pathname === '/expire-session') {
+    activeTokens.clear();
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ expired: true }));
+    return;
+  }
+
+  if (url.pathname === '/login' && req.method === 'GET') {
+    const next = url.searchParams.get('next') || '/app';
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>MockRS Sign In</title></head><body>
+      <h1>Sign in to MockRS</h1>
+      <form method="POST" action="/login">
+        <input type="hidden" name="next" value="${next}">
+        <label for="email">Email</label>
+        <input id="email" name="email" type="email" autocomplete="username" required>
+        <label for="pw">Password</label>
+        <input id="pw" name="password" type="password" required>
+        <button type="submit">Sign In</button>
+      </form>
+    </body></html>`);
+    return;
+  }
+
+  if (url.pathname === '/login' && req.method === 'POST') {
+    const body = new URLSearchParams(await readBody(req));
+    if (body.get('email') === EXPECT_USER && body.get('password') === EXPECT_PASS) {
+      loginCount += 1;
+      const tok = crypto.randomBytes(12).toString('hex');
+      activeTokens.add(tok);
+      const next = body.get('next') || '/app';
+      res.writeHead(302, {
+        'Set-Cookie': `rs_session=${tok}; Path=/; Max-Age=86400; HttpOnly`,
+        Location: next,
+      });
+      res.end();
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>MockRS Sign In</title></head><body>
+      <div role="alert">Invalid email or password</div>
+      <form method="POST" action="/login">
+        <input name="email" type="email"><input name="password" type="password"><button type="submit">Sign In</button>
+      </form>
+    </body></html>`);
+    return;
+  }
+
+  if (url.pathname === '/app' || url.pathname === '/app/project/42') {
+    if (!activeTokens.has(cookies.rs_session)) {
+      res.writeHead(302, { Location: `/login?next=${encodeURIComponent(url.pathname)}` });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>MockRS Project 42</title></head><body>
+      <h1>Project 42: USA Archery Brochure</h1>
+      <p id="status">Pending Review</p>
+      <input id="comment-box" type="text" placeholder="Leave a review note">
+      <button id="approve-btn" onclick="document.getElementById('status').textContent = 'Approved: ' + document.getElementById('comment-box').value">Approve Proof</button>
+      <input id="proof-file" type="file" onchange="document.getElementById('upload-status').textContent = this.files[0]?.name || ''">
+      <div id="upload-status">none</div>
+    </body></html>`);
+    return;
+  }
+
+  // Two-step + TOTP 2FA flow
+  if (url.pathname === '/login-2fa') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>2FA Portal Sign In</title></head><body>
+      <h1>Sign in with 2FA</h1>
+      <div id="step1">
+        <input id="u" type="email" placeholder="Email">
+        <button id="next1" onclick="document.getElementById('step1').style.display='none';document.getElementById('step2').style.display='block';">Continue</button>
+      </div>
+      <div id="step2" style="display:none">
+        <input id="p" type="password" placeholder="Password">
+        <button id="next2" onclick="document.getElementById('step2').style.display='none';document.getElementById('step3').style.display='block';">Sign In</button>
+      </div>
+      <div id="step3" style="display:none">
+        <p>Enter your 6-digit authenticator verification code:</p>
+        <input id="otp" autocomplete="one-time-code" inputmode="numeric" placeholder="6-digit code">
+        <button id="verify" onclick="fetch('/verify-2fa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({u:document.getElementById('u').value,p:document.getElementById('p').value,otp:document.getElementById('otp').value})}).then(r=>{if(r.ok)location.href='/app-2fa';})">Verify</button>
+      </div>
+    </body></html>`);
+    return;
+  }
+
+  if (url.pathname === '/verify-2fa' && req.method === 'POST') {
+    const data = JSON.parse(await readBody(req));
+    if (data.u === EXPECT_USER && data.p === EXPECT_PASS && validTotp(data.otp)) {
+      const tok = crypto.randomBytes(12).toString('hex');
+      active2faTokens.add(tok);
+      res.writeHead(200, {
+        'Set-Cookie': `rs2fa=${tok}; Path=/; Max-Age=86400; HttpOnly`,
+        'Content-Type': 'application/json',
+      });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.writeHead(401, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false }));
+    return;
+  }
+
+  if (url.pathname === '/app-2fa') {
+    if (!active2faTokens.has(cookies.rs2fa)) {
+      res.writeHead(302, { Location: '/login-2fa' });
+      res.end();
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>2FA Portal Dashboard</title></head><body><h1>2FA Authenticated OK</h1></body></html>`);
+    return;
+  }
+
+  if (url.pathname === '/captcha') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>Security Check</title></head><body>
+      <h1>Verify you are human</h1>
+      <div class="cf-turnstile"></div>
+    </body></html>`);
+    return;
+  }
+
+  res.writeHead(404); res.end('Not found');
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log('MOCK_READY');
+});
+EOF
+
+MOCK_PORT=$SERVER_PORT "$NODE_BIN" "$TMP/mock-server.js" > "$TMP/mock-server.log" 2>&1 &
+SERVER_PID=$!
+for _ in $(seq 1 40); do
+  grep -q MOCK_READY "$TMP/mock-server.log" 2>/dev/null && break
+  sleep 0.1
+done
+grep -q MOCK_READY "$TMP/mock-server.log" || { echo "FAIL: mock server failed to start" >&2; exit 1; }
+
+export MOCKRS_USER='shelby@example.test'
+export MOCKRS='Sup3r-Secret-Proof-Pass!'
+export MOCKRS_TOTP='GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
+BASE_URL="http://127.0.0.1:$SERVER_PORT"
+
+echo "3. Saving site recipe & checking site list..."
+bin/agent-browser site add mockrs --url "$BASE_URL/app" --secret MOCKRS --name "Mock ReviewStudio" >/dev/null
+SITE_LIST=$(bin/agent-browser site list)
+echo "$SITE_LIST" | grep -q '"passwordPresent": true' || { echo "FAIL: passwordPresent not true" >&2; exit 1; }
+if echo "$SITE_LIST" | grep -qF "$MOCKRS"; then
+  echo "FAIL: secret password leaked in site list!" >&2; exit 1
+fi
+
+echo "4. Opening protected deep URL -> zero-exposure auto-login..."
+LOGIN1=$(bin/agent-browser open "$BASE_URL/app/project/42" --site mockrs)
+echo "$LOGIN1" | grep -q '"status": "auto_logged_in"' || { echo "FAIL: expected auto_logged_in: $LOGIN1" >&2; exit 1; }
+echo "$LOGIN1" | grep -q '/app/project/42' || { echo "FAIL: did not land on deep URL: $LOGIN1" >&2; exit 1; }
+if echo "$LOGIN1" | grep -qF "$MOCKRS"; then
+  echo "FAIL: password leaked in login output!" >&2; exit 1
+fi
+
+echo "5. Stopping Chrome completely and reopening -> verifying persistent cookies survive restart..."
+bin/agent-browser stop >/dev/null
+LOGIN2=$(bin/agent-browser open "$BASE_URL/app/project/42" --site mockrs)
+echo "$LOGIN2" | grep -q '"status": "already_signed_in"' || { echo "FAIL: cookie did NOT persist across Chrome restart: $LOGIN2" >&2; exit 1; }
+
+echo "6. Simulating server-side session expiration -> verifying silent auto-relogin..."
+curl -fsS "$BASE_URL/expire-session" >/dev/null
+LOGIN3=$(bin/agent-browser login mockrs --url "$BASE_URL/app/project/42")
+echo "$LOGIN3" | grep -q '"status": "auto_logged_in"' || { echo "FAIL: auto-relogin after expiry failed: $LOGIN3" >&2; exit 1; }
+
+echo "7. Testing snapshot, type, click, local file upload, and screenshot..."
+SNAP=$(bin/agent-browser snapshot)
+echo "$SNAP" | grep -q 'Project 42: USA Archery Brochure' || { echo "FAIL: snapshot text missing: $SNAP" >&2; exit 1; }
+bin/agent-browser type "Looks great!" --selector '#comment-box' >/dev/null
+bin/agent-browser click --text "Approve Proof" >/dev/null
+STATUS_VAL=$(bin/agent-browser eval "document.getElementById('status').textContent")
+echo "$STATUS_VAL" | grep -q 'Approved: Looks great!' || { echo "FAIL: click/type did not update page: $STATUS_VAL" >&2; exit 1; }
+
+echo "sample proof pdf" > "$TMP/brochure-v2.pdf"
+bin/agent-browser upload '#proof-file' "$TMP/brochure-v2.pdf" >/dev/null
+UP_VAL=$(bin/agent-browser eval "document.getElementById('upload-status').textContent")
+echo "$UP_VAL" | grep -q 'brochure-v2.pdf' || { echo "FAIL: file upload did not register: $UP_VAL" >&2; exit 1; }
+
+SHOT_PATH="$TMP/proof.png"
+bin/agent-browser screenshot "$SHOT_PATH" >/dev/null
+[[ -s "$SHOT_PATH" ]] || { echo "FAIL: screenshot missing" >&2; exit 1; }
+file "$SHOT_PATH" | grep -qi 'PNG image' || { echo "FAIL: screenshot not a PNG" >&2; exit 1; }
+
+echo "8. Testing two-step + TOTP 2FA auto-login..."
+LOGIN_2FA=$(bin/agent-browser login portal2fa --url "$BASE_URL/app-2fa" --secret MOCKRS --totp MOCKRS_TOTP)
+echo "$LOGIN_2FA" | grep -q '"status": "auto_logged_in"' || { echo "FAIL: 2FA login failed: $LOGIN_2FA" >&2; exit 1; }
+echo "$LOGIN_2FA" | grep -q '2FA Portal Dashboard' || { echo "FAIL: did not reach 2FA dashboard: $LOGIN_2FA" >&2; exit 1; }
+
+echo "9. Testing CAPTCHA detection (must refuse to bypass and ask for human handoff)..."
+CAP_OUT=$(bin/agent-browser login captchasite --url "$BASE_URL/captcha" --secret MOCKRS)
+echo "$CAP_OUT" | grep -q '"needsHuman": true' || { echo "FAIL: expected needsHuman on CAPTCHA: $CAP_OUT" >&2; exit 1; }
+
+echo "10. Testing MCP JSON-RPC stdio server..."
+MCP_OUT=$("$NODE_BIN" -e '
+const { spawn } = require("node:child_process");
+const p = spawn("bin/agent-browser", ["mcp"], { stdio: ["pipe", "pipe", "pipe"] });
+let buf = "";
+const replies = [];
+p.stdout.on("data", (d) => {
+  buf += d.toString();
+  while (buf.includes("\n")) {
+    const i = buf.indexOf("\n");
+    const line = buf.slice(0, i).trim();
+    buf = buf.slice(i + 1);
+    if (line) replies.push(JSON.parse(line));
+    if (replies.length === 3) {
+      console.log(JSON.stringify(replies));
+      p.kill();
+      clearTimeout(timer);
+      process.exit(0);
+    }
+  }
+});
+p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } }) + "\n");
+p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }) + "\n");
+p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "browser_status", arguments: {} } }) + "\n");
+const timer = setTimeout(() => { console.error("MCP timeout"); process.exit(1); }, 10000);
+')
+echo "$MCP_OUT" | "$NODE_BIN" -e '
+const fs = require("node:fs");
+const replies = JSON.parse(fs.readFileSync(0, "utf8"));
+if (replies[0]?.result?.serverInfo?.name !== "chatterbox-agent-browser") process.exit(1);
+if (!replies[1]?.result?.tools?.some((t) => t.name === "browser_ensure_logged_in")) process.exit(2);
+const status = JSON.parse(replies[2]?.result?.content?.[0]?.text || "{}");
+if (status.running !== true || status.mode !== "headless") process.exit(3);
+' || { echo "FAIL: MCP assertions failed: $MCP_OUT" >&2; exit 1; }
+
+kill "$SERVER_PID" 2>/dev/null || true
+echo "PASS: all agent-browser end-to-end checks passed."
