@@ -180,11 +180,45 @@ func runModelTests() {
             fatalError("Failed to render SwiftUI A2UI surface #\(idx)")
         }
     }
+    // 7. Narrow phone-width button rows & reply actions wrap onto new lines instead of truncating
+    let buttonRowJSON = """
+    {"createSurface":{"surfaceId":"wrap","root":"root","title":"Game 2 Plan"}}
+    {"updateComponents":{"surfaceId":"wrap","components":[{"id":"root","component":"Column","children":["tips","row"]},{"id":"tips","component":"Text","text":"1. Run AWAY when he's above you. 2. Swing your sword early."},{"id":"row","component":"Row","spacing":8,"children":["b1","b2","b3"]},{"id":"b1","component":"Button","label":"Running it back (Game 2)","variant":"primary","action":{"name":"rematch"}},{"id":"b2","component":"Button","label":"Running a different opponent","variant":"secondary","action":{"name":"new_opp"}},{"id":"b3","component":"Button","label":"Set's over — wrap up notes","variant":"secondary","action":{"name":"done"}}]}}
+    """
+    guard let wrapSurface = A2UIParser.parse(buttonRowJSON).primarySurface else {
+        fatalError("Failed to parse wrapping button row surface")
+    }
+    let narrowA2UI = ImageRenderer(content: A2UISurfaceView(source: buttonRowJSON, surface: wrapSurface, closed: true)
+        .environment(\.replyActions, context).frame(width: 280).padding(12).background(Color.black))
+    narrowA2UI.scale = 2
+    let wideA2UI = ImageRenderer(content: A2UISurfaceView(source: buttonRowJSON, surface: wrapSurface, closed: true)
+        .environment(\.replyActions, context).frame(width: 720).padding(12).background(Color.black))
+    wideA2UI.scale = 2
+    guard let narrowCG = narrowA2UI.cgImage, let wideCG = wideA2UI.cgImage else {
+        fatalError("Failed to render wrapping A2UI comparison")
+    }
+    precondition(narrowCG.height > wideCG.height + 60, "Narrow A2UI button row should wrap onto multiple lines (narrow=\(narrowCG.height), wide=\(wideCG.height))")
+    if let outPath = ProcessInfo.processInfo.environment["A2UI_PREVIEW_OUT"], !outPath.isEmpty {
+        let rep = NSBitmapImageRep(cgImage: narrowCG)
+        if let png = rep.representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: outPath))
+        }
+    }
+
+    let replyActionsNarrow = ImageRenderer(content: MarkdownText(text: "```actions\nRunning it back (Game 2) | rematch\nRunning a different opponent | new\nSet's over — wrap up notes | done\n```")
+        .environment(\.replyActions, context).frame(width: 280).padding(8))
+    let replyActionsWide = ImageRenderer(content: MarkdownText(text: "```actions\nRunning it back (Game 2) | rematch\nRunning a different opponent | new\nSet's over — wrap up notes | done\n```")
+        .environment(\.replyActions, context).frame(width: 720).padding(8))
+    guard let actNarrowCG = replyActionsNarrow.cgImage, let actWideCG = replyActionsWide.cgImage else {
+        fatalError("Failed to render wrapping ReplyActions comparison")
+    }
+    precondition(actNarrowCG.height > actWideCG.height + 30, "Narrow ```actions buttons should wrap instead of truncating (narrow=\(actNarrowCG.height), wide=\(actWideCG.height))")
+
     // Also confirm ReplyActions.containsInteractiveBlock detects both ```actions and ```a2ui
     precondition(ReplyActions.containsInteractiveBlock("Hi\n```a2ui\n{}\n```"), "detects ```a2ui")
     precondition(ReplyActions.containsInteractiveBlock("Hi\n```actions\nGo | go\n```"), "detects ```actions")
     precondition(!ReplyActions.containsInteractiveBlock("Plain reply"), "ignores plain reply")
-    print("PASS SwiftUI rendering (v0.8 form, v0.9 Swift Charts, cycle guard) & replyActions detection")
+    print("PASS SwiftUI rendering (v0.8 form, v0.9 Swift Charts, cycle guard, narrow button wrapping) & replyActions detection")
 }
 
 let app = NSApplication.shared
