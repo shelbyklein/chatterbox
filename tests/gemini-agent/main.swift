@@ -25,6 +25,24 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     }
 }
 
+// The usage check runs unattended: a sign-in it starts must not open a browser tab (2026-12-04,
+// dozens of "Choose an account" tabs overnight). Chats keep the real `open`.
+@MainActor func checkUnattendedAgyOpensNoBrowser(root: URL) throws {
+    func jsonLines(_ name: String) -> [JSON] {
+        ((try? String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)) ?? "")
+            .split(separator: "\n").compactMap { try? JSON.parse(Data($0.utf8)) }
+    }
+    let usageOpen = jsonLines("agy-print-runs.jsonl").first?["open"]?.string ?? ""
+    try check(usageOpen.hasSuffix("/chatterbox-agy-no-browser/open"), "the usage check finds Chatterbox's do-nothing `open` first (\(usageOpen))")
+    let openRun = Process()
+    openRun.executableURL = URL(fileURLWithPath: usageOpen)
+    openRun.arguments = ["https://accounts.google.com/o/oauth2/auth"]
+    try openRun.run(); openRun.waitUntilExit()
+    try check(openRun.terminationStatus == 0, "that `open` does nothing and succeeds")
+    let chatOpen = jsonLines("agy-launches.jsonl").first?["open"]?.string ?? ""
+    try check(!chatOpen.isEmpty && !chatOpen.contains("chatterbox-agy-no-browser"), "a chat's agy keeps the real `open` (\(chatOpen))")
+}
+
 @MainActor func run() async throws {
     let root = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CHATTERBOX_DATA_DIR"]!)
     precondition(root.path.hasPrefix("/tmp/chatterbox-gemini-agent."))
@@ -78,6 +96,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(chat.contextUsage[.gemini]?.used == 12345, "the context meter reads agy's usage")
     try await wait("Gemini's limits read after the reply") { !UsageLimits.shared.gemini.isEmpty }
     try check(abs((UsageLimits.shared.gemini.first?.utilization ?? 0) - 0.25) < 0.0001, "after a reply, the usage meter reads agy's limits")
+    try checkUnattendedAgyOpensNoBrowser(root: root)
     let first = requests().first { $0["method"]?.string == "session/prompt" }
     let firstText = (first?["params"]?["prompt"]?.array ?? []).compactMap { $0["text"]?.string }.joined(separator: "\n")
     try check(firstText.contains("Say hello") && firstText.count > 200, "a new session's first prompt carries the instructions, then the message")
