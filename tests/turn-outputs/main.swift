@@ -53,12 +53,22 @@ func png(_ color: NSColor = .systemPink) -> Data {
     // The scan: media changed since the turn began, not old files, text, dependencies or too deep.
     let found = TurnOutputs.scan(folders: [root.path], since: started).map(\.path)
     check(Set(found) == [banner, proof], "the scan finds the media changed during the turn, nothing old, plain, in node_modules or too deep: \(found.map { ($0 as NSString).lastPathComponent })")
-    // Choosing: named files always; the rest only when there are a few.
+    // Choosing: only Codex's own per-thread generated images and files this turn explicitly mentioned.
+    // Unmentioned files in shared folders (e.g. another session in sandbox or the same Studio) must NEVER bleed in.
     let many = (1...5).map { (path: "/x/other\($0).png", date: Date()) }
     check(TurnOutputs.choose(many + [(banner, Date())], mentioned: "Writing banner.png", generated: nil) == [banner],
           "in a busy folder only what the turn's rows mention is kept")
-    check(TurnOutputs.choose([(banner, Date()), (proof, Date())], mentioned: "", generated: nil) == [banner, proof], "a few unmentioned files are kept")
-    check(TurnOutputs.choose(many, mentioned: "", generated: "/x/") .count == 5, "Codex's generated images are always kept")
+    check(TurnOutputs.choose([(banner, Date()), (proof, Date())], mentioned: "", generated: nil).isEmpty,
+          "unmentioned files modified in a shared folder never bleed into another session")
+    check(TurnOutputs.choose([(banner, Date())], mentioned: "Built my-banner.png", generated: nil).isEmpty,
+          "partial filename substring does not falsely match an unrelated file")
+    check(TurnOutputs.choose(many, mentioned: "", generated: "/x/").count == 5, "Codex's generated images are always kept")
+    // Chatterbox's own data directory (Attachments, etc.) is never scanned.
+    let appAttachment = RuntimePaths.data.appendingPathComponent("Attachments/test-photo.png")
+    try fm.createDirectory(at: appAttachment.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try png().write(to: appAttachment)
+    check(TurnOutputs.scan(folders: [RuntimePaths.data.path], since: started).isEmpty,
+          "Chatterbox data directory (Attachments) is never scanned for turn outputs")
 
     // Web media: by file name or as a Markdown image; pages aren't.
     let text = "Here it is: https://media.test/out/render?id=4 and ![shot](https://media.test/render?x=1) plus https://media.test/a/poster.png, https://media.test/doc.pdf and https://example.com/page"
@@ -93,6 +103,24 @@ func png(_ color: NSColor = .systemPink) -> Data {
     let finalItem: DisplayItem = session.record.items.last!
     let mapped: Companion.Item = CompanionMapper.item(finalItem, folder: root.path)
     check(mapped.attachments.contains { $0.id == ChatSession.mediaID(banner) && $0.isImage }, "the phone gets the banner as a picture")
+
+    // A text-only turn (no tool/shell calls) in the same shared folder must NOT pick up files made by another chat.
+    var chatOnlyRecord = ConversationRecord(model: "default", effort: "", personality: .friendly)
+    chatOnlyRecord.codex = CodexSettings(folder: root.path, canEdit: false, mode: "fullAccess")
+    chatOnlyRecord.activeBackend = .gemini
+    chatOnlyRecord.items = [DisplayItem(kind: .user, timestamp: started.addingTimeInterval(1), text: "I won my match!"),
+                            DisplayItem(kind: .assistant, timestamp: Date(), text: "Let's go! Great win!", phase: .final)]
+    let chatOnlySession = ChatSession(record: chatOnlyRecord)
+    chatOnlySession.noteTurnOutputs(since: started)
+    try await Task.sleep(for: .milliseconds(300))
+    check((chatOnlySession.record.items.last?.made ?? []).isEmpty,
+          "a text-only turn in a shared folder never picks up another session's images or PDFs")
+
+    // Existing Attachment paths in `made` are filtered out by madeFiles.
+    var polluted = DisplayItem(kind: .assistant, timestamp: Date(), text: "Reply", phase: .final)
+    polluted.made = [appAttachment.path, banner]
+    let cleaned = ChatSession.madeFiles(polluted, folder: root.path)
+    check(cleaned.images == [URL(fileURLWithPath: banner)], "madeFiles excludes Chatterbox Attachments paths")
 
     // The strip, rendered.
     let view = MadeThisTurn(images: [URL(fileURLWithPath: banner)], media: [], documents: [URL(fileURLWithPath: proof)])
