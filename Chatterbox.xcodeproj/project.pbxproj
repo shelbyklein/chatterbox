@@ -265,6 +265,7 @@
 		BCD376F8E08A9FC2CA16DC5E /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59D2A3DE96AF0E796C221742 /* Studio.swift */; };
 		BD0FF238483A303F2DC234E2 /* PermissionModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B61C2EF2A02F657ED19A6F /* PermissionModes.swift */; };
 		BEAE48E0B2CBC15ABD093D65 /* ChatSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CC235964DF222CEF117DF4 /* ChatSettingsSheet.swift */; };
+		BFAC2D33E802464CF2A52740 /* ConversationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B35061342FD756C510C35F2 /* ConversationIndex.swift */; };
 		C0817ED4744FF2D45CCD7BB6 /* ConnectorServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1128D953C085340C80B95088 /* ConnectorServer.swift */; };
 		C13032352B9C1BC38FEE5334 /* HTTPFileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8586E6B8EC11E44FC2BF92 /* HTTPFileTransfer.swift */; };
 		C2062E2BD580A322486C6A14 /* ChatSession+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFFA1527DD8F13A94382764C /* ChatSession+Media.swift */; };
@@ -1504,6 +1505,7 @@
 				4EE239A300FAA791F43879AF /* CompanionServer.swift in Sources */,
 				C0817ED4744FF2D45CCD7BB6 /* ConnectorServer.swift in Sources */,
 				9B553257496CC7A3A68206A4 /* ConnectorTools.swift in Sources */,
+				BFAC2D33E802464CF2A52740 /* ConversationIndex.swift in Sources */,
 				65DFD36FCBC41F84E758DF29 /* ConversationRuntime.swift in Sources */,
 				E3B47D0A403279AB5BD9F177 /* DaemonContext.swift in Sources */,
 				A14E937656A67881CB8ABD80 /* DeskAgent.swift in Sources */,

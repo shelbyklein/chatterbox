@@ -325,6 +325,7 @@ targets:
     - path: Core/ChatterboxRuntime/RuntimePaths.swift
     - path: Core/ChatterboxRuntime/RuntimeSocket.swift
     - path: Core/ChatterboxRuntime/ChatSession+Media.swift
+    - path: Core/ChatterboxRuntime/ConversationIndex.swift
     - path: Core/ChatterboxRuntime/ConversationRuntime.swift
     - path: Core/ChatterboxRuntime/ChatPromotion.swift
     - path: Core/ChatterboxRuntime/RuntimePreferences.swift
