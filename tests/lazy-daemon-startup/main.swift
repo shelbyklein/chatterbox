@@ -507,7 +507,30 @@ do {
     _ = try l3.rpc.call("archive", body: ["chatID": archiveChat.uuidString, "archived": true])
     _ = try l3.rpc.call("settings", body: ["chatID": modelChat.uuidString, "model": "opus"])
     _ = try l3.rpc.call("metadata", body: ["chatID": metaChat.uuidString, "fields": ["tags": ["important"]]])
+
+    // T4 hard save guard: if an unloaded chat's file cannot be read on disk, saving MUST refuse
+    // and never overwrite the file with empty items.
+    let guardChat = seeded.activeIDs[16]
+    let guardURL = convDir.appendingPathComponent("\(guardChat.uuidString).json")
+    let guardBackup = try Data(contentsOf: guardURL)
+    let guardMtime = (try FileManager.default.attributesOfItem(atPath: guardURL.path)[.modificationDate]) as? Date
+    let guardSentinel = Data("{unreadable-while-unloaded".utf8)
+    try guardSentinel.write(to: guardURL, options: .atomic)
+    var guardRefused = false
+    do {
+        _ = try l3.rpc.call("rename", body: ["chatID": guardChat.uuidString, "title": "Should Refuse Save"])
+    } catch {
+        guardRefused = true
+    }
+    let guardAfter = try Data(contentsOf: guardURL)
+    check(guardRefused, "T4: save guard returns error when unloaded chat history cannot be read")
+    check(guardAfter == guardSentinel, "T4: save guard refused to overwrite unreadable unloaded chat with empty items")
+
     d3.stop()
+    try guardBackup.write(to: guardURL, options: .atomic)
+    if let guardMtime {
+        try? FileManager.default.setAttributes([.modificationDate: guardMtime], ofItemAtPath: guardURL.path)
+    }
 
     // Verify Criterion 3: byte-for-byte identical `items` on disk AND metadata persisted
     for (label, id) in [("rename", renameChat), ("archive", archiveChat), ("metadata", metaChat)] {

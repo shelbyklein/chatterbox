@@ -89,7 +89,15 @@ import CoreFoundation
             let result:JSON
             switch r.operation {
             // "starting" until the first reattachment to the background host is done.
-            case "health":result=["version":1,"sequence":.number(Double(runtime.state.sequence)),"state":.string(runtime.hostsResumed ? "ready":"starting")]
+            case "health":result=[
+                "version":1,
+                "sequence":.number(Double(runtime.state.sequence)),
+                "state":.string(runtime.hostsResumed ? "ready":"starting"),
+                "sessionCount":.number(Double(runtime.sessions.count)),
+                "startupDecodedCount":.number(Double(runtime.startupDecodedCount)),
+                "historyLoadCount":.number(Double(runtime.historyLoadCount)),
+                "loadedHistoryCount":.number(Double(runtime.loadedHistoryCount))
+            ]
             case "codexModels":
                 guard role == "ui" else { throw RuntimeFailure("permission_denied") }
                 try await CodexAppServer.shared.refreshModels()
@@ -228,6 +236,7 @@ import CoreFoundation
             case "get":
                 let s=try chat(r.body)
                 if r.body["summaryOnly"]?.bool == true { result = try .value(runtime.navigationSnapshot(s)); break }
+                guard s.ensureHistory() else { throw RuntimeFailure("history_unavailable") }
                 var record=s.record
                 if r.body["limit"] != nil { record.claudeHost = nil; record.codexHost = nil }
                 var end = s.items.count
@@ -241,6 +250,7 @@ import CoreFoundation
             case "restartThread":
                 let s = try chat(r.body)
                 if s.awaitingHostResume { try await runtime.waitForHostResume(s) }
+                s.ensureHistory()
                 let fingerprint = SHA256.hash(data: try r.body.encoded()).map { String(format: "%02x", $0) }.joined()
                 result = try await runtime.executeAsync(id: r.id, operation: r.operation, fingerprint: fingerprint) {
                     await s.restartThread()
@@ -398,6 +408,7 @@ import CoreFoundation
         case "answer", "approve":
             guard role=="ui" else{throw RuntimeFailure("permission_denied")}
             let s=try chat(r.body)
+            s.ensureHistory()
             guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
             if r.operation=="answer" {
                 // Skip sends no answers (missing or null): the agent carries on without them.

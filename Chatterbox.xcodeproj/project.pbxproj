@@ -208,6 +208,7 @@
 		94E4D8C8F174C49A974369B5 /* ChatSession+Status.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7786246032F89E4E0C70184 /* ChatSession+Status.swift */; };
 		94F87B32A43F2A3AF38A310D /* MobileTranscriptCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7CFA4DFCADDED57AED96B5 /* MobileTranscriptCache.swift */; };
 		96757C4FC62A060878D6DFCD /* HostProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8689DF6B99431EBDF5A4BE52 /* HostProtocol.swift */; };
+		986F01927E137E3D463B2830 /* ConversationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B35061342FD756C510C35F2 /* ConversationIndex.swift */; };
 		993DFFA82BE0A9F3C2EE2939 /* MobileNewChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3672ECCC996A617811EFDB0B /* MobileNewChat.swift */; };
 		99475508E92A548622B3B672 /* ChatSession+Tools.swift in Sources */ = {isa = PBXBuildFile; fileRef = 936BB2EAF610947326AC9E1E /* ChatSession+Tools.swift */; };
 		9A1C0E07F843E2C8D7682D29 /* SessionImageGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64471F2635F8902B8ABA0F12 /* SessionImageGrid.swift */; };
@@ -498,6 +499,7 @@
 		67B6115C97D436D69FEDDE1D /* Child.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Child.swift; sourceTree = "<group>"; };
 		69BFFE37B80756592FFA1C4E /* CodexRoute.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexRoute.swift; sourceTree = "<group>"; };
 		69DC84E40F7F1834C97EA642 /* PinsAndExtras.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinsAndExtras.swift; sourceTree = "<group>"; };
+		6B35061342FD756C510C35F2 /* ConversationIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationIndex.swift; sourceTree = "<group>"; };
 		6B9B9BA5000628B0F42E2188 /* ChatHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatHomeView.swift; sourceTree = "<group>"; };
 		6BBC269E8D4EEE899C1316B5 /* MacPressureViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacPressureViews.swift; sourceTree = "<group>"; };
 		6C7A085DC138EF093037DABD /* bin */ = {isa = PBXFileReference; lastKnownFileType = folder; path = bin; sourceTree = SOURCE_ROOT; };
@@ -667,6 +669,7 @@
 			children = (
 				3CAAD27DCABFFA6219C3B56F /* ChatPromotion.swift */,
 				BFFA1527DD8F13A94382764C /* ChatSession+Media.swift */,
+				6B35061342FD756C510C35F2 /* ConversationIndex.swift */,
 				EB73F11534DDADDA5F5063E8 /* ConversationRuntime.swift */,
 				B5919EB78DDFFB0AF5FBAE52 /* MacPressure.swift */,
 				CE207ED6C4BA57F3EE832C77 /* RuntimeClient.swift */,
@@ -1282,6 +1285,7 @@
 				AD4E846A9844D5618C4530EA /* ConnectorServer.swift in Sources */,
 				9B9F7310DE93EEE844226B8C /* ConnectorTools.swift in Sources */,
 				4CB7C3DF87AF4FBAEC98BCC6 /* ContentView.swift in Sources */,
+				986F01927E137E3D463B2830 /* ConversationIndex.swift in Sources */,
 				265E9D78EEBB723103EEF085 /* ConversationRuntime.swift in Sources */,
 				A8E5A30D17F2678D82C9297D /* DeskInbox.swift in Sources */,
 				43474A6FC94DC6CECF2258E6 /* DeskStore.swift in Sources */,

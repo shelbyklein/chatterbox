@@ -72,6 +72,7 @@ typealias AppModel=DaemonContext
                 task+="\n\nFor this check, submit the manifest with `desk ingest FILE --chat \(last.id.uuidString)`. This is the check's run ID, not a task or source ID."
                 RuntimeHooks.clearSourceCheck(last.id)
             }
+            last.ensureHistory()
             last.record.automationID=automation.id
             last.record.deskSourceCheck=fresh.deskSourceCheck
             last.record.deskSourceCheckIncludeNew=fresh.deskSourceCheckIncludeNew
@@ -136,7 +137,7 @@ typealias AppModel=DaemonContext
     /// than save over them with what they had.
     func automationsChanged(){runtime.publishUIRequest("automations.changed",payload:.null)}
     func setInstructions(_ text:String,forStudio id:UUID){var all=runtime.studios;guard let i=all.firstIndex(where:{$0.id==id}) else{return};all[i].instructions=text;try? runtime.updateStudios(all)}
-    func canFork(_ s:ChatSession)->Bool{!s.isRunning && s.record.projectFolder==nil && !s.items.isEmpty}
+    func canFork(_ s:ChatSession)->Bool{!s.isRunning && s.record.projectFolder==nil && s.hasMessages}
     func sidechats(of parent: ChatSession) -> [ChatSession] { family().sidechats[parent.id] ?? [] }
     func studioFamily(of parent: ChatSession) -> [ChatSession] {
         var family = [parent] + sidechats(of: parent)
@@ -145,6 +146,7 @@ typealias AppModel=DaemonContext
     }
     func fork(_ s:ChatSession)->ChatSession?{
         guard canFork(s) else{return nil}
+        guard s.ensureHistory() else{return nil}
         var r=s.record;r.id=UUID();r.title += " (fork)";r.createdAt=Date();r.updatedAt=Date();r.archivedAt=nil;r.forkedFrom=s.id
         if r.convertedProjectFolder != nil { r.sidechatProjectFolder=s.convertedProjectScope;r.convertedProjectFolder=nil }
         r.currentIssue=nil;r.turnStartedAt=nil;r.backgroundTasks=nil;r.claudeHost=nil;r.codexHost=nil;r.geminiHost=nil

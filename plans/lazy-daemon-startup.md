@@ -117,12 +117,12 @@ The person's gates: T8 (copying real chats into Dev, only if wanted) and T9 (rea
 ## Checklist
 
 - [x] T1: Write the failing test first: seed 900 chats (85 MB or more; some archived, some with host links, pending approvals and streaming items), la
-- [ ] T2: Add `ConversationIndex`: entry type, read/write at `<data>/conversation-index.json` (atomic write), schema version, freshness by modificatio
-- [ ] T3: Make `ChatSession` able to exist without its history: `historyLoaded` state and `ensureHistory()`, which loads `items` from the chat's file 
-- [ ] T4: Save guard: `takeDirty`/`prepareForSave` never writes a chat whose history isn't loaded (load first, or skip with a `RuntimeHooks.note`)
-- [ ] T5: Startup uses the index: decode only stale or missing files; build unloaded sessions; take `pendingByChat` from the index; run `settleInterru
-- [ ] T6: Run the focused tests: `scripts/tests-for.sh --why` then `scripts/tests-for.sh --run --fail-fast` (plus the suites listed in the Test plan t
-- [ ] T7: Changelog line; `xcodegen generate` if source files were added (commit `Chatterbox.xcodeproj`); commit and push `Core`, then this repo with 
+- [x] T2: Add `ConversationIndex`: entry type, read/write at `<data>/conversation-index.json` (atomic write), schema version, freshness by modificatio
+- [x] T3: Make `ChatSession` able to exist without its history: `historyLoaded` state and `ensureHistory()`, which loads `items` from the chat's file 
+- [x] T4: Save guard: `takeDirty`/`prepareForSave` never writes a chat whose history isn't loaded (load first, or skip with a `RuntimeHooks.note`)
+- [x] T5: Startup uses the index: decode only stale or missing files; build unloaded sessions; take `pendingByChat` from the index; run `settleInterru
+- [x] T6: Run the focused tests: `scripts/tests-for.sh --why` then `scripts/tests-for.sh --run --fail-fast` (plus the suites listed in the Test plan t
+- [x] T7: Changelog line; `xcodegen generate` if source files were added (commit `Chatterbox.xcodeproj`); commit and push `Core`, then this repo with 
 - [ ] T8: Install to Dev (`scripts/install-dev.sh`)
 - [ ] T9: Gate: Shelby taps Ship / says go. Back up `~/Library/Application Support/Chatterbox/Conversations` (see Rollback), then `scripts/install.sh`
 
