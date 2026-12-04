@@ -124,7 +124,7 @@ The person's gates: T8 (copying real chats into Dev, only if wanted) and T9 (rea
 - [x] T6: Run the focused tests: `scripts/tests-for.sh --why` then `scripts/tests-for.sh --run --fail-fast` (plus the suites listed in the Test plan t
 - [x] T7: Changelog line; `xcodegen generate` if source files were added (commit `Chatterbox.xcodeproj`); commit and push `Core`, then this repo with 
 - [x] T8: Install to Dev (`scripts/install-dev.sh`)
-- [ ] T9: Gate: Shelby taps Ship / says go. Back up `~/Library/Application Support/Chatterbox/Conversations` (see Rollback), then `scripts/install.sh`
+- [x] T9: Gate: Shelby taps Ship / says go. Back up `~/Library/Application Support/Chatterbox/Conversations` (see Rollback), then `scripts/install.sh`
 
 ## Work preparation
 
