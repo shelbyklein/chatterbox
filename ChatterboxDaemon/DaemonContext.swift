@@ -136,6 +136,8 @@ typealias AppModel=DaemonContext
     /// Automations changed or ran from the phone: the app's Automations screens reload, rather
     /// than save over them with what they had.
     func automationsChanged(){runtime.publishUIRequest("automations.changed",payload:.null)}
+    func markChatSeen(_ id: UUID) { runtime.markSeen(id) }
+    var seenByChat: [String: Date] { runtime.seenByChat }
     func setInstructions(_ text:String,forStudio id:UUID){var all=runtime.studios;guard let i=all.firstIndex(where:{$0.id==id}) else{return};all[i].instructions=text;try? runtime.updateStudios(all)}
     func canFork(_ s:ChatSession)->Bool{!s.isRunning && s.record.projectFolder==nil && s.hasMessages}
     func sidechats(of parent: ChatSession) -> [ChatSession] { family().sidechats[parent.id] ?? [] }

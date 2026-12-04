@@ -335,6 +335,12 @@ import CoreFoundation
                 let s=try chat(r.body)
                 runtime.updateDraft(s,text:r.body["text"]?.string ?? "",attachments:try r.body["attachments"]?.decode([Attachment].self) ?? [])
                 result = .null
+            case "markSeen":
+                let s = try chat(r.body)
+                runtime.markSeen(s.id)
+                result = ["ok": true]
+            case "getSeen":
+                result = try .value(runtime.seenByChat)
             default:
                 // A chat still reattaching to its reply (just after the service started) gets
                 // the command once it's back; no receipt is kept if it isn't, so a retry is safe.
