@@ -41,10 +41,46 @@ app.setActivationPolicy(.accessory)
  let mail=DraftCard.mailURL(subject:"Hi & bye",body:"Line one\nLine two")!.absoluteString
  precondition(mail.hasPrefix("mailto:?subject=Hi") && mail.contains("body=Line%20one%0ALine%20two"),"a mail link with subject and body: \(mail)")
  precondition(DraftCard(draft:"Just a text message").parts.subject==nil,"no subject: a plain draft")
- print("PASS subject apart, plain and formatted copies, mail link")
+ // In-place editing helpers: compose & exact fenced-block replacement.
+ let composed=DraftCard.compose(subject:"Updated Subject",body:"Line A\n\nLine B")
+ precondition(composed=="Subject: Updated Subject\n\nLine A\n\nLine B","compose joins subject and body")
+ precondition(DraftCard.compose(subject:nil,body:"  Plain note  ")=="Plain note","compose trims plain draft")
+ let editedReply=DraftCard.replacingDraft(at:0,in:reply,with:composed)!
+ precondition(editedReply.hasPrefix("Here's a draft to Lauren.") && editedReply.hasSuffix("Before you send: the doc still mixes stages."),"surrounding prose preserved")
+ precondition(editedReply.contains("Subject: Updated Subject\n\nLine A\n\nLine B") && !editedReply.contains("Hey Lauren,"),"draft block replaced")
+ let multi="""
+ Intro
+
+ ```swift
+ let x = 1
+ ```
+
+ ```draft
+ First draft
+ ```
+
+ Middle
+
+ ```email
+ Subject: Second
+
+ Body two
+ ```
+ """
+ let editedSecond=DraftCard.replacingDraft(at:1,in:multi,with:"Subject: Revised\n\nUpdated body")!
+ precondition(editedSecond.contains("let x = 1") && editedSecond.contains("First draft") && editedSecond.contains("Subject: Revised\n\nUpdated body") && !editedSecond.contains("Body two"),"only target draft block replaced")
+ // Session item text persistence check
+ let model=AppModel()
+ var rec=ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
+ let item=DisplayItem(kind:.assistant,text:reply,phase:.final)
+ rec.items=[item]
+ let session=model.insertSession(rec)
+ session.updateItemText(item.id,text:editedReply)
+ precondition(session.items.first?.text==editedReply,"session item updated in place")
+ print("PASS subject apart, plain and formatted copies, mail link, inline edit replacement and session update")
  let panel=NSPanel(contentRect:NSRect(x:40,y:80,width:640,height:520),styleMask:[.titled],backing:.buffered,defer:false)
  panel.appearance=NSAppearance(named:.darkAqua)
- panel.contentView=NSHostingView(rootView:MarkdownText(text:reply).padding(20).frame(width:640,alignment:.topLeading).background(Color(white:0.1)).environment(\.colorScheme,.dark))
+ panel.contentView=NSHostingView(rootView:MarkdownText(text:reply).environment(\.onEditDraft,{_,_ in}).padding(20).frame(width:640,alignment:.topLeading).background(Color(white:0.1)).environment(\.colorScheme,.dark))
  panel.orderFrontRegardless()
  try await Task.sleep(for:.milliseconds(700))
  let view=panel.contentView!;view.layoutSubtreeIfNeeded()

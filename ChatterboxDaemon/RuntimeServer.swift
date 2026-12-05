@@ -433,6 +433,13 @@ import CoreFoundation
         case "setBrief":
             guard role=="ui" else{throw RuntimeFailure("permission_denied")}
             let s=try chat(r.body);s.setBrief(r.body["brief"]?.string ?? "");return revision(s)
+        case "editItem":
+            guard role=="ui" else{throw RuntimeFailure("permission_denied")}
+            let s=try chat(r.body)
+            guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)),
+                  let text=r.body["text"]?.string else{throw RuntimeFailure("item_not_found")}
+            s.updateItemText(id,text:text)
+            return revision(s)
         case "delete":guard role=="ui" else{throw RuntimeFailure("permission_denied")};let s=try chat(r.body);try runtime.remove(s.id)
         case "sidequest":
             let task=(r.body["task"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
