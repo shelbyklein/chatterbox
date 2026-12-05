@@ -13,7 +13,7 @@ typealias AppModel=DaemonContext
     func companionRevision(of id:UUID)->Int{runtime.state.revisions[id.uuidString] ?? 0}
     var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
-    var activeStudios:[Studio]{runtime.studios.filter{$0.archivedAt==nil}}
+    var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
     func chats(in studio:Studio)->[ChatSession]{
         let active=activeSessions

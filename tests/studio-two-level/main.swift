@@ -20,7 +20,15 @@ app.setActivationPolicy(.accessory)
     UserDefaults.standard.setVolatileDomain(["companionEnabled":false,"notifyNeeds":false,"notifyFinished":false,"keepMacAwake":false,"mainSidebarWidth":260.0],forName:UserDefaults.argumentDomain)
     let model=AppModel()
     let archery=model.newStudio(named:"USA Archery")!, geekify=model.newStudio(named:"Geekify")!
-    _ = geekify
+    precondition(model.activeStudios.map(\.name)==["Geekify","USA Archery"],"alphabetical default before custom reorder")
+    model.moveStudio(archery.id,to:geekify.id)
+    precondition(model.activeStudios.map(\.name)==["USA Archery","Geekify"],"drag reorder moves Studio to target slot")
+    let alpha=model.newStudio(named:"Alpha")!
+    precondition(model.activeStudios.map(\.name)==["USA Archery","Geekify","Alpha"],"new Studio appends after custom order")
+    let decoder=JSONDecoder();decoder.dateDecodingStrategy = .iso8601
+    let saved=try decoder.decode([Studio].self,from:Data(contentsOf:root.appendingPathComponent("Studios.json")))
+    precondition(Studio.ordered(saved.filter{$0.archivedAt==nil}).map(\.name)==["USA Archery","Geekify","Alpha"],"custom Studio order persists in Studios.json")
+    model.archiveStudio(alpha.id)
     let logos=model.chats(in:archery).first!
     logos.setTitle("National Event Logos")
     var items:[DisplayItem]=[DisplayItem(kind:.user,text:"Make the field nationals logo")]
