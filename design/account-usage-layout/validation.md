@@ -11,3 +11,6 @@ Final native render run `account-usage-layout-final` exit0:580pt (1160×1331),42
 Live app automation was unavailable (`bootstrapTimedOut` before reading the window), so these are native render checks, not a live popover interaction claim. Build and installation evidence follow.
 
 Mac Release and Debug build run `account-usage-mac-build` completed exit0, strict signature verification passed. Existing compiler warnings and nonfatal cache diagnostics were emitted; no green full-suite claim. Source checks passed. Installation pending.
+
+
+Real delivery: Core5827d57 / parentb23e94b pushed, installer exit0 reported Installed and opened Chatterbox. New real app process88596 started Dec5 at10:42:43; previous app retained for rollback. No service restart or phone/TestFlight update. Live UI automation still returned bootstrapTimedOut, so no live popover screenshot is claimed. Render screenshots above are the inspected evidence. Read-only tidy exit0, no cleanup applied. No task work threads were created; automatic front-chat lookup was unavailable, so no unrelated threads were altered. Issue74 remains open for acceptance.
