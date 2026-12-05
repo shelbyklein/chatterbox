@@ -10,6 +10,7 @@
 		00D0193DF3583B1B3AEE3468 /* PlaceSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 021EC108AF9A069EC57072CC /* PlaceSuggestion.swift */; };
 		014303E35CBFA0DAA254EC00 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080FC1114275CCF21740784E /* Models.swift */; };
 		02D5BBF6275CE0C50429DD6D /* MobileIssueBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = FECF7D36F90592F7130D3626 /* MobileIssueBoard.swift */; };
+		036D8BB3E9CB26CBDFBE513E /* SendDelayVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */; };
 		08058949CC960A33EDA5461A /* DocumentViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F590872692259FADBC73667E /* DocumentViewer.swift */; };
 		088AB733159394D33015A471 /* MobileUsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674F51BEFACA28D2BA78382A /* MobileUsageView.swift */; };
 		0A214F2ADBCFE126AC279AE6 /* ClaudeCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C1127DC42D805D6EA8D1FCA /* ClaudeCode.swift */; };
@@ -296,6 +297,7 @@
 		DA4C85566C711698B6BF66ED /* HostClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53DE3A68946E9818C4FA0A43 /* HostClient.swift */; };
 		DA71F32B2C8680BA6727A33E /* MediaKind.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E506CEBABA8892B98B49AE9 /* MediaKind.swift */; };
 		DBB1DA472C3C955C75FF0A02 /* ChatterboxApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C1FB6523384620BBC3AA803 /* ChatterboxApp.swift */; };
+		DBB24D02C8B9003552080070 /* SendDelayVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */; };
 		DC51D10E5DF21CACCBB580FC /* GitHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6AEF5454AAA03F422E2A83 /* GitHub.swift */; };
 		DCC0C72E301398D351C55323 /* MobilePressure.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6355B8F4A31DEFDB359A6F1 /* MobilePressure.swift */; };
 		DD4E9D550F7ECA24664EA12E /* ChatSession+PC.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82F44446A1C9FE4A09F1B2FF /* ChatSession+PC.swift */; };
@@ -578,6 +580,7 @@
 		CC10CF693F1C16CFCB7AC65A /* RemoteMachine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteMachine.swift; sourceTree = "<group>"; };
 		CD00AEF264659F41BD565201 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		CE207ED6C4BA57F3EE832C77 /* RuntimeClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeClient.swift; sourceTree = "<group>"; };
+		CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendDelayVisuals.swift; sourceTree = "<group>"; };
 		CF9340FA80FF7F326D72A011 /* ChatterboxMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ChatterboxMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D07846B056A3EC031B8C536B /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
 		D23F411A39522520E8F10339 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
@@ -916,6 +919,7 @@
 				3E506CEBABA8892B98B49AE9 /* MediaKind.swift */,
 				021EC108AF9A069EC57072CC /* PlaceSuggestion.swift */,
 				B37F8CD28A917B63AD2EF6E1 /* ReviewNotes.swift */,
+				CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */,
 				6240D04D668176B8C39EAF3F /* StarterPrompts.swift */,
 				BC4EEFB45D79EA808CEEA68C /* WidgetProviderIntent.swift */,
 				F38DF753D6223FB05FB1D830 /* WidgetSnapshot.swift */,
@@ -1354,6 +1358,7 @@
 				1765CA046AFF8EE498AB13F2 /* RuntimeSocket.swift in Sources */,
 				576CB1BB27D8D8C292ECE945 /* RuntimeWire.swift in Sources */,
 				B548D09F2AF1C222286B54D4 /* Secrets.swift in Sources */,
+				DBB24D02C8B9003552080070 /* SendDelayVisuals.swift in Sources */,
 				9A1C0E07F843E2C8D7682D29 /* SessionImageGrid.swift in Sources */,
 				4E46C4A6103079CF90E5C54A /* SettingsView.swift in Sources */,
 				9ED58E7DD7E344630B0255D3 /* SidequestViews.swift in Sources */,
@@ -1455,6 +1460,7 @@
 				00D0193DF3583B1B3AEE3468 /* PlaceSuggestion.swift in Sources */,
 				FF3C1F89AA5F1CE49531E94B /* ReaderStyle.swift in Sources */,
 				E144495D402468BCE1E4ADCE /* ReviewNotes.swift in Sources */,
+				036D8BB3E9CB26CBDFBE513E /* SendDelayVisuals.swift in Sources */,
 				2CFB8E2B4A0501FAE90F8DC0 /* SketchView.swift in Sources */,
 				2CFE90EA6F8CAE80DD9D476D /* StarterPrompts.swift in Sources */,
 				C5AA2B923B13F157E0B511FA /* TranscriptViews.swift in Sources */,
