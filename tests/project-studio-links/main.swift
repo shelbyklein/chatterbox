@@ -28,6 +28,14 @@ app.setActivationPolicy(.accessory)
  let records=try encoder.encode(model.sessions.map(\.record))
  precondition(!model.openLinkedStudioChat(other.id,for:folder),"Opened a chat in an unrelated Studio")
  precondition(model.openLinkedStudioChat(design.id,for:folder) && model.selectedID==design.id,"Linked chat did not open")
+ precondition(model.linkedProjects(for:a).map(\.id)==[project.id] && model.linkedProjects(for:b).isEmpty,"Linked project lookup did not match Studio")
+ precondition(model.studioSidebarID==a.id,"Opening Studio chat should select Studio sidebar")
+ model.selectedID=project.id
+ precondition(model.studioSidebarID==a.id,"Opening a Studio's linked project from inside that Studio should stay in the Studio sidebar")
+ model.studioSidebarID=nil
+ model.selectedID=design.id;model.studioSidebarID=nil;model.selectedID=project.id
+ precondition(model.studioSidebarID==nil,"Opening a linked project from Projects should stay in Projects")
+ model.selectedID=design.id
  let afterRecords=try encoder.encode(model.sessions.map(\.record))
  precondition(afterRecords==records,"Linking/opening changed chat records")
  model.studios[0].archivedAt=Date();precondition(model.linkedStudio(for:folder)==nil,"Archived Studio still reachable")
@@ -41,9 +49,12 @@ app.setActivationPolicy(.accessory)
   try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:root).appendingPathComponent(name+".png"))
  }
  panel.contentView=NSHostingView(rootView:VStack(alignment:.leading,spacing:20){
-  Text("Linked project: Cards and List").font(.headline)
-  HStack(spacing:16){ThreadCard(session:project) {}.frame(width:250);ThreadCard(session:project,selected:true){}.frame(width:250)}
-  SidebarRow(session:project,shortcut:nil).padding(12).background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
+  Text("Linked project: Projects view vs inside Studio").font(.headline)
+  HStack(spacing:16){
+   ThreadCard(session:project) {}.frame(width:250)
+   ThreadCard(session:project,selected:true){}.environment(\.inStudioList,true).frame(width:250)
+  }
+  SidebarRow(session:project,shortcut:nil).environment(\.inStudioList,true).padding(12).background(Color.primary.opacity(0.08),in:RoundedRectangle(cornerRadius:8))
  }.padding(20).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).background(Color.black).environment(model).environment(\.colorScheme,.dark))
  try await Task.sleep(for:.milliseconds(700));try save("linked-card-list")
  links.set(nil,for:folder)
