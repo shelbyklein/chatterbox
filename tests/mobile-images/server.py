@@ -1,4 +1,5 @@
 """Isolated authenticated companion fixture; never contacts the real Mac service."""
+import base64
 import http.server
 import json
 import os
@@ -12,6 +13,7 @@ from pathlib import Path
 CHAT = '33333333-3333-3333-3333-333333333333'
 IMAGE = '22222222-2222-2222-2222-222222222222'
 OLDER = '11111111-1111-1111-1111-111111111111'
+GIF_ID = '44444444-4444-4444-4444-444444444444'
 ROOT = Path(os.environ['CHATTERBOX_TEST_OUTPUT'])
 mode = 'transient'
 revision = 1
@@ -28,6 +30,10 @@ rows = b''.join(b'\0' + bytes((25, 135, 190) if y < 80 else (35, 175, 155)) * 32
 PNG = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 320, 160, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b'')
 # Same real picture, uncompressed so partial transfers have measurable byte counts.
 PROGRESS_PNG = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!IIBBBBB', 320, 160, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows, level=0)) + chunk(b'IEND', b'')
+# Valid 2-frame looping 64x48 GIF89a (alternating blue and orange frames).
+GIF = base64.b64decode(
+    'R0lGODlhQAAwAIEAACiM0gAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQADAAAACwAAAAAQAAwAAAIWgABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtGnRgAAh+QQBDAABACwAAAAAQAAwAIHraTcAAAAAAAAAAAAIWgABCBxIsKDBgwgTKlzIsKHDhxAjSpxIsaLFixgzatzIsaPHjyBDihxJsqTJkyhTqlzJsqXLlzBjypxJs6bNmzhz6tzJs6fPn0CDCh1KtKjRo0iTKl3KtGnRgAA7'
+)
 
 streamed = 0
 
@@ -55,6 +61,19 @@ def detail():
                                text='Uploading V17 to the Duo print queue. ' * streamed, isStreaming=True,
                                isCommentary=False, isPending=False, attachments=[], isQueued=False)]
         return dict(revision=revision + streamed, summary=summary(), settings='Claude', items=items, earlierCount=0)
+    if mode in ('gif-transient', 'gif-permanent'):
+        gif_item = dict(
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, 'gif-latest')),
+            kind='assistant',
+            text='Visible image retry proof.',
+            isStreaming=False,
+            isCommentary=False,
+            isPending=False,
+            attachments=[dict(id=GIF_ID, name='ren-run.gif', mediaType='application/octet-stream', isImage=False, revision=str(revision))],
+            isQueued=False,
+        )
+        items += [gif_item]
+        return dict(revision=revision, summary=summary(), settings='Claude', items=items, earlierCount=0)
     items += [item('latest', 'Visible image retry proof.', IMAGE)]
     return dict(revision=revision, summary=summary(), settings='Claude', items=items, earlierCount=0)
 
@@ -133,6 +152,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     gate.wait(timeout=20)
                 elif not recovered and (mode in ('permanent', 'manual') or attempt == 1):
                     return self.reply(dict(error='Fixture transient failure'), 503)
+            if file == GIF_ID:
+                if not recovered and (mode == 'gif-permanent' or attempt == 1):
+                    return self.reply(dict(error='Fixture transient GIF failure'), 503)
+                return self.binary(GIF, 'application/octet-stream')
             return self.binary(PNG, 'image/png')
         if self.path.split('?')[0] == '/v1/chats':
             return self.reply(dict(revision=revision, groups=[dict(id='projects', kind='projects', title='Projects', chats=[summary()])]))

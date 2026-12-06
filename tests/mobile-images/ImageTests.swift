@@ -7,6 +7,7 @@ final class ImageTests: XCTestCase {
     let base = "http://127.0.0.1:\(fixturePort)"
     let imageID = "22222222-2222-2222-2222-222222222222"
     let olderID = "11111111-1111-1111-1111-111111111111"
+    let gifID = "44444444-4444-4444-4444-444444444444"
 
     func control(_ path: String, mode: String = "") async throws {
         var request = URLRequest(url: URL(string: base + "/test/" + path)!)
@@ -252,5 +253,27 @@ final class ImageTests: XCTestCase {
         try await control("advance")
         try await control("release")
         XCTAssertTrue(app.images["chat-image-" + imageID].waitForExistence(timeout: 10))
+    }
+
+    @MainActor func testAnimatedGIFRecoversAndRetriesOnTap() async throws {
+        // 1. Transient first-attempt failure recovers automatically without a tap.
+        let app = try await open("gif-transient")
+        let gif = app.images["chat-media-" + gifID]
+        XCTAssertTrue(gif.waitForExistence(timeout: 10), "GIF should recover automatically from a transient error")
+        let transientCounts = try await counts()
+        XCTAssertEqual(transientCounts[gifID], 2, "GIF should retry automatically after the first 503")
+        capture("gif-recovered-automatically", app)
+
+        // 2. Persistent failure shows a tappable retry button, and tapping it loads the GIF once recovered.
+        app.terminate()
+        let app2 = try await open("gif-permanent")
+        let retry = app2.buttons["retry-media-" + gifID]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10), "Persistent GIF failure should offer Tap to retry")
+        capture("gif-tap-to-retry", app2)
+        try await control("recover")
+        retry.tap()
+        let gif2 = app2.images["chat-media-" + gifID]
+        XCTAssertTrue(gif2.waitForExistence(timeout: 10), "Tapping retry should load the animated GIF")
+        capture("gif-loaded-after-tap-retry", app2)
     }
 }
