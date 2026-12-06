@@ -2765,9 +2765,12 @@ final class HomeNavTests: XCTestCase {
   capture("pdf-review-sent",app)
   // Comments on the photo are a message of their own.
   let photo = app.descendants(matching:.any)["chat-image-"+uuid("magnet-photo").lowercased()]
-  XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap() // opens ready to comment
+  XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap() // opens in swipe/browse mode
   let picture = app.descendants(matching:.any)["reviewPicture"]
   XCTAssertTrue(picture.waitForExistence(timeout:5))
+  let commentToggle = app.buttons["reviewCommentToggle"]
+  XCTAssertTrue(commentToggle.waitForExistence(timeout:5), "Comment toggle in the bar")
+  commentToggle.tap()
   picture.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
   XCTAssertTrue(field("reviewNote-1",app).waitForExistence(timeout:5)); field("reviewNote-1",app).typeText("Use this photo\n")
   app.buttons["reviewSend"].tap()
@@ -2816,7 +2819,9 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(field("reviewNote-1",app).value as? String, "Bigger header")
   capture("review-bubble-reopened",app)
  }
- /// Comment on an image from the full-screen viewer: one spot with a note and an overall note.
+ /// Comment and Pen markup on an image from the full-screen viewer: opens in browse mode,
+ /// Comment toggle adds spot notes, Pen toggle draws in multiple colors, and the corner pin lets
+ /// you add a comment for each unique color used.
  @MainActor func testImageComments() async throws {
   try await fixture("reset")
   let app = XCUIApplication()
@@ -2829,12 +2834,21 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
   let photo = app.descendants(matching:.any)["chat-image-"+uuid("magnet-photo").lowercased()]
   XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap()
-  // A chat picture opens ready to comment, with Draw, Save, Share and Copy in its bar.
-  XCTAssertTrue(app.descendants(matching:.any)["reviewPicture"].waitForExistence(timeout:5), "tapping a picture opens it in comment mode")
-  for button in ["Draw", "Save to Photos", "Share", "Copy"] { XCTAssertTrue(app.buttons[button].exists, "\(button) in the bar") }
-  capture("image-comment-mode",app)
+  // Opens in browse/swipe mode by default, with Comment, Pen, Save, Share and Copy in its bar.
   let picture = app.descendants(matching:.any)["reviewPicture"]
-  XCTAssertTrue(picture.waitForExistence(timeout:5))
+  XCTAssertTrue(picture.waitForExistence(timeout:5), "tapping a picture opens the viewer")
+  let commentToggle = app.buttons["reviewCommentToggle"]
+  let penToggle = app.buttons["reviewPenToggle"]
+  XCTAssertTrue(commentToggle.waitForExistence(timeout:5), "Comment toggle in the bar")
+  XCTAssertTrue(penToggle.exists, "Pen toggle in the bar")
+  for button in ["Save to Photos", "Share", "Copy"] { XCTAssertTrue(app.buttons[button].exists, "\(button) in the bar") }
+  // Tapping the picture while neither Comment nor Pen is active does not drop a mark.
+  picture.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+  XCTAssertFalse(field("reviewNote-1",app).waitForExistence(timeout:1), "browse mode does not drop comment marks on tap")
+  XCTAssertFalse(app.buttons["reviewMarkupPin"].exists, "no corner pin before markup exists")
+  capture("image-browse-mode",app)
+  // Activate Comment mode and add a spot mark.
+  commentToggle.tap()
   picture.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
   let first = field("reviewNote-1",app)
   XCTAssertTrue(first.waitForExistence(timeout:5)); first.typeText("Make the magnet red\n")
@@ -2847,6 +2861,29 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(redoBtn.isEnabled, "Redo enabled after undoing a mark")
   redoBtn.tap()
   XCTAssertTrue(undoBtn.isEnabled && !redoBtn.isEnabled, "Redo restores mark and re-enables Undo")
+  // Activate Pen mode, draw with Red and Blue, then open the corner pin to comment on each color.
+  penToggle.tap()
+  let redSwatch = app.buttons["reviewPenColor-red"]
+  let blueSwatch = app.buttons["reviewPenColor-blue"]
+  XCTAssertTrue(redSwatch.waitForExistence(timeout:5), "pen palette appears when Pen mode is active")
+  redSwatch.tap()
+  picture.coordinate(withNormalizedOffset:CGVector(dx:0.2,dy:0.25))
+   .press(forDuration:0.05,thenDragTo:picture.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.35)))
+  blueSwatch.tap()
+  picture.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.7))
+   .press(forDuration:0.05,thenDragTo:picture.coordinate(withNormalizedOffset:CGVector(dx:0.8,dy:0.75)))
+  let markupPin = app.buttons["reviewMarkupPin"]
+  XCTAssertTrue(markupPin.waitForExistence(timeout:5), "corner pin appears once markup is drawn")
+  capture("image-pen-markup",app)
+  markupPin.tap()
+  let redNote = field("reviewColorNote-red",app)
+  let blueNote = field("reviewColorNote-blue",app)
+  XCTAssertTrue(redNote.waitForExistence(timeout:5), "Red color comment field appears")
+  XCTAssertTrue(blueNote.exists, "Blue color comment field appears")
+  redNote.tap(); redNote.typeText("Make border thinner")
+  blueNote.tap(); blueNote.typeText("Shift logo up")
+  capture("image-color-notes",app)
+  app.buttons["reviewMarkupNotesDone"].tap()
   app.buttons["reviewList"].tap()
   let overall = field("reviewOverallNote",app)
   XCTAssertTrue(overall.waitForExistence(timeout:5))
@@ -2862,7 +2899,11 @@ final class HomeNavTests: XCTestCase {
    if text.isEmpty { try await Task.sleep(for:.milliseconds(500)) }
   }
   XCTAssertTrue(text.hasPrefix("Feedback on magnet-photo.png. The attached image is annotated."), text)
-  XCTAssertTrue(text.contains("1. spot at center") && text.contains(": Make the magnet red") && text.contains("Overall: Brighter background"), text)
+  XCTAssertTrue(text.contains("1. spot at center") && text.contains(": Make the magnet red")
+                && text.contains("Markup notes:")
+                && text.contains("- Red: Make border thinner")
+                && text.contains("- Blue: Shift logo up")
+                && text.contains("Overall: Brighter background"), text)
   capture("image-review-sent",app)
  }
  // MARK: UX panel tour (design/ux-panel/screens)
