@@ -1,106 +1,117 @@
 # Chatterbox
 
-A native Mac chat app that talks to either **Claude** or **Codex**, built around the ideas that make OpenAI's Codex (github.com/openai/codex, Apache-2.0) feel conversational. The prompts are rewritten in my own words; the mechanics are reimplemented in Swift.
+A native macOS and iOS/iPadOS workspace for working with **Claude**, **Codex**, **Gemini**, and **Amazon Bedrock** agents—built around the ideas that make OpenAI's Codex ([github.com/openai/codex](https://github.com/openai/codex), Apache-2.0) feel conversational, with a persistent background service (`chatterboxd`) and companion phone/Duo app.
 
-Pick the backend per chat: the Claude/Codex switch on an empty chat, the New Chat button menu, Cmd-Option-N for Claude, or Cmd-Shift-N for Codex. The default is set in Settings. A chat stays on its backend once it starts, because the two keep separate histories.
+Pick a backend per chat or switch models mid-thread (the incoming agent receives a handoff of what it missed). Every provider gets its own customizable accent color, model/effort presets, and live usage tracking.
 
-## Run it
+## Quick start
 
 ```bash
 git submodule update --init --recursive
 xcodegen generate
 ```
 
+Build and install the Mac app:
+
 ```bash
+./scripts/install.sh
+./scripts/restart-service.sh
+```
+
+Or build from Xcode (`Chatterbox.xcodeproj`) or the command line:
+
+```bash
+source scripts/lib/build-lock.sh
 xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -derivedDataPath build/DerivedData build
 ```
 
-```bash
-open build/DerivedData/Build/Products/Debug/Chatterbox.app
-```
-
-Or open `Chatterbox.xcodeproj` in Xcode and press Run.
-
-- **Claude** runs on your installed **Claude Code** (`claude` CLI) and your Claude subscription. No API key. Chatterbox launches `claude` in stream-json mode, one process per chat, and uses your own `~/.claude` settings, CLAUDE.md files, skills, MCP servers, and hooks. It finds `claude` automatically, or you can set the path in Settings. If it isn't signed in, run `claude` in Terminal once and log in.
-- **Codex** needs the Codex CLI installed and signed in. Chatterbox launches `codex app-server` in the background and uses your own `~/.codex` config, MCP servers, hooks, and ChatGPT sign-in. It finds `codex` automatically, or you can set the path in Settings.
-
-## Ship the Mac app
+Install the iOS companion directly onto a paired device:
 
 ```bash
-./scripts/ship.sh
+./scripts/install-phone.sh "<Device Name>"
 ```
 
-Builds, pushes committed main, installs into Applications, and restarts Chatterbox. For new work, review and stage only the files to ship, then run `./scripts/ship.sh "Commit message"`. It refuses unstaged/untracked work or a feature branch. Mobile installation remains separate.
+To try risky service or protocol changes side-by-side without touching the real app, data, ports, or pairings, use **Chatterbox Dev** (`./scripts/install-dev.sh` on Mac, `./scripts/install-phone.sh --dev "<Device Name>"` on iOS).
 
-## What makes it feel conversational
+### Backends
 
-**Prompt layer** (`prompts/`, bundled into the app): `personalities/friendly.md` and `pragmatic.md` are swappable tone layers. Both agents bring their own system prompt; Chatterbox adds the tone and a note about the chat window.
+- **Claude** — Runs your installed **Claude Code** (`claude` CLI) in `stream-json` mode using your Claude subscription (no API key), inheriting `~/.claude` settings, `CLAUDE.md`, skills, MCP servers, and hooks.
+- **Codex** — Runs a shared `codex app-server` over JSON-RPC on stdio using your `~/.codex` config, MCP servers, hooks, and ChatGPT sign-in.
+- **Gemini** — Runs Google's **Antigravity CLI** (`agy`) with your Google sign-in, session resume, effort levels, question cards, MCP servers/skills, and 5-hour/weekly usage limits.
+- **Amazon Bedrock** — Supports native Claude on Bedrock plus on-demand Bedrock models (Amazon Nova, Llama, DeepSeek, Qwen, Kimi, Mistral, etc.) via Chatterbox's local Bedrock bridge using your AWS CLI login.
 
-**Runtime layer** (`Chatterbox/Engine/ChatSession.swift`):
-- **Commentary vs. final.** Progress notes stay visible in the chat while a reply runs. Tools and thoughts stay in their step groups. When the reply finishes, progress notes fold into the completed steps too. Only the text that ends the turn becomes the reply.
-- **Steering.** The input box stays live while the agent works. Anything you send joins the running turn. It shows "Queued" until the agent picks it up at its next step, then "Sent while working".
-- **Interrupt.** Stop (Cmd-.) keeps the partial reply.
-- **Tone switching.** The tone menu in the toolbar has Friendly, Pragmatic, and Neutral. The tone is sent as a tagged block only when it changes.
-- **Plan card.** Claude Code's to-do list and Codex's plan render as a live checklist.
-- **Switching agents.** One chat can move between Claude and Codex models. The incoming agent gets a transcript of what it missed.
-- **Projects.** A chat can be bound to a folder, and each folder has one chat. Both agents work in that folder.
-- **GitHub.** A project's GitHub repo is read from its folder's git remote. The toolbar shows the repo, branch, and commits to push or pull, with links to the repo, branch, issues, and pull requests. File → New Project from GitHub (Cmd-Shift-O) lists your repos through `gh`, or takes a pasted URL, clones it, and opens it as a project; a repo that already has a chat opens that chat instead.
-- **Issues.** Issues… in the repo menu, or Cmd-Shift-I, opens a side panel with the repo's open issues (read through `gh api`): search, label, milestone, and “Mine” filters, three sort orders, and each issue's body and comments. Work on This sends the issue to the chat's agent (as `/dev-work #N` when your Claude Code has that skill) and shows it in the toolbar, next to the branch's pull request. Triage sends the list and asks the agent to rank it, flag duplicates and stale issues, and then ask you which to take next. The app only reads GitHub; any change there is made by the agent, with its usual approvals.
-- **Modes.** The mode menu under the message box (Cmd-Shift-P) sets what the agent may do without asking. Claude: Auto, Manual, Accept edits, Plan, Bypass permissions. Codex: Read only, Ask for approval, Approve for me, Full access.
-- **Model and presets.** The model line under the message box opens the model picker (Cmd-Shift-M). Preset pills beside it switch agent, model, and effort in one click. They're tinted with the agent's color. Right-click a pill to rename or delete it, or drag it to reorder.
-- **Context and usage.** A small ring next to the model line shows how full the conversation's context is. Hover it for the token count, or click it to see your 5-hour and 7-day usage limits and when they reset. It appears after the agent's first reply.
-- **Quick switcher.** Cmd-K finds any chat or project by name, title, tag, or agent. It also has New Chat, New Project Chat, New Project from GitHub, and Settings. Use the arrow keys, Return, and Esc.
-- **Sidebar.** Search filters chats by title, project name, and tags. The filter button shows only projects with a given tag. A spinner in the agent's color marks chats that are working.
+## Highlights
 
-## Claude Code backend
+### Conversational transcripts & controls
+- **Commentary vs. final reply:** Progress notes stay visible while a turn runs and fold into completed step groups once the reply finishes.
+- **Steering & prompt delay:** Keep typing while an agent works (queued messages persist across restarts and run automatically at the next step), or enable optional **Delay sending prompts** (with selectable countdown animations) to combine follow-ups, recall to edit, or send immediately.
+- **Interactive replies:**
+  - **Approval & question cards:** Live permission prompts and multi-question cards on both Mac and phone.
+  - **Action buttons (` ```actions `):** One-tap follow-up pills under replies, including reusable `Open Agent Browser | chatterbox://browser` buttons that open the browser directly without sending a message.
+  - **Interactive A2UI cards (` ```a2ui `):** Native forms, pickers, tabs, progress bars, and Swift Charts rendered directly in transcripts on Mac and iOS.
+  - **Editable Draft cards (` ```draft `):** Edit email subjects/bodies or form text right inside the transcript (synced across devices) with one-click Copy and Open in Mail.
+  - **Rich media & markup:** Multi-column image grids, GIF/video/Lottie/3D previews, `"Made this turn"` outputs, and tap/click-to-annotate markup (numbered pins + drawing) on both received and pending composer images.
+- **Live plan cards, tone switching, and presets:** Track `TodoWrite` / `turn/plan/updated` checklists, switch personalities (`prompts/personalities/`), and jump between saved agent/model/effort preset pills.
+- **Quick switcher (`⌘K`), Context ring & Usage:** Jump across sessions, inspect context fullness and 5-hour/7-day usage windows across Claude, Codex, and Gemini.
 
-`Chatterbox/Engine/ClaudeCode.swift` runs `claude -p --input-format stream-json --output-format stream-json`. `ChatSession+Claude.swift` maps it onto the transcript:
+### Workspaces & multi-agent workflows
+- **Projects, Studios, and Command Center:** Bind chats to folders/GitHub repos (with live branch, PR, and GitHub Issues panel via `gh`), organize creative workflows into reorderable **Studios** (with linked Studio Projects and shared instructions), or monitor active threads in **Command Center**.
+- **Desk & Automations:** Track tasks across **To do / Working / Review / On hold / Needs you** (with scheduled Outlook/ClickUp sync, one-click Sync per card, and recurring automations).
+- **Agent CLI tools (`bin/`):**
+  - `sidequest` — Hand a task to another agent in a linked sidechat; its answer returns automatically and archives cleanly.
+  - `work` — Spin up an isolated work thread linked to a Desk card, with one-tap status pills at the top of the front chat.
+  - `tell` — Send `<session_message>` handoffs between active Chatterbox sessions.
+  - `pc-errand` — Delegate tasks (with attached files) to a paired Windows PC.
+  - `desk`, `issue`, `snippet` — Manage Desk cards, project issue boards, and published HTML snippets.
+- **Secrets & Accounts (Keychain-backed):** Store credentials and optional TOTP secrets scoped to projects or tools, editable from both Mac and iPhone/iPad (write-only from mobile; secrets are injected into agent environments and `agent-browser` without ever printing passwords).
 
-- Streamed text, thinking, and tool calls become the reply, dim notes, and status rows. `TodoWrite` becomes the plan card.
-- Permission prompts arrive over stdio (`--permission-prompt-tool stdio`) and show as approval cards with Allow, Allow for This Chat, and Deny. The mode menu sets Claude Code's permission mode live; in Plan mode, the finished plan shows as a card with Start Building, Start and Accept Edits, and Keep Planning.
-- Model, effort, and permission changes are sent live as control requests. The model list and effort levels come from Claude Code's own startup handshake.
-- Each chat resumes its Claude Code session with `--resume`, so it survives restarts. A reply that's still running when you quit continues in the background host (see below).
+### Persistent Agent Browser (Mac & Remote Mobile)
+- **Isolated headless Chrome (`bin/agent-browser`):** CLI and MCP server running a dedicated persistent Chrome profile (`AgentBrowser/Profile`) so third-party logins stay alive without touching personal Chrome. Supports zero-exposure secret/TOTP auto-login via `agent-browser login <site>` and saved site recipes.
+- **Automatic per-session tabs:** Every Chatterbox session (Claude, Codex, and Gemini) automatically receives its own dedicated tab tracked in `AgentBrowser/session-tabs.json` so parallel chats share logins without colliding.
+- **Embedded Mac Browser tab (`⌥⌘B` or globe toolbar button):** On-demand CDP screencast with tabs, URL bar, Saved Sites, Downloads shortcut, Fit-Window toggle, and Floating Chat in the corner. Zero streaming overhead when closed.
+- **Remote Mobile & Duo Laptop Mode:** Proxied securely through `chatterboxd` over home Wi-Fi or Tailscale with a permanent globe button in chat headers, left tab rail (`+`, switch, close), and one-tap reply buttons that jump straight to the active chat's tab. On an open **iPhone Duo in portrait**, the browser fills the top half with a live macOS-style pointer while the bottom half becomes a native-sized multi-touch keyboard (`ABC` / `123` / `#+=`) and glass trackpad (1-finger pointer, tap/double-tap, hold-to-drag, 2-finger scroll & right-click).
 
-## Codex backend
+### iPhone, iPad, and iPhone Duo companion
+- **Adaptive layouts:** Native split-view on iPad/landscape Duo, slide-over session shelf in portrait Duo, foldable hinge awareness, quick `↑` turn-by-turn reply jump, and synchronized read/unread state with the Mac.
+- **PDF review & offline library:** Streaming PDF downloads with PDFKit viewing, two-page spreads, text selection, Save to Files/Share, and offline **Saved PDFs**.
+- **Push notifications:** Optional APNs delivery for approvals, questions, and finished replies (configured in Mac Settings → iPhone → Push notifications; see [design/mobile-push/delivery.md](design/mobile-push/delivery.md)).
 
-`Chatterbox/Engine/CodexAppServer.swift` runs one shared `codex app-server` process over JSON-RPC on stdio. `ChatSession+Codex.swift` maps it onto the same transcript as Claude:
+## Background service & host
 
-- Codex's `commentary` / `final_answer` message phases become the dim notes and the reply.
-- Commands, file edits, MCP tools, and web searches become status rows. `turn/plan/updated` becomes the plan card.
-- Messages sent mid-turn use `turn/steer`, and Stop uses `turn/interrupt`.
-- Each chat has a folder (the toolbar folder button) and a mode: Read only (read-only sandbox), Ask for approval (can write in the folder, asks for anything beyond it), Approve for me (same, with Codex's `auto_review` reviewer deciding), or Full access (no sandbox, never asks). Approval cards have Allow, Allow for This Chat, and Deny.
-- The tone picker still works. The personality goes in as developer instructions when the thread starts, and as a tagged block when you change it.
-- Codex threads persist, and reopening an old chat resumes its thread.
-- Models and effort levels come live from `model/list`.
+Chatterbox splits long-running work across two background helpers inside the app bundle:
 
-## Background host
+- **`chatterboxd` (Background service):** LaunchAgent (`com.shelbyklein.chatterboxd`) that owns live session state, automations, Desk watchers, the paired mobile companion HTTP/SSE API, remote Agent Browser proxying, Mac pressure throttling, and the Claude MCP connector. Restart cleanly between turns with `./scripts/restart-service.sh`.
+- **`ChatterboxHost` (Agent process host):** Detaches agent child processes (`claude`, `codex app-server`, `agy`) onto a private Unix socket (`~/Library/Application Support/Chatterbox/Host/`) so active replies keep running if you quit or relaunch Chatterbox and replay seamlessly from byte offsets on reconnect.
 
-Replies keep running after you quit Chatterbox, and are waiting when you reopen it. The agent processes don't run as the app's children: `ChatterboxHost` (a small command-line tool inside the app, `Contents/MacOS/ChatterboxHost`) runs them, like tmux for JSON streams.
+Conversations are stored in `~/Library/Application Support/Chatterbox/Conversations/` with attachments in `Attachments/` beside it. The Mac app is unsandboxed so agents can access your local tools and project folders.
 
-- The app launches the host on first use. It listens on a Unix socket in `~/Library/Application Support/Chatterbox/Host/` (folder mode 0700, socket 0600, same user only). It's in its own session and ignores SIGHUP and SIGPIPE, so quitting or crashing the app doesn't take it down. It exits by itself after 60 seconds with no processes and no app connected.
-- Each process's stdout is written to `Host/logs/<id>.jsonl`. The app reads it back as `(line, byte offset)` pairs: first the saved lines from an offset, then live ones, then the exit status. Once the app has saved past a point, a log over 32 MB is trimmed to that point. Offsets stay valid after trimming.
-- Each chat saves the id of its Claude Code process and how far it has read. It also saves the in-flight turn's bookkeeping, like which row each streamed block goes to. Saves are batched and always happen between two output lines. On relaunch, the chat reattaches and replays from its offset into exactly the saved state, so it never gets repeated or half-built rows. The shared Codex app-server works the same way: `Host/codex-resume.json` holds its id and offset, and each chat skips lines it had already saved.
-- Approval and question cards stay answerable after a relaunch while their process is still alive. They expire only when their process is gone. A reply that finished while the app was closed replays the rest of its log, so the final answer lands.
-- With no app attached, an agent that isn't working is let go after 30 seconds by closing its stdin. A Claude chat is working until its `result`. Codex is working while any turn is running. If an agent asks for approval or has a question while no app is attached, the host posts a notification through `osascript`, because a command-line tool can't post notifications of its own.
-- Settings → General → **Keep replies running after Chatterbox quits** (on by default). When it's off, quitting stops everything the app started.
-- For testing, set `CHATTERBOX_HOST_DIR` to move the socket and logs, and `CHATTERBOX_HOST_BINARY` to use a different host binary. Timings can be changed with `CHATTERBOX_HOST_IDLE_SECONDS`, `CHATTERBOX_HOST_DETACHED_IDLE_SECONDS`, and `CHATTERBOX_HOST_LOG_LIMIT`. `CHATTERBOX_HOST_NOTIFY=0` turns notifications off.
+## Claude connector (claude.ai)
 
-The app isn't sandboxed, because it has to launch `claude` and `codex` and let them reach your files.
+Claude can connect to Chatterbox as a remote MCP connector (`ConnectorServer` on loopback port `47331`, published via Cloudflare tunnel `chatterbox-mcp` at `https://chatterbox-mcp.shelbyklein.com/mcp`). Add it in Claude under **Settings → Connectors → Add custom connector**; approving the prompt on the Mac pairs it like a mobile device, exposing session listing/reading/messaging, approvals, images, 24-hour file download links (`/share/…`), and model/effort controls. Test with `scripts/test-connector.sh`.
 
-Conversations are saved as JSON in `~/Library/Application Support/Chatterbox/Conversations/`, and attachments in `Attachments/` next to it.
+## Testing & shipping
 
-## Layout
+- **Targeted tests:** `./scripts/tests-for.sh --why` and `./scripts/tests-for.sh --run --fail-fast` select the tests matching your changes (`scripts/test-map.txt`).
+- **Build & simulator hygiene:** Builds share a lock (`scripts/lib/build-lock.sh`) and fixed `build/DerivedData*` folders so parallel worktrees don't overload the Mac.
+- **Ship & rollback:** `./scripts/ship.sh` verifies sources, builds, installs, and restarts; `./scripts/rollback.sh` restores the previous installed app bundle from `build/previous`.
 
-- `Chatterbox/Engine/` has the chat session (`ChatSession.swift`), the Claude Code bridge (`ClaudeCode.swift`, `ChatSession+Claude.swift`), the Codex bridge (`CodexAppServer.swift`, `ChatSession+Codex.swift`), the background-host client and resume logic (`HostClient.swift`, `ChatSession+Host.swift`), tool labels, presets, the prompts loader, and persistence.
-- `ChatterboxHost/` is the background host. `Chatterbox/Support/HostProtocol.swift` (paths, framing, sockets) and `JSON.swift` are compiled into both targets.
-- `Chatterbox/Views/` has the SwiftUI views: sidebar, transcript rows, composer, Markdown, and settings.
-- `prompts/` has the tone files, which you can edit without touching code.
-- `reference/typescript/conversation.ts` is a provider-agnostic TypeScript version of the conversation loop, for porting into other software.
-- `project.yml` is the xcodegen spec. The `.xcodeproj` is generated.
+## Repository layout
+
+- `Core/` — Pinned Git submodule ([chatterbox-core](https://github.com/shelbyklein/chatterbox-core)) holding shared Swift sources:
+  - `Core/Chatterbox/` — Mac views, engine (`ChatSession`, Claude/Codex/Gemini/Bedrock bridges, `AgentBrowserClient`, `CompanionServer`, `ConnectorServer`, `HostClient`, `Prompts`), and support utilities.
+  - `Core/ChatterboxMobile/` — iPhone, iPad, and iPhone Duo companion views (`ChatListView`, `ChatDetailView`, `MobileDesk`, `MobileAgentBrowserView`, `MobileRail`, `MobileStore`).
+  - `Core/Shared/` — Cross-platform models, companion API, `Flavor.swift`, `Changelog.swift`, and A2UI renderer.
+- `Chatterbox/`, `ChatterboxMobile/`, `ChatterboxDaemon/`, `ChatterboxHost/`, `ChatterboxWidget/` — App/service entrypoints, assets, and target configs.
+- `bin/` — Bundled agent CLI utilities (`agent-browser`, `sidequest`, `work`, `tell`, `desk`, `issue`, `pc-errand`, `snippet`).
+- `prompts/` — Editable personality tone files bundled into the app.
+- `scripts/` & `tests/` — Build, install, rollback, hygiene, and regression suites.
+- `project.yml` — XcodeGen spec generating `Chatterbox.xcodeproj`.
+
+Edit reusable Swift sources in `Core/`, commit and push there first, then update the tested `Core` submodule gitlink in this repository.
 
 ## Graft development tools
 
-[Graft](https://github.com/NanoNets/context-graph-engine) indexes Chatterbox's source for coding agents. It's a project-local development dependency (Node.js 20 or later), separate from the app and the iOS companion.
+[Graft](https://github.com/NanoNets/context-graph-engine) indexes Chatterbox's source for coding agents (project-local Node.js 20+ dev dependency, separate from the app):
 
 ```sh
 npm ci
@@ -110,34 +121,6 @@ npm run graft:check
 npm run graft:map
 ```
 
-Start a new agent session after setup to load it. The wrapper disables telemetry and anchors commands to this checkout. The generated index, dependencies and machine-specific MCP configuration are ignored by Git. `graft build --deep` (model-written summaries) is a separate, explicit step.
-
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE). Chatterbox builds on ideas from [OpenAI Codex](https://github.com/openai/codex), also Apache-2.0; see [NOTICE](NOTICE).
-
-## PDF review on iPhone and iPad
-
-PDFs attached to a chat or named by a reply have a **Review PDF** tile. Markdown PDF links open the same full-screen viewer. Downloads stream to disk with progress and cancellation; after downloading, PDFKit provides page scrolling, pinch zoom and text selection. Use **Save to Files** to export a copy or **Share** to send it to another app.
-
-Opened PDFs stay in **Saved PDFs**, under the chat list's connection menu, for offline review. **Refresh PDF** fetches a newer copy; a failed or invalid download preserves the previous copy. The Mac must be reachable for the first download or a refresh. Transfers use the existing paired connection and chat-scoped file IDs; they do not expose an arbitrary filesystem endpoint.
-
-Verification: `scripts/test-companion-pdf.sh` tests the Mac route and bounded transport; `scripts/test-pdf-cache.sh` tests replacement integrity; `scripts/test-mobile-pdf.sh iphone` (or `ipad`) tests the viewer, Files export, cancellation/retry and offline library on an isolated simulator/server.
-
-## iPhone and iPad push notifications
-
-On the Mac, Settings → iPhone → Push notifications accepts an APNs Key ID and .p8 signing key (stored in Keychain). Enable the companion server, then on each paired mobile device tap the bell in the chat list and turn on Notifications. The Mac can send a test to each registered device.
-
-Approvals/questions and finished replies can each be enabled separately; previews and sound are optional. The Mac must stay awake with Chatterbox open. Notifications arrive through Apple on cellular as well as Wi-Fi; tapping into the actual chat still needs a connection to the Mac. Debug installs use APNs sandbox; Release uses production. See [validation and setup limits](design/mobile-push/delivery.md).
-
-## Claude connector (Claude Duet, claude.ai)
-
-Claude can use Chatterbox as an MCP connector: list sessions and see what's waiting, read a session (with its files), send a message, start a session, answer approvals and questions, stop a reply, show a session's pictures, share its files as 24-hour download links (`/share/…`, served by the connector), and show or change a session's agent, model, effort and Fast mode. It's served by the background service on this Mac's loopback (port 47331, `ConnectorServer`) and published by the `chatterbox-mcp` Cloudflare tunnel (`~/.cloudflared/chatterbox-mcp.yml`, LaunchAgent `com.shelbyklein.chatterbox-mcp-tunnel`, log `~/Library/Logs/Chatterbox/mcp-tunnel.log`).
-
-Add it in Claude: Settings → Connectors → Add custom connector, URL `https://chatterbox-mcp.shelbyklein.com/mcp`. Signing in asks on the Mac: Allow, and the connector is paired like a phone. It's listed with the paired iPhones in Settings and removed the same way. Its tools go through the phone API (`ConnectorTools`), so it can do what the iPhone app can. Test: `scripts/test-connector.sh`.
-
-## Repository boundaries
-
-This repository owns Chatterbox's Mac/mobile entrypoints and icons, chatterboxd and the host. Chatterbox's shared source lives in the [chatterbox-core](https://github.com/shelbyklein/chatterbox-core) submodule at `Core/`. Clone with `--recurse-submodules` or run `git submodule update --init --recursive` before generating/building. Shared Swift sources are compiled by each target, preserving existing conditional flags; Core is not a SwiftPM module.
-
-Edit reusable code in Core, commit/push there, then update the tested gitlink here. The source directory aliases point within this checkout for existing scripts and navigation; do not duplicate code into them.
