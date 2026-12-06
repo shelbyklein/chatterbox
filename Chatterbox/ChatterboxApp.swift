@@ -72,6 +72,9 @@ struct ChatterboxApp: App {
                     model.showingSettings = false; model.showingHome = false; model.showingCommandCenter = true
                 }
                 .keyboardShortcut("3")
+                Divider()
+                Button("Agent Browser") { model.showingAgentBrowser.toggle() }
+                    .keyboardShortcut("b", modifiers: [.option, .command])
             }
 
             CommandMenu("Chat") {

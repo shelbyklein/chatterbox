@@ -1402,7 +1402,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
             needsHuman: true,
             reason: 'CAPTCHA or anti-bot verification detected.',
             url: auth.url,
-            suggestion: `Run \`agent-browser show "${auth.url}"\` (or browser_open_visible) to sign in once; cookies will persist in the profile.`,
+            suggestion: `Ask the user to open Chatterbox's Browser tab (Option-Cmd-B) to solve the verification in place; cookies will persist in the profile. Only use \`agent-browser show "${auth.url}"\` if a Touch ID passkey requires a native Chrome window.`,
           };
         }
 
@@ -1419,7 +1419,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
             secretVariable: creds.secretVar,
             missing,
             url: auth.url,
-            message: `Save an Account secret with variable ${creds.secretVar} (username + password) in Chatterbox -> Settings -> Secrets, or run \`agent-browser show "${auth.url}"\` to log in manually once.`,
+            message: `Save an Account secret with variable ${creds.secretVar} (username + password) in Chatterbox -> Settings -> Secrets, or ask the user to open Chatterbox's Browser tab (Option-Cmd-B) to log in manually once.`,
           };
         }
 
@@ -1479,7 +1479,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
               needsHuman: true,
               reason: `2FA code requested and ${creds.totpVar} is not set.`,
               url: auth.url,
-              suggestion: `Add ${creds.totpVar} in Chatterbox -> Settings -> Secrets, or run \`agent-browser show "${auth.url}"\` to finish 2FA once.`,
+              suggestion: `Add ${creds.totpVar} in Chatterbox -> Settings -> Secrets, or ask the user to open Chatterbox's Browser tab (Option-Cmd-B) to finish 2FA once.`,
             };
           }
           const code = generateTOTP(creds.totp);
@@ -1532,7 +1532,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
           reason: scrubSecrets(auth.errorText || 'Still on login page after submitting credentials.', sensitiveValues),
           url: auth.url,
           title: auth.title,
-          suggestion: `Run \`agent-browser show "${auth.url}"\` (or browser_open_visible) to sign in once; cookies will stay saved.`,
+          suggestion: `Ask the user to open Chatterbox's Browser tab (Option-Cmd-B) to sign in once; cookies will stay saved. Only use \`agent-browser show "${auth.url}"\` for native Touch ID passkeys.`,
         };
       },
       { visible }
@@ -1581,7 +1581,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_open_visible',
-    description: 'Open or switch the persistent Agent Browser to a visible Chrome window on the Mac so the user can complete a CAPTCHA, SSO, or passkey once (cookies persist afterward).',
+    description: 'Escape hatch: open or switch the persistent Agent Browser to a visible desktop Chrome window on the Mac (only needed for native Touch ID passkeys; for normal CAPTCHA/SSO/2FA, leave headless and ask the user to open Chatterbox\'s Browser tab with Option-Cmd-B).',
     inputSchema: {
       type: 'object',
       properties: {
