@@ -276,10 +276,17 @@ import CoreFoundation
                 let fingerprint=SHA256.hash(data:try r.body.encoded()).map{String(format:"%02x",$0)}.joined()
                 result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try ProjectIssueStore.shared.operation(r.body,agent:who)}
             case "desk":
-                // The Desk (DeskStore): the app does everything; an agent may look, and propose work.
+                // The Desk (DeskStore): the app does everything; an agent may look, propose work,
+                // and track its own running session as a linked task (makeTask).
                 let action=r.body["action"]?.string ?? "get"
-                guard role=="ui" || ["get","places","threads","options","add","origin"].contains(action) else{throw RuntimeFailure("permission_denied")}
-                // link, unlink and makeTask are the app's too, with the others below.
+                let agentCanTrack: Bool
+                if role != "ui", action == "makeTask", let s = try? chat(r.body) {
+                    agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
+                } else {
+                    agentCanTrack = false
+                }
+                guard role=="ui" || ["get","places","threads","options","add","origin"].contains(action) || agentCanTrack else{throw RuntimeFailure("permission_denied")}
+                // link and unlink remain the app's; makeTask from an agent is limited to its own running session above.
                 if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(r.body,agent:role != "ui");break}
                 let fingerprint=SHA256.hash(data:try r.body.encoded()).map{String(format:"%02x",$0)}.joined()
                 result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try DeskStore.shared.operation(r.body,agent:role != "ui")}

@@ -1318,6 +1318,67 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let (partialStatus, partialCLIReceipt) = try await runIngestCLI(partial, chat: partialCLI.id, explicit: true)
     try check(partialStatus == 2 && !partialCLIReceipt.complete && partialCLI.record.archivedAt == nil,
               "CLI reports partial ingestion distinctly and supports an explicit run ID for either agent")
+
+    // Tracking an existing running session on the Desk via `desk track` or `desk add --this-thread`
+    // links that session directly and never auto-starts a duplicate thread.
+    func runDeskCLI(_ args: [String], chat: UUID? = nil) async throws -> (Int32, String, String) {
+        let cli = Process(), out = Pipe(), err = Pipe()
+        cli.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        cli.arguments = ["-I", FileManager.default.currentDirectoryPath + "/bin/desk"] + args
+        cli.environment = ProcessInfo.processInfo.environment.merging(["CHATTERBOX_DATA_DIR": root.path]) { _, new in new }
+        if let chat { cli.environment?["CHATTERBOX_CHAT_ID"] = chat.uuidString }
+        else { cli.environment?.removeValue(forKey: "CHATTERBOX_CHAT_ID") }
+        cli.standardOutput = out; cli.standardError = err
+        try cli.run(); try await wait("desk CLI") { !cli.isRunning }
+        return (cli.terminationStatus,
+                String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+    let adsSession = try runtime.insert(record("Playcase ads", studio: playcase))
+    let (idleTrackStatus, _, idleTrackErr) = try await runDeskCLI(["track", "Ad review"], chat: adsSession.id)
+    try check(idleTrackStatus != 0 && idleTrackErr.contains("only add to the Desk"),
+              "desk track on an idle session is refused by the service")
+    adsSession.isRunning = true
+    let sessionsBeforeTrack = runtime.sessions.count
+    let sentBeforeTrack = sent.count
+    let autoBeforeTrack = desk.autoStartOverride
+    desk.autoStartOverride = true
+    let (trackStatus, trackOut, trackErr) = try await runDeskCLI(
+        ["track", "PlayCase Holiday 2026 Sales Ads", "--note", "Draft campaign in Meta Ads Manager"],
+        chat: adsSession.id
+    )
+    try check(trackStatus == 0 && trackOut.contains("linked to this session") && trackOut.contains("no new thread started"),
+              "desk track succeeds for a running session (status=\(trackStatus), out=\(trackOut), err=\(trackErr))")
+    let trackedTask = desk.openTask(for: adsSession.id)
+    try check(trackedTask?.text == "PlayCase Holiday 2026 Sales Ads"
+              && trackedTask?.note == "Draft campaign in Meta Ads Manager"
+              && trackedTask?.proposed?.id == playcase.id
+              && trackedTask?.autoStarted == nil
+              && runtime.sessions.count == sessionsBeforeTrack
+              && sent.count == sentBeforeTrack,
+              "desk track links the existing session under its Studio with its note and never spawns a new thread")
+    let thisThreadSession = try runtime.insert(record("Loose ad helper"))
+    thisThreadSession.isRunning = true
+    let sessionsBeforeThisThread = runtime.sessions.count
+    let (thisThreadStatus, thisThreadOut, thisThreadErr) = try await runDeskCLI(
+        ["add", "Track ad follow-ups", "--this-thread", "--place", "PlayCase Arcade", "--note", "Waiting on approval"],
+        chat: thisThreadSession.id
+    )
+    try check(thisThreadStatus == 0 && thisThreadOut.contains("linked to this session"),
+              "desk add --this-thread links the running session (status=\(thisThreadStatus), err=\(thisThreadErr))")
+    let thisThreadTask = desk.openTask(for: thisThreadSession.id)
+    try check(thisThreadTask?.text == "Track ad follow-ups"
+              && thisThreadTask?.proposed?.id == playcase.id
+              && thisThreadTask?.note == "Waiting on approval"
+              && runtime.sessions.count == sessionsBeforeThisThread
+              && sent.count == sentBeforeTrack,
+              "desk add --this-thread tags the task and never spawns a duplicate thread")
+    desk.autoStartOverride = autoBeforeTrack
+    adsSession.isRunning = false; thisThreadSession.isRunning = false
+    try check(Prompts.agentInstructions(.neutral, workThreads: false).contains("desk track")
+              && Prompts.instructionsUpdate(from: 25, workThreads: false).contains("desk track"),
+              "Studio and loose sessions receive Desk tracking instructions")
+
     partialCLI.isRunning = false
     sourceRun.isRunning = false
     invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false
