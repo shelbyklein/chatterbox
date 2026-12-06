@@ -37,7 +37,7 @@ import CoreFoundation
         }
     }
     /// Commands that reach a chat's agent, so they wait for it to be reattached.
-    static let agentOperations:Set<String>=["send","sendNow","stop","sendQueuedNow","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
+    static let agentOperations:Set<String>=["send","sendNow","enqueue","stop","sendQueuedNow","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
     /// Session events that can change the Desk's Needs you and Working.
     static let deskEvents:Set<String>=["turn.started","turn.finished","approval.waiting","question.waiting","approval.resolved","question.resolved","chat.created","chat.deleted","chat.changed"]
     func stop(){source?.cancel();source=nil;if listenFD>=0{Darwin.close(listenFD);listenFD = -1};for p in peers.values{p.stop()};peers.removeAll();unlink(socketURL.path);try? runtime.flush();runtime.waitForSaves()}
@@ -403,10 +403,12 @@ import CoreFoundation
             guard let incoming=s.record.merging(known) else{throw RuntimeFailure("invalid_record")}
             applyMetadata(incoming,to:s,only:Set(known.keys))
             return revision(s,["applied":.array(known.keys.sorted().map(JSON.string))])
-        case "send", "sendNow":
+        case "send", "sendNow", "enqueue":
             let s=try chat(r.body);let text=r.body["text"]?.string ?? ""
             let files=try r.body["attachments"]?.decode([Attachment].self) ?? []
-            if r.operation=="sendNow" {s.sendNow(text,attachments:files)}else{s.send(text,attachments:files)}
+            if r.operation=="enqueue" {s.enqueue(text,attachments:files)}
+            else if r.operation=="sendNow" {s.sendNow(text,attachments:files)}
+            else {s.send(text,attachments:files)}
         case "stop":try chat(r.body).interrupt()
         case "sendQueuedNow":
             guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
