@@ -2866,8 +2866,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(picture.waitForExistence(timeout:5), "tapping a picture opens the viewer")
   let commentToggle = app.buttons["reviewCommentToggle"]
   let penToggle = app.buttons["reviewPenToggle"]
-  XCTAssertTrue(commentToggle.waitForExistence(timeout:5), "Comment toggle in the bar")
-  XCTAssertTrue(penToggle.exists, "Pen toggle in the bar")
+  XCTAssertTrue(commentToggle.waitForExistence(timeout:5), "Comment toggle in the right panel")
+  XCTAssertTrue(penToggle.exists, "Pen toggle in the right panel")
+  XCTAssertTrue(app.buttons["reviewPrevImage"].exists, "Previous Image in the right panel")
+  XCTAssertTrue(app.buttons["reviewNextImage"].exists, "Next Image in the right panel")
+  XCTAssertTrue(app.staticTexts["reviewSeriesLabel"].exists, "Series counter in the bottom bar")
   for button in ["Save to Photos", "Share", "Copy"] { XCTAssertTrue(app.buttons[button].exists, "\(button) in the bar") }
   // Tapping the picture while neither Comment nor Pen is active does not drop a mark.
   picture.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
