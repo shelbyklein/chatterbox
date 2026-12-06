@@ -1231,6 +1231,33 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(deskCounts(app)[0], "To do, 3")
   capture("desk-asked", app)
  }
+ /// Filtering the Desk by a Studio/project tag narrows every column and pre-tags new tasks added while filtered.
+ @MainActor func testDeskTagFilter() async throws {
+  try await fixture("reset")
+  let app=deskApp(); app.launch()
+  let allChip=app.buttons["desk-filter-all"]
+  XCTAssertTrue(allChip.waitForExistence(timeout:20), "tag filter bar shows All")
+  let usaChip=app.buttons["desk-filter-usa archery"]
+  XCTAssertTrue(usaChip.waitForExistence(timeout:5), "Studio tag chip shows")
+  capture("desk-tag-filter-all", app)
+  usaChip.tap()
+  deskColumn("todo", app)
+  XCTAssertEqual(deskCounts(app)[0], "To do, 1", "filtered to USA Archery: only its To do item shows")
+  let askPlace=app.buttons["desk-ask-place"]
+  XCTAssertTrue(askPlace.waitForExistence(timeout:5))
+  XCTAssertEqual(askPlace.label, "Tag: USA Archery", "ask box pre-tags to active filter")
+  capture("desk-tag-filter-usa", app)
+  let ask=field("desk-ask", app)
+  ask.tap(); ask.typeText("Keep Facebook ads review moving")
+  app.buttons["desk-ask-send"].tap()
+  XCTAssertTrue(app.staticTexts["Keep Facebook ads review moving"].waitForExistence(timeout:8))
+  let call=try await deskCalls().last
+  XCTAssertEqual(call?["action"] as? String, "add")
+  XCTAssertEqual((call?["body"] as? [String:Any])?["place"] as? String, "USA Archery")
+  XCTAssertEqual(deskCounts(app)[0], "To do, 2")
+  allChip.tap()
+  XCTAssertEqual(deskCounts(app)[0], "To do, 3", "clearing filter restores all To do items")
+ }
  /// Nothing waiting: each empty column says so in one quiet line; a phone opens on To do.
  @MainActor func testDeskEmptyColumns() async throws {
   try await fixture("reset"); try await fixture("desk-empty")

@@ -560,6 +560,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.startswith('/v1/chats/') and self.path.endswith('/work'):
    DESK_CALLS.append({'action':'work','chat':self.path.split('/')[3].lower(),'body':body})
    return self.reply(detail(cid('work-tabs')))
+  if self.path.startswith('/v1/desk/') and self.path.endswith('/place'):
+   id=self.path.split('/')[3].lower()
+   DESK_CALLS.append({'action':'setPlace','id':id,'body':body})
+   for r in DESK_INCOMING:
+    if r['id'].lower()==id:r['proposed']=body
+   for h in DESK_HELD:
+    if h['id'].lower()==id:h['place']=body.get('name') if isinstance(body,dict) else None
+   DESK_REVISION+=1;return self.reply(desk())
   if self.path=='/v1/desk':
    DESK_CALLS.append({'action':'add','body':body})
    text=body.get('text','')
