@@ -3,6 +3,34 @@ import XCTest
 /// through TEST_RUNNER_CHATTERBOX_TEST_PORT); 47411 when run by hand against a server on it.
 let fixturePort = ProcessInfo.processInfo.environment["CHATTERBOX_TEST_PORT"] ?? "47411"
 final class HomeNavTests: XCTestCase {
+ @MainActor func testBrowserVerticalTabs() async throws {
+  try await fixture("reset")
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
+  app.launch()
+  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  let second=app.buttons["browser-tab-tab-two"]
+  XCTAssertTrue(second.waitForExistence(timeout:10))
+  second.tap()
+  let selected=NSPredicate(format:"value == %@","Selected")
+  await fulfillment(of:[expectation(for:selected,evaluatedWith:second)],timeout:8)
+  capture("browser-tabs-compact",app)
+  app.buttons["browser-tabs-expand"].firstMatch.tap()
+  let close=app.buttons["browser-tab-close-tab-one"]
+  XCTAssertTrue(close.waitForExistence(timeout:5))
+  capture("browser-tabs-expanded",app)
+  close.tap()
+  XCTAssertFalse(app.buttons["browser-tab-tab-one"].exists)
+  app.buttons["browser-tab-new"].firstMatch.tap()
+  XCTAssertTrue(app.buttons["browser-tab-tab-new"].waitForExistence(timeout:8))
+  let actions=try await fixture("browser-actions",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(actions.compactMap{$0["kind"] as? String},["selectTab","closeTab","newTab"])
+  XCTAssertEqual(actions.first?["tabID"] as? String,"tab-two")
+  capture("browser-tabs-created",app)
+ }
  override func setUp() { super.setUp(); continueAfterFailure = false }
  /// An open foldable (iPhone Duo) in portrait reports a compact width, like a phone, but has an
  /// iPad mini's room: it gets the iPad layout. Stood in for by an iPad told it's compact.

@@ -195,7 +195,17 @@ def issue_action(body):
   return detail(cid('Galley'))
  return issue_board()
 
+BROWSER_TABS = []
+BROWSER_SELECTED = 'tab-one'
+BROWSER_ACTIONS = []
+def browser_status():
+ tab = next((x for x in BROWSER_TABS if x['id']==BROWSER_SELECTED), BROWSER_TABS[0] if BROWSER_TABS else dict(id='',title='',url=''))
+ return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0)
+
 def reset():
+ global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS
+ BROWSER_TABS=[dict(id='tab-one',title='First document',url='https://example.test/first'),dict(id='tab-two',title='Second document',url='https://example.test/second')]
+ BROWSER_SELECTED='tab-one';BROWSER_ACTIONS=[]
  global WIDGET_NEW,WIDGET_FAIL
  WIDGET_NEW=False;WIDGET_FAIL=False;WIDGET_DETAILS.clear();CREATED.clear();NEWCHAT.clear()
  global USAGE_COLD,USAGE_READS,USAGE_REFRESHES
@@ -409,6 +419,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
    if RATE_LIMIT.get('fail'):return self.reply({'error':'Could not reach the Mac. Try again.'},503)
    RATE_RETRIED=body['backend']
    return self.reply(detail(id))
+  global BROWSER_SELECTED
+  if self.path=='/v1/browser/detach':return self.reply({'ok':True})
+  if self.path=='/v1/browser/action':
+   BROWSER_ACTIONS.append(body)
+   if body['kind']=='selectTab':BROWSER_SELECTED=body['tabID']
+   elif body['kind']=='newTab':
+    BROWSER_TABS.append(dict(id='tab-new',title='New Tab',url=body.get('url','about:blank')));BROWSER_SELECTED='tab-new'
+   elif body['kind']=='closeTab':
+    BROWSER_TABS[:]=[x for x in BROWSER_TABS if x['id']!=body['tabID']]
+    if BROWSER_SELECTED==body['tabID']:BROWSER_SELECTED=BROWSER_TABS[0]['id'] if BROWSER_TABS else ''
+   return self.reply(dict(ok=True,status=browser_status()))
   if self.path=='/test/reset':reset();return self.reply({'ok':True})
   global WIDGET_NEW,WIDGET_FAIL
   if self.path=='/test/widget-new-chats':WIDGET_NEW=True;return self.reply({'ok':True})
@@ -647,6 +668,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
   self.send_error(404)
  def do_GET(self):
   global USAGE_READS,USAGE_REFRESHES
+  if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
+  if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
+  if self.path.startswith('/v1/browser/frame'):
+   time.sleep(0.5);self.send_response(204);self.end_headers();return
   if self.path=='/test/usage-state':return self.reply({'reads':USAGE_READS,'refreshes':USAGE_REFRESHES})
   if self.path=='/test/rate-retries':return self.reply(RATE_RETRIES)
   if OFFLINE and self.path.startswith('/v1/'):time.sleep(8)
