@@ -212,9 +212,21 @@ struct ChatterboxTabs: View {
         .overlay { MobileRailColumn(tab: selectedTab) }
         // What changed, once after an update brings new lines (Shared/Changelog.swift).
         .whatsNewNote()
-        // Feedback: the screenshot in Mark Up, then into the Chatterbox session's message box.
+        // Feedback: the screenshot opens in the same MobileReviewView editor as images and PDFs,
+        // then lands in the Chatterbox session's message box ready to send.
         .fullScreenCover(item: Binding(get: { store.feedbackSketch }, set: { store.feedbackSketch = $0 })) { request in
-            SketchView(request: request) { image, notes in store.placeFeedback(image, notes: notes) }
+            if let shot = request.background {
+                MobileReviewView(
+                    source: .image(shot, name: "Screenshot"),
+                    extras: MobileReviewExtras(image: shot),
+                    submitTitle: "Done",
+                    originalAttached: false,
+                    alwaysAttachImage: true,
+                    initialTool: .pen
+                ) { result in
+                    store.placeFeedback(result)
+                }
+            }
         }
         .alert("Couldn't Send Feedback", isPresented: Binding(get: { store.feedbackProblem != nil }, set: { if !$0 { store.feedbackProblem = nil } })) {
             Button("OK", role: .cancel) {}

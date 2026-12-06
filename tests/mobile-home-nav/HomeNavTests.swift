@@ -2423,14 +2423,19 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(screenshotBtn.waitForExistence(timeout:5), "Screenshot to Chatterbox added to ⋯ menu")
   XCTAssertFalse(app.buttons["menu-usage"].exists, "Usage removed from ⋯ menu after toggling off")
   screenshotBtn.tap()
-  XCTAssertTrue(app.navigationBars["Mark Up"].waitForExistence(timeout:5), "the screenshot opens in Mark Up")
+  XCTAssertTrue(app.navigationBars["Screenshot"].waitForExistence(timeout:5), "the screenshot opens in the unified review editor")
+  XCTAssertTrue(app.buttons["reviewPenToggle"].waitForExistence(timeout:5), "Pen tool is available in the unified editor")
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:5), "Comment tool is available in the unified editor")
+  XCTAssertTrue(app.buttons["reviewList"].waitForExistence(timeout:5), "Review notes list is available in the unified editor")
   capture("feedback-markup",app)
-  app.buttons["Done"].tap()
-  XCTAssertTrue(app.buttons["Remove Feedback"].waitForExistence(timeout:10), "the Chatterbox session opens with the screenshot in its message box")
+  let doneBtn = app.buttons["reviewSend"].firstMatch
+  XCTAssertTrue(doneBtn.waitForExistence(timeout:5) && doneBtn.isEnabled, "Done is enabled immediately even without annotations")
+  doneBtn.tap()
+  XCTAssertTrue(app.buttons["Remove Screenshot"].waitForExistence(timeout:10), "the Chatterbox session opens with the screenshot in its message box")
   XCTAssertTrue(app.navigationBars.staticTexts["Chatterbox"].exists || app.staticTexts["Chatterbox"].exists, "in the Chatterbox session")
   // It waits for you: nothing is sent until you press send.
   try await Task.sleep(for:.seconds(2))
-  XCTAssertTrue(app.buttons["Remove Feedback"].exists, "still waiting in the box")
+  XCTAssertTrue(app.buttons["Remove Screenshot"].exists, "still waiting in the box")
   let sent=try await fixture("sent",method:"GET") as? [String:Any] ?? [:]
   XCTAssertTrue(sent.isEmpty, "Feedback doesn't send by itself (\(sent))")
   capture("feedback-composer",app)
