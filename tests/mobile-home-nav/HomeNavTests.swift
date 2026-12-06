@@ -2340,22 +2340,55 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.press(forDuration:1)
   XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout:5), "saved pins survive replacing the tab")
  }
- /// Feedback: screenshot, Mark Up, then the Chatterbox session opens with it in the message box.
+ /// Usage replaced Report a Problem in the top bar; Settings customizes the ⋯ menu;
+ /// Screenshot to Chatterbox opens Mark Up and places the screenshot into the Chatterbox composer.
  @MainActor func testFeedback() async throws {
   try await fixture("reset")
   let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
+                           "CHATTERBOX_PREFERENCES_SUITE":"feedback-menu-"+UUID().uuidString]
   app.launch()
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Studios",app).tap()
-  XCTAssertTrue(app.buttons["Feedback"].firstMatch.waitForExistence(timeout:5), "Feedback in the top bar"); app.buttons["Feedback"].firstMatch.tap()
+  // 1. Usage button is in the top bar (replacing Feedback) and opens Usage.
+  let usageBtn = app.buttons["toolbar-usage"].firstMatch
+  XCTAssertTrue(usageBtn.waitForExistence(timeout:5), "Usage in the top bar")
+  usageBtn.tap()
+  XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout:5), "top-bar Usage button opens Usage")
+  app.buttons["Done"].tap()
+  // 2. Customize ⋯ menu in Settings: hide Usage, enable Screenshot to Chatterbox.
+  let menuBtn = app.buttons["Studio options"].firstMatch
+  XCTAssertTrue(menuBtn.waitForExistence(timeout:5), "⋯ menu exists")
+  menuBtn.tap()
+  XCTAssertTrue(app.buttons["menu-usage"].waitForExistence(timeout:5), "Usage is in ⋯ menu by default")
+  app.buttons["Settings"].tap()
+  let menuSettings = app.buttons["settings-menu-items"].firstMatch
+  XCTAssertTrue(menuSettings.waitForExistence(timeout:5), "⋯ Menu Items setting exists")
+  menuSettings.tap()
+  let usageToggle = app.switches["menu-option-usage"].firstMatch
+  XCTAssertTrue(usageToggle.waitForExistence(timeout:5), "Usage menu toggle exists")
+  (usageToggle.switches.firstMatch.exists ? usageToggle.switches.firstMatch : usageToggle).tap()
+  let screenshotToggle = app.switches["menu-option-screenshot"].firstMatch
+  XCTAssertTrue(screenshotToggle.waitForExistence(timeout:5), "Screenshot menu toggle exists")
+  (screenshotToggle.switches.firstMatch.exists ? screenshotToggle.switches.firstMatch : screenshotToggle).tap()
+  if app.buttons["BackButton"].firstMatch.exists { app.buttons["BackButton"].firstMatch.tap() }
+  else { app.navigationBars.buttons.element(boundBy: 0).tap() }
+  XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout:5))
+  app.buttons["Done"].tap()
+  // 3. Re-open ⋯ menu: Usage is gone, Screenshot to Chatterbox is present and opens Mark Up.
+  XCTAssertTrue(menuBtn.waitForExistence(timeout:5))
+  menuBtn.tap()
+  let screenshotBtn = app.buttons["menu-screenshot"].firstMatch
+  XCTAssertTrue(screenshotBtn.waitForExistence(timeout:5), "Screenshot to Chatterbox added to ⋯ menu")
+  XCTAssertFalse(app.buttons["menu-usage"].exists, "Usage removed from ⋯ menu after toggling off")
+  screenshotBtn.tap()
   XCTAssertTrue(app.navigationBars["Mark Up"].waitForExistence(timeout:5), "the screenshot opens in Mark Up")
   capture("feedback-markup",app)
   app.buttons["Done"].tap()
-  XCTAssertTrue(app.buttons["Remove Feedback image"].waitForExistence(timeout:10), "the Chatterbox session opens with the screenshot in its message box")
+  XCTAssertTrue(app.buttons["Remove Feedback"].waitForExistence(timeout:10), "the Chatterbox session opens with the screenshot in its message box")
   XCTAssertTrue(app.navigationBars.staticTexts["Chatterbox"].exists || app.staticTexts["Chatterbox"].exists, "in the Chatterbox session")
   // It waits for you: nothing is sent until you press send.
   try await Task.sleep(for:.seconds(2))
-  XCTAssertTrue(app.buttons["Remove Feedback image"].exists, "still waiting in the box")
+  XCTAssertTrue(app.buttons["Remove Feedback"].exists, "still waiting in the box")
   let sent=try await fixture("sent",method:"GET") as? [String:Any] ?? [:]
   XCTAssertTrue(sent.isEmpty, "Feedback doesn't send by itself (\(sent))")
   capture("feedback-composer",app)

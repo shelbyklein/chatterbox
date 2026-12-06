@@ -9,6 +9,8 @@ struct ChatterboxMobileApp: App {
     @AppStorage(MobileAppearance.schemeKey, store: AppPreferences.defaults) private var scheme = "system"
     @AppStorage(MobileAppearance.claudeKey, store: AppPreferences.defaults) private var claudeColor = ReaderStyle.claudeDefault
     @AppStorage(MobileAppearance.codexKey, store: AppPreferences.defaults) private var codexColor = ReaderStyle.codexDefault
+    @AppStorage(MobileMenuPreferences.shakeToScreenshotKey, store: AppPreferences.defaults) private var shakeToScreenshot = true
+    @State private var lastShakeAt = Date.distantPast
 
     var body: some Scene {
         WindowGroup {
@@ -60,6 +62,14 @@ struct ChatterboxMobileApp: App {
             .fullScreenCover(isPresented: Binding(get: { store.showingAgentBrowser }, set: { store.showingAgentBrowser = $0 })) {
                 MobileAgentBrowserView().environment(store)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .chatterboxDeviceDidShake)) { _ in
+                guard store.isPaired, shakeToScreenshot, store.feedbackSketch == nil else { return }
+                let now = Date()
+                guard now.timeIntervalSince(lastShakeAt) > 1.5 else { return }
+                lastShakeAt = now
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                store.startFeedback()
+            }
             .onOpenURL { url in
                 guard url.scheme == Flavor.current.urlScheme else { return }
                 if let shortcut = WidgetChatShortcut(url: url) {
@@ -76,6 +86,11 @@ struct ChatterboxMobileApp: App {
                 if url.host == "browser" {
                     guard widgetChat == nil else { return }
                     store.showingAgentBrowser = true
+                    return
+                }
+                if url.host == "screenshot" || url.host == "feedback" {
+                    guard store.isPaired else { return }
+                    store.startFeedback()
                     return
                 }
                 guard url.host == "chat",
