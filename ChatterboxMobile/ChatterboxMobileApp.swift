@@ -85,7 +85,9 @@ struct ChatterboxMobileApp: App {
                 }
                 if url.host == "browser" {
                     guard widgetChat == nil else { return }
-                    store.showingAgentBrowser = true
+                    let target = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "url" })?.value
+                    store.openAgentBrowser(url: target)
                     return
                 }
                 if url.host == "screenshot" || url.host == "feedback" {
