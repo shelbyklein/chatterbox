@@ -19,4 +19,10 @@ User asked to implement visible left tabs; routine UX choices within that reques
 
 - [x] TR1 Implement rail, active highlight, expansion, selection, new/close tab using existing actions. Acceptance: compact/expanded/narrow layouts expose discoverable actions; opening another tab resets stale page frame. Add today's changelog.
 - [x] TR2 Add/run a named native UI regression via test-mobile-home-nav.sh duo (not the entire suite). Fixture-only browser responses verify selecting/new/closing tabs; capture/inspect native screenshots. Preserve backend isolation.
-- [ ] TR3 Commit/push, install real Duo and record actual delivery/visual coverage separately. No Mac/service restart or TestFlight. Keep issue open for physical acceptance.
+- [x] TR3 Commit/push, install real Duo and record actual delivery/visual coverage separately. No Mac/service restart or TestFlight. Keep issue open for physical acceptance.
+
+
+## Delivered
+UI Core66663e2 / parent0772c29 committed and pushed. One focused native test passed through Projects -> Connection -> Agent Browser (`browser-tab-rail-test-menu` exit0); compact/expanded/created captures inspected. The earlier deeplink setup did not open the browser and remains undiagnosed; no claim that route was repaired. Closed Duo simulator checked; full unfolded/hinge layout remains pending physical acceptance.
+
+Real `browser-tab-rail-install` exit0: Installed and opened on Shelby's Duo; strict signature passed. This build also contains the other agent's completed-but-uncommitted optimistic tab selection/frame transport changes used in the passing native integration check. Those changes remain owned/unstaged by that agent; only our rail/changelog was committed via a scoped index patch. No Mac/service restart or TestFlight for this UI task; that agent handles its separate backend delivery. Read-only tidy exit0, no cleanup applied. No work threads created. Keep issue76 open for physical acceptance.
