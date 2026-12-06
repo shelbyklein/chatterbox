@@ -57,6 +57,7 @@ const DOWNLOADS_DIR = path.join(BROWSER_ROOT, 'Downloads');
 const SCREENSHOTS_DIR = path.join(BROWSER_ROOT, 'Screenshots');
 const SITES_FILE = path.join(BROWSER_ROOT, 'sites.json');
 const STATE_FILE = path.join(BROWSER_ROOT, 'state.json');
+const SESSION_TABS_FILE = path.join(BROWSER_ROOT, 'session-tabs.json');
 const CDP_HOST = '127.0.0.1';
 const CDP_PORT = Number(process.env.CHATTERBOX_BROWSER_PORT) || (IS_DEV ? 47450 : 47350);
 
@@ -460,6 +461,7 @@ async function stopBrowser() {
   }
   await sleep(300);
   try { fs.unlinkSync(STATE_FILE); } catch {}
+  try { fs.unlinkSync(SESSION_TABS_FILE); } catch {}
   return { stopped: true, profileDir: PROFILE_DIR };
 }
 
@@ -614,7 +616,45 @@ async function createTab(url = 'about:blank') {
   }
 }
 
-async function resolveTab(tabSelector, { visible = false } = {}) {
+function getCurrentSessionId(explicit = null) {
+  const raw = explicit || process.env.CHATTERBOX_CHAT_ID || '';
+  return String(raw).trim();
+}
+
+function loadSessionTabs() {
+  const raw = readJsonSafe(SESSION_TABS_FILE, {});
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (typeof k === 'string' && typeof v === 'string' && k && v) out[k] = v;
+  }
+  return out;
+}
+
+function saveSessionTabBinding(sessionId, tabId, liveTabs) {
+  const liveIds = new Set(liveTabs.map((t) => t.id));
+  const current = loadSessionTabs();
+  const next = {};
+  for (const [k, v] of Object.entries(current)) {
+    if (liveIds.has(v)) next[k] = v;
+  }
+  if (sessionId && tabId && liveIds.has(tabId)) {
+    next[sessionId] = tabId;
+  }
+  try {
+    writeJsonAtomic(SESSION_TABS_FILE, next, 0o600);
+  } catch {
+    // non-fatal
+  }
+  return next;
+}
+
+function isBlankTab(tab) {
+  const u = String(tab?.url || '').trim().toLowerCase();
+  return !u || u === 'about:blank' || u.startsWith('chrome://newtab');
+}
+
+async function resolveTab(tabSelector, { visible = false, sessionId = null } = {}) {
   await ensureBrowser({ visible });
   let tabs = await listTabs();
   if (tabs.length === 0) {
@@ -633,6 +673,37 @@ async function resolveTab(tabSelector, { visible = false } = {}) {
     if (byUrl) return byUrl;
     throw new Error(`No open tab matches "${str}".`);
   }
+
+  // Give each Chatterbox session its own dedicated tab automatically so parallel chats
+  // share persistent cookies/logins without overwriting each other's pages.
+  const sid = getCurrentSessionId(sessionId);
+  if (sid) {
+    const liveIds = new Set(tabs.map((t) => t.id));
+    const bindings = loadSessionTabs();
+    const existingId = bindings[sid];
+    if (existingId && liveIds.has(existingId)) {
+      const match = tabs.find((t) => t.id === existingId);
+      if (match) return match;
+    }
+
+    const claimedIds = new Set(
+      Object.entries(bindings)
+        .filter(([k, v]) => k !== sid && liveIds.has(v))
+        .map(([, v]) => v)
+    );
+    // Reuse an unclaimed blank initial tab if one exists; otherwise open a fresh tab for this session.
+    let chosen = tabs.find((t) => !claimedIds.has(t.id) && isBlankTab(t));
+    if (!chosen) {
+      const created = await createTab('about:blank');
+      tabs = await listTabs();
+      chosen = (created?.id && tabs.find((t) => t.id === created.id)) || tabs[tabs.length - 1] || tabs[0];
+    }
+    if (chosen) {
+      saveSessionTabBinding(sid, chosen.id, tabs);
+      return chosen;
+    }
+  }
+
   return tabs[0];
 }
 
@@ -721,6 +792,9 @@ async function cmdStatus() {
   const version = await getBrowserVersion();
   const state = readJsonSafe(STATE_FILE, {});
   const tabs = version ? await listTabs() : [];
+  const bindings = loadSessionTabs();
+  const ownerByTab = new Map(Object.entries(bindings).map(([sid, tid]) => [tid, sid]));
+  const sid = getCurrentSessionId();
   return {
     running: Boolean(version),
     mode: version ? (state.mode || (version['User-Agent']?.includes('Headless') ? 'headless' : 'visible')) : 'stopped',
@@ -729,7 +803,14 @@ async function cmdStatus() {
     profileDir: PROFILE_DIR,
     downloadsDir: DOWNLOADS_DIR,
     sitesFile: SITES_FILE,
-    tabs: tabs.map(({ index, id, title, url }) => ({ index, id, title, url })),
+    ...(sid ? { sessionId: sid, sessionTabId: bindings[sid] || null } : {}),
+    tabs: tabs.map(({ index, id, title, url }) => ({
+      index,
+      id,
+      title,
+      url,
+      ...(ownerByTab.has(id) ? { sessionId: ownerByTab.get(id) } : {}),
+    })),
     sites: listSitesWithStatus(),
   };
 }
