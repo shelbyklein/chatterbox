@@ -421,6 +421,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply(detail(id))
   global BROWSER_SELECTED
   if self.path=='/v1/browser/detach':return self.reply({'ok':True})
+  if self.path=='/v1/browser/viewport':return self.reply(dict(ok=True,status=browser_status()))
   if self.path=='/v1/browser/action':
    BROWSER_ACTIONS.append(body)
    if body['kind']=='selectTab':BROWSER_SELECTED=body['tabID']

@@ -9,22 +9,28 @@ final class HomeNavTests: XCTestCase {
   app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
   app.launch()
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15))
+  tab("Projects",app).tap()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
   app.buttons["Connection"].tap()
   XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
   app.buttons["menu-browser"].tap()
+  XCTAssertTrue(app.buttons["browser-viewport-mode"].waitForExistence(timeout:10))
+  let tabsToggle=app.buttons["browser-tabs-toggle"].firstMatch
+  XCTAssertTrue(tabsToggle.waitForExistence(timeout:10))
+  tabsToggle.tap()
   let second=app.buttons["browser-tab-tab-two"]
   XCTAssertTrue(second.waitForExistence(timeout:10))
   second.tap()
+  tabsToggle.tap()
   let selected=NSPredicate(format:"value == %@","Selected")
   await fulfillment(of:[expectation(for:selected,evaluatedWith:second)],timeout:8)
-  capture("browser-tabs-compact",app)
-  app.buttons["browser-tabs-expand"].firstMatch.tap()
   let close=app.buttons["browser-tab-close-tab-one"]
   XCTAssertTrue(close.waitForExistence(timeout:5))
   capture("browser-tabs-expanded",app)
   close.tap()
   XCTAssertFalse(app.buttons["browser-tab-tab-one"].exists)
   app.buttons["browser-tab-new"].firstMatch.tap()
+  tabsToggle.tap()
   XCTAssertTrue(app.buttons["browser-tab-tab-new"].waitForExistence(timeout:8))
   let actions=try await fixture("browser-actions",method:"GET") as! [[String:Any]]
   XCTAssertEqual(actions.compactMap{$0["kind"] as? String},["selectTab","closeTab","newTab"])
