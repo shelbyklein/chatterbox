@@ -2832,6 +2832,15 @@ final class HomeNavTests: XCTestCase {
   picture.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
   let first = field("reviewNote-1",app)
   XCTAssertTrue(first.waitForExistence(timeout:5)); first.typeText("Make the magnet red\n")
+  // Undo removes the mark; Redo restores it with its note intact.
+  let undoBtn = app.buttons["reviewUndo"].firstMatch
+  let redoBtn = app.buttons["reviewRedo"].firstMatch
+  XCTAssertTrue(undoBtn.waitForExistence(timeout:5) && undoBtn.isEnabled, "Undo enabled after adding a mark")
+  XCTAssertTrue(redoBtn.exists && !redoBtn.isEnabled, "Redo disabled before undoing")
+  undoBtn.tap()
+  XCTAssertTrue(redoBtn.isEnabled, "Redo enabled after undoing a mark")
+  redoBtn.tap()
+  XCTAssertTrue(undoBtn.isEnabled && !redoBtn.isEnabled, "Redo restores mark and re-enables Undo")
   app.buttons["reviewList"].tap()
   let overall = field("reviewOverallNote",app)
   XCTAssertTrue(overall.waitForExistence(timeout:5))
