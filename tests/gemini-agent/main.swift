@@ -127,16 +127,20 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(chat.items.filter { $0.kind == .approval }.count == cards, "Bypass approves without a card")
     try check(requests().contains { $0["method"]?.string == "session/set_mode" && $0["params"]?["modeId"]?.string == "auto" }, "Bypass runs agy in Auto")
 
-    // Stop, and a message sent mid-reply waits for the next turn.
+    // Stop, and a message sent mid-reply stays queued after the turn ends until the user sends it.
     chat.send("count slow please")
     try await wait("the slow reply") { chat.items.last { $0.kind == .assistant }?.text == "Counting: 1 2 3" }
     chat.send("And then this")
+    let queuedID = chat.items.last!.id
     try check(chat.items.last?.queued == true, "a message sent mid-reply waits, marked queued")
     chat.interrupt()
-    try await wait("the queued message's reply") { !chat.isRunning && chat.items.last { $0.kind == .assistant }?.text == "Hello from Gemini." }
+    try await wait("Stop to end the slow reply") { !chat.isRunning }
     try check(methods().contains("session/cancel"), "Stop cancels the turn")
     try check(chat.items.contains { $0.kind == .notice && $0.text.hasPrefix("Stopped") }, "the transcript says it stopped")
-    try check(!chat.items.contains { $0.queued == true }, "the queued message was sent after")
+    try check(chat.queuedItems.map(\.id) == [queuedID], "stopping leaves the queued message waiting for the user")
+    chat.sendQueuedNow(queuedID)
+    try await wait("the queued message's reply") { !chat.isRunning && chat.items.last { $0.kind == .assistant }?.text == "Hello from Gemini." }
+    try check(!chat.items.contains { $0.queued == true }, "sending the queued message clears its queued state")
 
     // agy wedged: the answer came but the turn never ends, and it ignores Stop. Stop still
     // ends it, restarts the process, and the next message resumes the same session.
@@ -163,17 +167,21 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     ChatSession.geminiStopGrace = .seconds(10)
 
     // agy answers, has a last thought, then stays silent with the turn open: a quiet stretch
-    // with nothing running ends the turn, and a message sent meanwhile goes next.
+    // with nothing running ends the turn, and a message sent meanwhile stays queued until sent.
     ChatSession.geminiQuietLimit = .milliseconds(900); ChatSession.geminiQuietCheck = .milliseconds(150)
     let lingerSession = chat.record.gemini?.sessionId
     chat.send("linger please")
     try await wait("the lingering answer") { chat.items.last { $0.kind == .thought }?.text == "Wrapping up." }
     chat.send("And then say hello")
+    let lingerQueuedID = chat.items.last!.id
     try check(chat.items.last?.queued == true, "a message sent while it lingers is queued")
-    try await wait("the quiet turn to close and the queued message to be answered", seconds: 15) {
+    try await wait("the quiet turn to close without auto-sending", seconds: 15) { !chat.isRunning }
+    try check(chat.queuedItems.map(\.id) == [lingerQueuedID], "the quiet turn ended and left the queued message for the user")
+    chat.sendQueuedNow(lingerQueuedID)
+    try await wait("the explicitly sent queued message to be answered", seconds: 15) {
         !chat.isRunning && chat.items.last { $0.kind == .assistant }?.text == "Hello from Gemini."
     }
-    try check(chat.record.gemini?.sessionId == lingerSession && !chat.items.contains { $0.queued == true }, "the quiet turn ended by itself, and the queued message went to the same session")
+    try check(chat.record.gemini?.sessionId == lingerSession && !chat.items.contains { $0.queued == true }, "the quiet turn ended by itself, and the queued message went to the same session when sent")
     // A tool still running isn't "quiet after answering", however long it's silent.
     chat.send("quiet tool run")
     try await wait("the quiet tool") { chat.items.last { $0.kind == .tool }?.text == "Run the build" }

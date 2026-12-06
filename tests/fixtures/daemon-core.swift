@@ -124,16 +124,25 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         try await wait("running") {s.isRunning}
         try await Task.sleep(for:.milliseconds(150))
         s.send("steer")
-        try await wait("steered") {!s.isRunning}
-        try check(s.items.contains {$0.kind == .user && $0.steered},"\(backend) steering")
+        s.interrupt()
+        try await wait("turn done without auto-sending") {!s.isRunning}
+        try check(s.queuedItems.contains {$0.text=="steer" && $0.queued == true},"\(backend) queued stays waiting after turn")
+        s.removeQueued(s.queuedItems.first!.id)
+        try check(s.queuedItems.isEmpty,"\(backend) removeQueued clears waiting item")
         s.send("hold")
         try await Task.sleep(for:.milliseconds(150));s.interrupt()
         try await wait("stopped") {!s.isRunning}
         try check(!s.canStop,"\(backend) stop")
         s.send("hold")
         s.send("queued immediately")
-        try await wait("queued drain") {!s.isRunning}
-        try check(s.items.contains {$0.text=="queued immediately" && $0.steered},"\(backend) queued while starting")
+        try await wait("running before stop") {s.isRunning}
+        try await Task.sleep(for:.milliseconds(150))
+        s.interrupt()
+        try await wait("queued stays waiting") {!s.isRunning}
+        try check(s.queuedItems.contains {$0.text=="queued immediately" && $0.queued == true},"\(backend) queued while starting stays waiting")
+        s.sendAllQueued()
+        try await wait("explicit sendAllQueued") {!s.isRunning}
+        try check(s.queuedItems.isEmpty && s.items.contains {$0.text=="queued immediately" && $0.queued != true},"\(backend) sendAllQueued dispatches cleanly")
         s.send("hold")
         try await Task.sleep(for:.milliseconds(150))
         try runtime!.flush()

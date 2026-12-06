@@ -37,7 +37,7 @@ import CoreFoundation
         }
     }
     /// Commands that reach a chat's agent, so they wait for it to be reattached.
-    static let agentOperations:Set<String>=["send","sendNow","stop","sendQueuedNow","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
+    static let agentOperations:Set<String>=["send","sendNow","stop","sendQueuedNow","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
     /// Session events that can change the Desk's Needs you and Working.
     static let deskEvents:Set<String>=["turn.started","turn.finished","approval.waiting","question.waiting","approval.resolved","question.resolved","chat.created","chat.deleted","chat.changed"]
     func stop(){source?.cancel();source=nil;if listenFD>=0{Darwin.close(listenFD);listenFD = -1};for p in peers.values{p.stop()};peers.removeAll();unlink(socketURL.path);try? runtime.flush();runtime.waitForSaves()}
@@ -411,6 +411,13 @@ import CoreFoundation
         case "sendQueuedNow":
             guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
             try chat(r.body).sendQueuedNow(id)
+        case "sendAllQueued":
+            try chat(r.body).sendAllQueued()
+        case "removeQueued":
+            guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
+            try chat(r.body).removeQueued(id)
+        case "clearAllQueued":
+            try chat(r.body).clearAllQueued()
         case "answer", "approve":
             guard role=="ui" else{throw RuntimeFailure("permission_denied")}
             let s=try chat(r.body)
