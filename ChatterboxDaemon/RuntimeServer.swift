@@ -37,7 +37,7 @@ import CoreFoundation
         }
     }
     /// Commands that reach a chat's agent, so they wait for it to be reattached.
-    static let agentOperations:Set<String>=["send","sendNow","enqueue","stop","sendQueuedNow","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
+    static let agentOperations:Set<String>=["send","sendNow","enqueue","stop","sendQueuedNow","toggleSendNext","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
     /// Session events that can change the Desk's Needs you and Working.
     static let deskEvents:Set<String>=["turn.started","turn.finished","approval.waiting","question.waiting","approval.resolved","question.resolved","chat.created","chat.deleted","chat.changed"]
     func stop(){source?.cancel();source=nil;if listenFD>=0{Darwin.close(listenFD);listenFD = -1};for p in peers.values{p.stop()};peers.removeAll();unlink(socketURL.path);try? runtime.flush();runtime.waitForSaves()}
@@ -406,13 +406,16 @@ import CoreFoundation
         case "send", "sendNow", "enqueue":
             let s=try chat(r.body);let text=r.body["text"]?.string ?? ""
             let files=try r.body["attachments"]?.decode([Attachment].self) ?? []
-            if r.operation=="enqueue" {s.enqueue(text,attachments:files)}
+            if r.operation=="enqueue" {s.enqueue(text,attachments:files,sendNext:r.body["sendNext"]?.bool == true)}
             else if r.operation=="sendNow" {s.sendNow(text,attachments:files)}
             else {s.send(text,attachments:files)}
         case "stop":try chat(r.body).interrupt()
         case "sendQueuedNow":
             guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
             try chat(r.body).sendQueuedNow(id)
+        case "toggleSendNext":
+            guard let id=r.body["itemID"]?.string.flatMap(UUID.init(uuidString:)) else{throw RuntimeFailure("item_not_found")}
+            try chat(r.body).toggleSendNext(id)
         case "sendAllQueued":
             try chat(r.body).sendAllQueued()
         case "removeQueued":

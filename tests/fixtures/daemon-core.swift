@@ -143,6 +143,33 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         s.sendAllQueued()
         try await wait("explicit sendAllQueued") {!s.isRunning}
         try check(s.queuedItems.isEmpty && s.items.contains {$0.text=="queued immediately" && $0.queued != true},"\(backend) sendAllQueued dispatches cleanly")
+        // Send Next: arming while running auto-sends after normal completion, not after manual Stop.
+        s.send("hold")
+        try await wait("running for sendNext stop check") {s.isRunning}
+        s.enqueue("stay on stop")
+        s.enqueue("second queued")
+        let stayID = s.queuedItems.first {$0.text=="stay on stop"}!.id
+        let secondID = s.queuedItems.first {$0.text=="second queued"}!.id
+        s.toggleSendNext(stayID)
+        try check(s.queuedItems.first {$0.id==stayID}?.sendNext == true,"\(backend) toggleSendNext arms item")
+        s.toggleSendNext(secondID)
+        try check(s.queuedItems.first {$0.id==stayID}?.sendNext != true && s.queuedItems.first {$0.id==secondID}?.sendNext == true,"\(backend) toggleSendNext moves arm to newly selected item")
+        s.toggleSendNext(secondID)
+        try check(s.queuedItems.allSatisfy {$0.sendNext != true},"\(backend) toggleSendNext disarms on second tap")
+        s.toggleSendNext(stayID)
+        try await Task.sleep(for:.milliseconds(150))
+        s.interrupt()
+        try await wait("stopped with sendNext armed") {!s.isRunning}
+        try check(s.queuedItems.contains {$0.id==stayID && $0.sendNext == true},"\(backend) manual stop does not auto-fire sendNext")
+        s.clearAllQueued()
+        s.send("approval")
+        try await wait("approval for sendNext auto-dispatch") {s.items.contains {$0.kind == .approval && $0.approvalState == .pending}}
+        s.enqueue("auto after finish", sendNext: true)
+        try check(s.queuedItems.first {$0.text=="auto after finish"}?.sendNext == true,"\(backend) enqueue(sendNext: true) arms item")
+        let ap = s.items.last {$0.kind == .approval}!
+        s.resolveApproval(ap.id, .approved)
+        try await wait("sendNext auto-dispatched and finished") {!s.isRunning && s.items.contains {$0.text=="auto after finish" && $0.queued != true}}
+        try check(s.queuedItems.isEmpty,"\(backend) sendNext auto-sends after normal turn completion")
         s.send("hold")
         try await Task.sleep(for:.milliseconds(150))
         try runtime!.flush()
