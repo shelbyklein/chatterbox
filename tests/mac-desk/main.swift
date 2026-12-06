@@ -142,6 +142,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let resultsEmail = Companion.DeskRequest(id: UUID(), text: "Draft the 2027 Indoor Nationals results email to members", source: "claude",
                                              createdAt: now.addingTimeInterval(-1500), proposed: usaPlace,
                                              note: "Results post Friday; Lauren wants the email ready to send that afternoon.",
+                                             goal: "Finalize copy together and send after Lauren confirms final numbers",
                                              origin: .init(kind: "email", id: "<results@usaarchery.org>", title: "Indoor Nationals results", status: "new reply", replyFrom: "Lauren"),
                                              check: .init(warning: "New reply from Lauren", writeBack: "Draft the reply to Lauren"),
                                              confidence: .init(canRunAlone: false, reason: "Sending the results email goes out to members", by: "claude"))
@@ -422,6 +423,8 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     // Confidence (plans/desk-confidence.md): Yes/No with its reason; auto-started cards say so.
     check(frame("confidence:\(resultsEmail.id)") != nil && frame("confidence:\(badge.id)") != nil && frame("confidence:\(order.id)") == nil,
           "scored tasks show Yes or No with the reason; an unscored one shows nothing")
+    check(frame("askGoalToggle") != nil && frame("goal:\(resultsEmail.id)") != nil && frame("goal:\(order.id)") == nil,
+          "ask box has a Goal toggle and To do cards render their combined Goal")
     check(frame("auto:\(proofs.id)") != nil && frame("auto:\(lid.id)") == nil, "an auto-started card says Started automatically")
     // The accordion: a click on the title closes the card to its title and actions, another opens it.
     try await click("readyToggle:\(lid.id)")

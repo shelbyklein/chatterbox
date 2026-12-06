@@ -1214,6 +1214,12 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let ask=field("desk-ask",app)
   XCTAssertTrue(ask.waitForExistence(timeout:20)); ask.tap(); ask.typeText("Order more magnet blanks")
+  let goalToggle=app.buttons["desk-ask-goal-toggle"]
+  XCTAssertTrue(goalToggle.waitForExistence(timeout:5), "Goal toggle in the Desk ask box")
+  goalToggle.tap()
+  let goalField=field("desk-ask-goal",app)
+  XCTAssertTrue(goalField.waitForExistence(timeout:5), "Combined goal field opens")
+  goalField.tap(); goalField.typeText("Restock 6mm blanks before Friday batch")
   capture("desk-ask", app)
   app.buttons["desk-ask-send"].tap()
   deskColumn("todo",app)
@@ -1222,7 +1228,10 @@ final class HomeNavTests: XCTestCase {
   let call=try await deskCalls().last
   XCTAssertEqual(call?["action"] as? String, "add")
   XCTAssertEqual((call?["body"] as? [String:Any])?["text"] as? String, "Order more magnet blanks")
+  XCTAssertEqual((call?["body"] as? [String:Any])?["goal"] as? String, "Restock 6mm blanks before Friday batch")
   XCTAssertEqual((call?["body"] as? [String:Any])?["source"] as? String, "you")
+  XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label == %@","Goal: Restock 6mm blanks before Friday batch")).firstMatch.waitForExistence(timeout:5),
+                "the combined goal shows on the To do card")
   let left=(ask.value as? String) ?? ""
   XCTAssertTrue(left.isEmpty || left=="What needs doing?", "the box empties: \(left)")
   let chip=app.buttons.matching(NSPredicate(format:"label == %@","Place: PlayCase Magnets")).firstMatch

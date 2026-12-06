@@ -1,15 +1,20 @@
 #!/usr/bin/python3 -I
 """Put work on Chatterbox's Desk (plans/front-desk.md).
 
-  desk track ["TITLE"] [--note NOTE] [--place NAME] [--chat ID]
+  desk track ["TITLE"] [--goal GOAL] [--note NOTE] [--place NAME] [--chat ID]
                     put THIS ongoing session on the Desk as a linked task (never
                     starts a new thread). Use this whenever the user asks to add the
                     current conversation/work to the Desk ("add this to the desk").
-                    Defaults to this session ($CHATTERBOX_CHAT_ID) and its Studio or
-                    project; optional TITLE overrides the thread's title.
-  desk add "TEXT" [--place NAME] [--note NOTE] [--this-thread | --chat ID]
+                    --goal defines your combined goal with Shelby (what done looks like
+                    together—not an autonomous prompt). Defaults to this session
+                    ($CHATTERBOX_CHAT_ID) and its Studio or project.
+  desk goal "GOAL" [--task ID] [--chat ID] [--clear]
+                    set or update the combined goal on this session's linked Desk task
+  desk add "TEXT" [--goal GOAL] [--place NAME] [--note NOTE] [--this-thread | --chat ID]
                     put a NEW, separate request on the Desk (not work already underway
                     in this thread—use `desk track` or `--this-thread` for that!).
+                    --goal defines the combined goal for the task (tasks added with a
+                    goal and no --confidence wait in To do rather than auto-starting).
                     --place names a Studio or project to propose (otherwise the Desk
                     proposes one, or none); --note is a line about it (where it came
                     from, a link, a deadline). Prints where it was proposed.
@@ -79,7 +84,7 @@ class Service:
                 return reply.get("result")
 
 
-def track_session(service, chat_id, text=None, place=None, note=None, origin=None, origin_title=None, origin_url=None):
+def track_session(service, chat_id, text=None, place=None, note=None, goal=None, origin=None, origin_title=None, origin_url=None):
     if not chat_id:
         fail("couldn't tell which session to link (CHATTERBOX_CHAT_ID is unset). Pass --chat ID.")
     body = {"action": "makeTask", "chatID": chat_id}
@@ -91,6 +96,8 @@ def track_session(service, chat_id, text=None, place=None, note=None, origin=Non
         body["place"] = place
     if note:
         body["note"] = note
+    if goal:
+        body["goal"] = goal
     if origin:
         body["origin"] = origin
     if origin_title:
@@ -112,14 +119,21 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     track = commands.add_parser("track", help="put THIS ongoing session on the Desk as a linked task (no new thread)")
     track.add_argument("text", nargs="?", help="optional task title (defaults to this session's title)")
+    track.add_argument("--goal", help="the combined goal for this task (what done looks like together)")
     track.add_argument("--place", help="optional Studio or project name (defaults to this session's place)")
     track.add_argument("--note", help="a line about it: where it came from, a link, a deadline")
     track.add_argument("--source", dest="origin", help="clickup:<task id or link>, or email:<message id>")
     track.add_argument("--source-title", dest="origin_title", help="the ClickUp task's name or the email's subject")
     track.add_argument("--source-url", dest="origin_url", help="verified web link to the original email or task")
     track.add_argument("--chat", default=os.environ.get("CHATTERBOX_CHAT_ID"), help="the session to link (defaults to CHATTERBOX_CHAT_ID)")
+    goal_cmd = commands.add_parser("goal", help="set or update the combined goal on this session's linked Desk task")
+    goal_cmd.add_argument("text", nargs="?", help="the combined goal (omit with --clear to remove)")
+    goal_cmd.add_argument("--clear", action="store_true", help="clear the task's goal")
+    goal_cmd.add_argument("--task", help="Desk task ID (defaults to this session's linked task)")
+    goal_cmd.add_argument("--chat", default=os.environ.get("CHATTERBOX_CHAT_ID"), help="the session (defaults to CHATTERBOX_CHAT_ID)")
     add = commands.add_parser("add", help="put a NEW, separate request on the Desk (use `desk track` or `--this-thread` for work already underway in this session)")
     add.add_argument("text")
+    add.add_argument("--goal", help="the combined goal for this task (what done looks like together; waits in To do unless --confidence yes is given)")
     add.add_argument("--place", help="a Studio's or project's name to propose")
     add.add_argument("--note", help="a line about it: where it came from, a link, a deadline")
     add.add_argument("--source", dest="origin", help="clickup:<task id or link>, or email:<message id>")
@@ -175,10 +189,28 @@ def main():
             text=args.text,
             place=args.place,
             note=args.note,
+            goal=args.goal,
             origin=args.origin,
             origin_title=args.origin_title,
             origin_url=args.origin_url,
         )
+    elif args.command == "goal":
+        if not args.clear and not (args.text and args.text.strip()):
+            fail("give the goal text, or pass --clear.")
+        task_id = args.task
+        if not task_id:
+            if not args.chat:
+                fail("couldn't tell which session's task to update. Pass --task ID or --chat ID.")
+            desk = service.request("desk", {"action": "get"}) or {}
+            linked = next((t for t in desk.get("linked", []) if t.get("chatID", "").lower() == args.chat.lower() and not t.get("completedAt")), None)
+            if not linked:
+                fail("this session doesn't carry an open Desk task yet. Use `desk track --goal ...` first.")
+            task_id = linked["id"]
+        body = {"action": "setGoal", "id": task_id, "goal": "" if args.clear else args.text.strip()}
+        if args.chat:
+            body["chatID"] = args.chat
+        service.request("desk", body)
+        print("Cleared the task's goal." if args.clear else f"Updated goal on task {task_id}.")
     elif args.command == "add":
         if args.this_thread or args.chat:
             track_session(
@@ -187,6 +219,7 @@ def main():
                 text=args.text,
                 place=args.place,
                 note=args.note,
+                goal=args.goal,
                 origin=args.origin,
                 origin_title=args.origin_title,
                 origin_url=args.origin_url,
@@ -196,6 +229,8 @@ def main():
         if not text:
             fail("say what needs doing.")
         body = {"action": "add", "text": text}
+        if args.goal:
+            body["goal"] = args.goal
         if args.place:
             body["place"] = args.place
         if args.note:
@@ -260,6 +295,7 @@ def main():
             print("No tasks on the Desk.")
         for r in inventory:
             place = (r.get("proposed") or {}).get("name") or "no place"
+            goal = f" — goal: {r['goal']}" if r.get("goal") else ""
             note = f" — {r['note']}" if r.get("note") else ""
             origin = r.get("origin")
             if origin:
@@ -272,7 +308,7 @@ def main():
                 state = "linked to thread"
             else:
                 state = "to do"
-            print(f"- {r.get('text')} [{state}; {place}; from {r.get('source')}; task {r.get('id')}]{note}")
+            print(f"- {r.get('text')} [{state}; {place}; from {r.get('source')}; task {r.get('id')}]{goal}{note}")
     else:
         for p in service.request("desk", {"action": "places"}) or []:
             detail = f" — {p['detail']}" if p.get("detail") else ""

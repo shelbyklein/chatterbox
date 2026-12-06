@@ -569,11 +569,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
    for h in DESK_HELD:
     if h['id'].lower()==id:h['place']=body.get('name') if isinstance(body,dict) else None
    DESK_REVISION+=1;return self.reply(desk())
+  if self.path.startswith('/v1/desk/') and self.path.endswith('/goal'):
+   id=self.path.split('/')[3].lower()
+   goal=(body.get('goal') or '').strip() or None
+   DESK_CALLS.append({'action':'setGoal','id':id,'body':body})
+   for r in DESK_INCOMING:
+    if r['id'].lower()==id:r['goal']=goal
+   for h in DESK_HELD:
+    if h['id'].lower()==id:h['goal']=goal
+   for t in DESK_LINKED:
+    if t['id'].lower()==id:t['goal']=goal
+   DESK_REVISION+=1;return self.reply(desk())
   if self.path=='/v1/desk':
    DESK_CALLS.append({'action':'add','body':body})
    text=body.get('text','')
    proposed=place_named(body.get('place')) or (PLACES[0] if 'banner' in text.lower() else PLACES[3] if 'magnet' in text.lower() else None)
-   DESK_INCOMING.append({'id':str(uuid.uuid4()),'text':text,'source':body.get('source') or 'you','createdAt':stamp(),'proposed':proposed,'note':body.get('note')})
+   DESK_INCOMING.append({'id':str(uuid.uuid4()),'text':text,'source':body.get('source') or 'you','createdAt':stamp(),'proposed':proposed,'note':body.get('note'),'goal':body.get('goal')})
    DESK_REVISION+=1;return self.reply(desk())
   if self.path=='/v1/desk/silence':
    # Off the Desk, still waiting in its session.

@@ -1375,9 +1375,59 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "desk add --this-thread tags the task and never spawns a duplicate thread")
     desk.autoStartOverride = autoBeforeTrack
     adsSession.isRunning = false; thisThreadSession.isRunning = false
+
+    // Combined goals: tasks added with a goal wait in To do (never auto-starting without Shelby),
+    // carry their goal into started threads and all board lanes, and can be edited via API or CLI.
+    let goalTitle = "PlayCase Holiday 2026 Facebook ads"
+    let goalText = "Finalize carousel creative together, verify Meta draft, and publish live"
+    quickScores[goalTitle] = .init(canRunAlone: true, reason: "Would have auto-started without a combined goal", by: "quick pass")
+    desk.autoStartOverride = true
+    let goalAddedResp = call("POST", "/v1/desk", try encode(Companion.DeskAddRequest(text: goalTitle, place: "PlayCase Arcade", goal: goalText)))
+    try check(goalAddedResp.status == 200, "POST /v1/desk accepts a combined goal")
+    try await Task.sleep(for: .milliseconds(250))
+    let goalTask = desk.tasks.first { $0.text == goalTitle }
+    try check(goalTask?.goal == goalText && goalTask?.chatID == nil && goalTask?.autoStarted == nil && goalTask?.confidence == nil,
+              "task added with a combined goal stays in To do and never auto-starts without Shelby")
+    let updatedGoalText = "Ship final Holiday 2026 carousel + Snake Ad 01 live in Meta Ads Manager"
+    let goalUpdateResp = call("POST", "/v1/desk/\(goalTask!.id)/goal", try encode(Companion.DeskGoalRequest(goal: updatedGoalText)))
+    try check(goalUpdateResp.status == 200 && (try deskOf(goalUpdateResp)).incoming.first { $0.id == goalTask!.id }?.goal == updatedGoalText,
+              "POST /v1/desk/<id>/goal updates the combined goal")
+    let sentBeforeGoalStart = sent.count
+    let goalStartedSession = try desk.start(goalTask!.id)
+    try check(sent.count == sentBeforeGoalStart + 1 && sent.last?.text.contains("Goal (what we're aiming for together): \(updatedGoalText)") == true,
+              "manually starting a task with a combined goal hands the goal to the thread")
+    goalStartedSession.isRunning = true
+    try check(desk.snapshot().working.first { $0.id == goalStartedSession.id }?.goal == updatedGoalText,
+              "Working card shows the combined goal")
+    goalStartedSession.isRunning = false
+    try check(desk.snapshot().ready?.first { $0.id == goalStartedSession.id }?.goal == updatedGoalText
+              && desk.snapshot().linked?.first { $0.chatID == goalStartedSession.id }?.goal == updatedGoalText,
+              "Review card and linked task carry the combined goal")
+    // CLI `desk track --goal` and `desk goal` update the running session's combined goal.
+    let goalTrackedSession = try runtime.insert(record("Facebook ads review", studio: playcase))
+    goalTrackedSession.isRunning = true
+    let (trackGoalStatus, _, trackGoalErr) = try await runDeskCLI(
+        ["track", "Facebook ads review", "--goal", "Review proofs together before publishing"],
+        chat: goalTrackedSession.id
+    )
+    try check(trackGoalStatus == 0 && desk.openTask(for: goalTrackedSession.id)?.goal == "Review proofs together before publishing",
+              "desk track --goal saves the combined goal (err=\(trackGoalErr))")
+    let (cliGoalStatus, _, cliGoalErr) = try await runDeskCLI(
+        ["goal", "Approve proofs and schedule Meta campaign"],
+        chat: goalTrackedSession.id
+    )
+    try check(cliGoalStatus == 0 && desk.openTask(for: goalTrackedSession.id)?.goal == "Approve proofs and schedule Meta campaign",
+              "desk goal updates the running session's combined goal (err=\(cliGoalErr))")
+    goalTrackedSession.isRunning = false
+    // New chat with Put on the Desk + combined goal carries the goal immediately.
+    let newGoalChat = try newChat(.init(studio: playcase.id, title: "Ad launch", desk: true, deskGoal: "Launch ads cleanly by Friday"))
+    try check(desk.openTask(for: newGoalChat.id)?.goal == "Launch ads cleanly by Friday",
+              "NewChatRequest deskGoal attaches the combined goal when putting a new chat on the Desk")
+    desk.autoStartOverride = autoBeforeTrack
     try check(Prompts.agentInstructions(.neutral, workThreads: false).contains("desk track")
-              && Prompts.instructionsUpdate(from: 25, workThreads: false).contains("desk track"),
-              "Studio and loose sessions receive Desk tracking instructions")
+              && Prompts.instructionsUpdate(from: 25, workThreads: false).contains("desk track")
+              && Prompts.agentInstructions(.neutral, workThreads: false).contains("--goal"),
+              "Studio and loose sessions receive Desk tracking and combined goal instructions")
 
     partialCLI.isRunning = false
     sourceRun.isRunning = false
