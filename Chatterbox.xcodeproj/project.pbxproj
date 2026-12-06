@@ -156,6 +156,7 @@
 		6E2B4CEA3D400DD21DBFF5CC /* SimulatorSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208E48F7A6AF1735485E95D2 /* SimulatorSweep.swift */; };
 		6EFE3CCCF66EA7EAE0374C5A /* MobileComposerDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = E3B7EC8F64B492CC74090091 /* MobileComposerDraft.swift */; };
 		6F1087DA6F2516846B351A03 /* ToolDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82893560A013653C8EA4F850 /* ToolDiscovery.swift */; };
+		6FAABF60207EE9D5B04D0C7E /* MobileAgentBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 091ED59369248FEED6E3D0F8 /* MobileAgentBrowserView.swift */; };
 		70E0577C44E42D83B1414BD9 /* HTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C78CCD40D63AF4DE7EF42C /* HTMLPreview.swift */; };
 		71DCAEB20A266D8ED76B6D9A /* BackgroundServiceRestart.swift in Sources */ = {isa = PBXBuildFile; fileRef = 036774A4584171FAB2B8EC39 /* BackgroundServiceRestart.swift */; };
 		72BE225D2DC2DA67DEEB5CD8 /* ChatPins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8CE5B9593D09D0EE54B45984 /* ChatPins.swift */; };
@@ -374,10 +375,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -396,10 +397,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -419,6 +420,7 @@
 		080FC1114275CCF21740784E /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		0833CAAE10F69AF9B2DBDB7D /* ChatImageGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImageGallery.swift; sourceTree = "<group>"; };
 		0881D3AFF484F1F3239AA3CF /* IssuePrompts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IssuePrompts.swift; sourceTree = "<group>"; };
+		091ED59369248FEED6E3D0F8 /* MobileAgentBrowserView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAgentBrowserView.swift; sourceTree = "<group>"; };
 		093A6E7F6F501DBB039702A3 /* DeskView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskView.swift; sourceTree = "<group>"; };
 		09AB7F89AFDD18FEE5A95ADD /* ProjectSorting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectSorting.swift; sourceTree = "<group>"; };
 		0C729E82E41C2C9B2BFD9932 /* TranscriptViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptViews.swift; sourceTree = "<group>"; };
@@ -757,6 +759,7 @@
 				FAADE85FD7DA7AFE4016DC12 /* CompanionTransportProbe.swift */,
 				66E5A2ED4CB638E3E92864B6 /* ConnectView.swift */,
 				AB8FC7B60FBA1DC85B675A6A /* MobileAboutPanel.swift */,
+				091ED59369248FEED6E3D0F8 /* MobileAgentBrowserView.swift */,
 				77A949C2470A41ACC6F099E0 /* MobileAppearance.swift */,
 				43502F7C3D40995B7F9017CD /* MobileAppState.swift */,
 				FAEAC13CEEA55AF938C3BD48 /* MobileAutomations.swift */,
@@ -1437,6 +1440,7 @@
 				C2EF35311DD0F2CBAC488BFE /* MarkdownText.swift in Sources */,
 				DA71F32B2C8680BA6727A33E /* MediaKind.swift in Sources */,
 				5FD17AB7CEF101DDE70DF250 /* MobileAboutPanel.swift in Sources */,
+				6FAABF60207EE9D5B04D0C7E /* MobileAgentBrowserView.swift in Sources */,
 				62F054A57F79003951E71370 /* MobileAppState.swift in Sources */,
 				E547EA430271FAE3BA043A35 /* MobileAppearance.swift in Sources */,
 				2588794624F1D967F91D5936 /* MobileAutomations.swift in Sources */,

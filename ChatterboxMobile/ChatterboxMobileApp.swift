@@ -57,6 +57,9 @@ struct ChatterboxMobileApp: App {
                     MobileUsageView().environment(store)
                 }
             }
+            .fullScreenCover(isPresented: Binding(get: { store.showingAgentBrowser }, set: { store.showingAgentBrowser = $0 })) {
+                MobileAgentBrowserView().environment(store)
+            }
             .onOpenURL { url in
                 guard url.scheme == Flavor.current.urlScheme else { return }
                 if let shortcut = WidgetChatShortcut(url: url) {
@@ -68,6 +71,11 @@ struct ChatterboxMobileApp: App {
                 if url.host == "usage" {
                     guard widgetChat == nil else { return }
                     store.showingUsage = true
+                    return
+                }
+                if url.host == "browser" {
+                    guard widgetChat == nil else { return }
+                    store.showingAgentBrowser = true
                     return
                 }
                 guard url.host == "chat",
