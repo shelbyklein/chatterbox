@@ -1429,6 +1429,52 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && Prompts.agentInstructions(.neutral, workThreads: false).contains("--goal"),
               "Studio and loose sessions receive Desk tracking and combined goal instructions")
 
+    // Desk Assistants (plans/desk-assistants.md): scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
+    let archeryStudio = Studio(name: "USA Archery", folder: try folder("usa-archery"))
+    try runtime.updateStudios(runtime.studios + [archeryStudio])
+    let archeryAssistant = try desk.createAssistant(.init(name: "USA Archery Assistant", scopeKind: "studio", scopeID: archeryStudio.id.uuidString, scopeLabel: "USA Archery"))
+    let playcaseAssistant = try desk.createAssistant(.init(name: "PlayCase Assistant", scopeKind: "studio", scopeID: playcase.id.uuidString, scopeLabel: "PlayCase Arcade"))
+    try check(desk.snapshot().assistants?.count == 2, "both scoped Desk Assistants appear in Desk snapshot")
+    let archeryMem = DeskMemory.forAssistant(archeryAssistant.id)
+    try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("instructions.md").path),
+              "creating a Desk Assistant seeds its isolated memory instructions.md")
+    try check(runtime.sessions.first { $0.id == archeryAssistant.sessionID }?.record.assistantID == archeryAssistant.id,
+              "Assistant session carries assistantID for env injection and sidebar tucking")
+    // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
+    desk.autoStartOverride = true
+    let assistantCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", assistantID: archeryAssistant.id), source: "claude")
+    try check(assistantCard.proposed?.name == "USA Archery" && assistantCard.suggested == true && assistantCard.assistantName == "USA Archery Assistant",
+              "Assistant-added card auto-tags its Studio, marks suggested, and stamps provenance")
+    try check(desk.tasks.first { $0.id == assistantCard.id }?.chatID == nil,
+              "Assistant-added card stays in To do and never auto-starts")
+    // Scope isolation: PlayCase Assistant cannot mutate USA Archery's card.
+    var crossScopeBlocked = false
+    do {
+        try desk.updateTask(assistantCard.id, .init(appendNote: "Wrong scope edit", assistantID: playcaseAssistant.id))
+    } catch { crossScopeBlocked = true }
+    try check(crossScopeBlocked, "cross-scope Assistant updateTask is rejected (403)")
+    // Same-scope update & suggest-done succeed without duplicating cards.
+    try desk.updateTask(assistantCard.id, .init(appendNote: "Due Friday", hold: true, holdReason: "response", assistantID: archeryAssistant.id))
+    try check(desk.snapshot().onHold?.contains { $0.id == assistantCard.id && $0.assistantName == "USA Archery Assistant" } == true,
+              "Assistant updateTask updates note and holds card in scope")
+    try desk.suggestDone(assistantCard.id, reason: "ClickUp task marked complete", assistantID: archeryAssistant.id)
+    let afterSuggest = desk.snapshot().incoming.first { $0.id == assistantCard.id }
+    try check(afterSuggest?.suggestedDoneReason == "ClickUp task marked complete",
+              "suggestDone flags card with reason and brings it back from On hold for one-tap Mark Done")
+    // Quiet no-op run vs changed run reporting.
+    let hadChanges = desk.recordAssistantRunEnded(assistantID: archeryAssistant.id, runSessionID: UUID(), summary: "Updated 1 card")
+    try check(hadChanges && desk.assistant(id: archeryAssistant.id)?.lastSummary?.contains("update") == true,
+              "recordAssistantRunEnded reports updates when cards changed")
+    let quietRun = desk.recordAssistantRunEnded(assistantID: playcaseAssistant.id, runSessionID: UUID(), summary: "No changes.")
+    try check(!quietRun && desk.assistant(id: playcaseAssistant.id)?.lastSummary == "No changes",
+              "recordAssistantRunEnded stays quiet when nothing changed")
+    // --mine scope filter returns only that Assistant's scope.
+    let mineJSON = try desk.operation(["action": "get", "mine": true, "assistantID": .string(archeryAssistant.id.uuidString)], agent: true)
+    let mineTasks = (try? mineJSON["tasks"]?.decode([DeskStore.TaskRecord].self)) ?? []
+    try check(mineTasks.contains { $0.id == assistantCard.id } && !mineTasks.contains { $0.text == goalTitle },
+              "desk list --mine filters inventory strictly to the Assistant's scope")
+    desk.autoStartOverride = autoBeforeTrack
+
     partialCLI.isRunning = false
     sourceRun.isRunning = false
     invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false

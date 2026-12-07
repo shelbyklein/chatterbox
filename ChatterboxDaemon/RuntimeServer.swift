@@ -281,22 +281,44 @@ import CoreFoundation
                 // The Desk (DeskStore): the app does everything; an agent may look, propose work,
                 // track its own running session (makeTask), or update its own linked task's goal (setGoal).
                 let action=r.body["action"]?.string ?? "get"
+                var effectiveBody = r.body
                 let agentCanTrack: Bool
+                let agentCanAssistantAct: Bool
                 if role != "ui", action == "makeTask", let s = try? chat(r.body) {
                     agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
+                    agentCanAssistantAct = false
                 } else if role != "ui", action == "setGoal",
                           let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil,
                           let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
                           DeskStore.shared.openTask(for: s.id)?.id == tid {
                     agentCanTrack = true
+                    agentCanAssistantAct = false
+                } else if role != "ui", ["updateTask", "suggestDone"].contains(action),
+                          let aid = r.body["assistantID"]?.string.flatMap(UUID.init(uuidString:)),
+                          DeskStore.shared.assistant(id: aid) != nil {
+                    // If the caller also passed chatID, verify it belongs to the same Assistant.
+                    if let s = try? chat(r.body) {
+                        agentCanAssistantAct = s.record.assistantID == aid
+                    } else {
+                        agentCanAssistantAct = true
+                    }
+                    agentCanTrack = false
                 } else {
                     agentCanTrack = false
+                    agentCanAssistantAct = false
                 }
-                guard role=="ui" || ["get","places","threads","options","add","origin"].contains(action) || agentCanTrack else{throw RuntimeFailure("permission_denied")}
+                if role != "ui", let s = try? chat(r.body), let aid = s.record.assistantID,
+                   effectiveBody["assistantID"] == nil, ["add", "get", "updateTask", "suggestDone"].contains(action) {
+                    if var obj = effectiveBody.object {
+                        obj["assistantID"] = .string(aid.uuidString)
+                        effectiveBody = .object(obj)
+                    }
+                }
+                guard role=="ui" || ["get","places","threads","options","add","origin","remind","notify"].contains(action) || agentCanTrack || agentCanAssistantAct else{throw RuntimeFailure("permission_denied")}
                 // link and unlink remain the app's; makeTask/setGoal from an agent are limited to its own running session above.
-                if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(r.body,agent:role != "ui");break}
-                let fingerprint=SHA256.hash(data:try r.body.encoded()).map{String(format:"%02x",$0)}.joined()
-                result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try DeskStore.shared.operation(r.body,agent:role != "ui")}
+                if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(effectiveBody,agent:role != "ui");break}
+                let fingerprint=SHA256.hash(data:try effectiveBody.encoded()).map{String(format:"%02x",$0)}.joined()
+                result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try DeskStore.shared.operation(effectiveBody,agent:role != "ui")}
             case "work":
                 // Work threads (plans/work-threads.md): list from any session; start, as a
                 // sidequest does, only from the app or an agent's own front thread mid-reply

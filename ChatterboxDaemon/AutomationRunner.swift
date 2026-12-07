@@ -54,6 +54,16 @@ import Foundation
     func run(_ automation: ProjectAutomation, manual: Bool) throws -> UUID {
         var all = ProjectAutomations.loadState()
         var state = all[automation.id.uuidString] ?? AutomationRunState()
+        // Serialize runs per Desk Assistant so two automations for the same Assistant never race
+        // on its memory folder or create duplicate cards, while different Assistants run independently.
+        if let assistantID = automation.assistantID {
+            if model.sessions.contains(where: {
+                $0.record.archivedAt == nil && $0.record.assistantID == assistantID && $0.record.automationID != nil
+                    && ($0.isRunning || $0.isWaitingOnYou)
+            }) {
+                throw RuntimeFailure("This Assistant already has a run going.")
+            }
+        }
         let routine = ProjectAutomations.routines(in: ProjectAutomations.load()).first { $0.contains { $0.id == automation.id } } ?? [automation]
         for day in routine {
             if let last = all[day.id.uuidString]?.threadID, let thread = model.sessions.first(where: { $0.id == last }),
@@ -86,11 +96,14 @@ import Foundation
         guard let id = automation.reportSessionID else { throw RuntimeFailure("The general automation needs a reporting session.") }
         if let session = model.sessions.first(where: { $0.id == id }) {
             let r = session.record
-            // A Studio chat is fine (2026-11-24: the Desk's "USAA Updates" moved into the USA Archery
-            // Studio and every Desk run failed); a project's chat or a thread inside one isn't.
+            // A Studio chat or Desk Assistant session is fine; a project's chat or a thread inside one isn't.
             guard r.projectFolder == nil, r.convertedProjectFolder == nil, r.worktreeOf == nil,
                   r.sidechatOf == nil, r.sidequestOf == nil, r.sidechatProjectFolder == nil else {
-                throw RuntimeFailure("Its reporting session now belongs to a project. Choose another general reporting session.")
+                throw RuntimeFailure("Its reporting session now belongs to a project. Choose another reporting session.")
+            }
+            if let aid = automation.assistantID, r.assistantID == nil {
+                session.record.assistantID = aid
+                session.onChange?(session)
             }
             if r.archivedAt != nil { session.setArchived(false) }
             return session
@@ -100,6 +113,7 @@ import Foundation
                                         effort: defaults.string(forKey: "defaultEffort") ?? "", personality: .friendly)
         record.id = id
         record.title = automation.reportingTitle
+        record.assistantID = automation.assistantID
         record.activeBackend = automation.backend.flatMap(Backend.init(rawValue:))
             ?? (automation.model == nil ? automation.preset.flatMap { id in ModelPresets.shared.presets.first { $0.id == id }?.backend } : nil)
             ?? Backend(rawValue: defaults.string(forKey: "defaultBackend") ?? "") ?? .claude

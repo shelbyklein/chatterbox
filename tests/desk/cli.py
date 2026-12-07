@@ -63,3 +63,26 @@ with contextlib.redirect_stdout(io.StringIO()) as output:
 assert "Review this" in output.getvalue() and "email:original" in output.getvalue()
 assert "old-review" in output.getvalue() and "linked to thread" in output.getvalue()
 print("PASS: plain CLI list includes linked tasks and source references")
+
+import os
+calls.clear()
+main.__globals__["Service"] = Service
+old_aid = os.environ.get("CHATTERBOX_ASSISTANT_ID")
+os.environ["CHATTERBOX_ASSISTANT_ID"] = "11111111-1111-1111-1111-111111111111"
+try:
+    with contextlib.redirect_stdout(io.StringIO()):
+        sys.argv = ["desk", "list", "--json", "--mine"]
+        main()
+        sys.argv = ["desk", "update", "task-1", "--append-note", "Samantha commented", "--resume"]
+        main()
+        sys.argv = ["desk", "suggest-done", "task-1", "--reason", "ClickUp marked complete"]
+        main()
+finally:
+    if old_aid is None:
+        os.environ.pop("CHATTERBOX_ASSISTANT_ID", None)
+    else:
+        os.environ["CHATTERBOX_ASSISTANT_ID"] = old_aid
+assert calls[0] == ("desk", {"action": "get", "mine": True, "assistantID": "11111111-1111-1111-1111-111111111111"}), calls[0]
+assert calls[1][0] == "desk" and calls[1][1]["action"] == "updateTask" and calls[1][1]["appendNote"] == "Samantha commented" and calls[1][1]["resume"] is True, calls[1]
+assert calls[2][0] == "desk" and calls[2][1]["action"] == "suggestDone" and calls[2][1]["reason"] == "ClickUp marked complete", calls[2]
+print("PASS: CLI forwards Desk Assistant --mine, update, and suggest-done")
