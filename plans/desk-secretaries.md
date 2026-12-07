@@ -96,7 +96,6 @@ struct DeskSecretary: Codable, Identifiable, Equatable, Hashable {
     var model: String?
     var effort: String?
     var enabled: Bool = true
-    var autoStartClearTasks: Bool = false // Optional per-secretary override (default: wait for Shelby)
     var createdAt: Date
     var lastCheckedAt: Date?
     var lastSummary: String?             // Quiet status line ("3 updates · 12m ago" or "All clear · 8m ago")
@@ -197,7 +196,8 @@ Keep existing commands intact and add surgical card-maintenance actions for Secr
   - Scope badge (Studio / Project / General), agent/model picker, and standing instructions (`instructions.md`, editable in plain text or by chatting with the Secretary).
   - Its owned automations (toggle on/off, schedule, **Run Now**, add/edit/delete, adopt an existing General/Project automation).
   - Recent run history (last 10 runs, showing "No changes" vs "Updated 2 cards, added 1" with a link to inspect the archived run transcript if needed).
-- In the **Sidebar**, Secretaries stay out of the main project/chat clutter by default (accessible from the Desk header or a collapsible `Secretaries` section / filter), while still being ordinary Chatterbox sessions you can open and chat with normally.
+- In the **Sidebar**, Secretary chats stay tucked inside the Desk (accessible from the Desk header and contextual filter strip, keeping the main session sidebar clean), while still opening as normal Chatterbox chats when clicked/tapped.
+- In the top-bar **Automations** panel, keep one master schedule overview grouped by **Secretaries · Projects · General** alongside managing automations inside each Secretary's own view.
 
 ---
 
@@ -245,12 +245,12 @@ Keep existing commands intact and add surgical card-maintenance actions for Secr
 
 ---
 
-## Open Decisions to Confirm Before Building
+## Confirmed Decisions (2026-12-07)
 
-1. **Closing cards:** Should a Secretary ever auto-move a card to **Done** when ClickUp/email says it's complete, or always use **Suggest Done** (moving it to Review / showing a one-tap **Mark Done** button for you)? *(Plan defaults to **Suggest Done**.)*
-2. **Starting work:** When a Secretary adds a new card from an automation, should it always land in **To do** waiting for you, or be allowed to auto-start clear `Yes` preparation tasks per Secretary? *(Plan defaults to **To do** with an opt-in per-Secretary toggle.)*
-3. **Sidebar visibility:** Should Secretary chats stay tucked inside the Desk (accessible from the Desk's Secretaries bar & filter strip) so they don't crowd the main session sidebar, or also appear in their Studio's sidebar list?
-4. **Automations panel:** Should the existing top-bar Automations view keep showing all automations grouped by **Secretaries · Projects · General** so you still have one master schedule overview in addition to managing them inside each Secretary?
+1. **Closing cards:** Always use **Suggest Done** — show a one-tap **Mark Done** pill on the card rather than auto-moving to Done.
+2. **Starting work:** New cards added by a Secretary **always land in To Do** waiting for Shelby (never auto-start).
+3. **Sidebar visibility:** Secretary chats stay **tucked inside the Desk** (accessible from the Desk header & filter strip, keeping the main sidebar clean).
+4. **Automations panel:** Keep the top-bar **Automations** panel as a master schedule overview grouped by **Secretaries · Projects · General**.
 
 ---
 
