@@ -255,6 +255,32 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(text(app, "The Mac may have applied").exists, "fixture exceeded the client's request timeout")
   capture("8-reading-during-send", app)
  }
+ @MainActor func testScrollButtonsDismissKeyboard() async throws {
+  try await control("reset")
+  let app = openChat()
+  let box = composer(app)
+  XCTAssertTrue(box.waitForExistence(timeout: 5))
+  // 1. Open keyboard, tap scroll-up (↑) button -> keyboard hides.
+  box.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should open when tapping composer")
+  let up = app.buttons["scroll-reply-start"]
+  XCTAssertTrue(up.waitForExistence(timeout: 5))
+  up.tap()
+  try await Task.sleep(for: .milliseconds(600))
+  XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-up should dismiss the keyboard")
+  capture("9-scroll-up-hid-keyboard", app)
+  // 2. Scroll away so scroll-down (↓) appears, re-open keyboard, tap scroll-down (↓) -> keyboard hides.
+  let transcript = app.scrollViews["chatTranscript"]
+  for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
+  let down = app.buttons["Scroll to newest message"]
+  XCTAssertTrue(down.waitForExistence(timeout: 5))
+  box.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should re-open")
+  down.tap()
+  try await Task.sleep(for: .milliseconds(600))
+  XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-down should dismiss the keyboard")
+  capture("10-scroll-down-hid-keyboard", app)
+ }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
  }

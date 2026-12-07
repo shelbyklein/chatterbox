@@ -5,9 +5,11 @@ cd "$(dirname "$0")/.."
 case "${1:-iphone}" in
   iphone) device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro ;;
   ipad) device_type=com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro ;;
-  *) echo 'Usage: scripts/test-mobile-scroll.sh [iphone|ipad]' >&2; exit 2 ;;
+  duo) device_type=com.apple.CoreSimulator.SimDeviceType.iPhone-Duo ;;
+  *) echo 'Usage: scripts/test-mobile-scroll.sh [iphone|ipad|duo]' >&2; exit 2 ;;
 esac
 root=$(pwd)
+runtime=${MOBILE_TEST_RUNTIME:-$(xcrun simctl list runtimes -j | /usr/bin/python3 -c 'import json,sys; d=sys.argv[1]; r=[x for x in json.load(sys.stdin)["runtimes"] if x["platform"]=="iOS" and x["isAvailable"] and any(t["identifier"]==d for t in x.get("supportedDeviceTypes",[]))]; print(sorted(r,key=lambda x:[int(p) for p in x["version"].split(".")])[-1]["identifier"])' "$device_type")}
 mkdir -p build; artifacts=$(mktemp -d "$root/build/mobile-scroll.XXXXXX")
 status=0
 server_pid=''
@@ -75,7 +77,7 @@ xcodebuild -project "$artifacts/MobileScrollRegression.xcodeproj" -scheme Regres
   -configuration Debug -destination "generic/platform=iOS Simulator" \
   -derivedDataPath "$PWD/build/DerivedData-MobileTests" -testProductsPath "$products" ARCHS="$(uname -m)" build-for-testing
 # A test device of this run's own (test-hygiene.sh), shut down when the run ends.
-simulator=$(test_simulator "${1:-iphone}" "$device_type" com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+simulator=$(test_simulator "${1:-iphone}" "$device_type" "$runtime")
 status=0
 printf '%s' "$simulator" > "$artifacts/simulator"
 xcrun simctl ui "$simulator" appearance dark
