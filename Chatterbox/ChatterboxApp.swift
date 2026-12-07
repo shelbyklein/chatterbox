@@ -64,7 +64,7 @@ struct ChatterboxApp: App {
                 // ⌘0 opens the Desk; ⌘1–⌘5 switch views, in the toolbar's order.
                 Button("Desk") { model.showDesk() }
                 .keyboardShortcut("0")
-                Button("Activity") { model.showingActivity = true }
+                Button("Activity") { model.showActivity() }
                 .keyboardShortcut("1")
                 Button("Projects") { model.showView(.projects) }
                 .keyboardShortcut("2")

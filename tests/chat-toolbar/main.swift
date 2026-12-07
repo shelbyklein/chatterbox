@@ -231,9 +231,9 @@ func run() async throws {
         group.selectedIndex = 0
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(800))
-        check(model.showingActivity && window.title == "Activity", "Activity tab opens full card Activity view (showingActivity=\(model.showingActivity) title=\(window.title))")
+        check(model.showingActivity && model.selected != nil, "Activity tab shows Activity cards in the sidebar while keeping the current session open (showingActivity=\(model.showingActivity) selected=\(model.selected?.title ?? "nil"))")
         checkGlobalBar("Activity")
-        check(item("terminal")?.isEnabled == false, "Activity Terminal is disabled")
+        check(item("terminal")?.isEnabled == true, "Activity keeps Terminal enabled for the open session")
         save(window, "11-activity", out)
         group.selectedIndex = 4
         NSApp.sendAction(group.action!, to: group.target, from: group)
