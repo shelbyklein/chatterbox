@@ -133,6 +133,62 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     source.record.items=(0..<100).map { DisplayItem(kind:.user,text:String(repeating:"x",count:7_000)+" recent-\($0)") }
     let bounded=ChatSession.sidechatRecord(of:source,anchor:source,number:2)
     try check((bounded.parentContext?.text.count ?? Int.max)<40_000 && bounded.pendingHandoff?.contains("recent-99")==true && bounded.pendingHandoff?.contains("earlier messages omitted")==true,"large parents produce a bounded recent excerpt")
+
+    // Mid-turn sidequest return: gracefully waits for the parent's active turn to finish,
+    // overrides any queued messages (even one armed with Send Next), never leaks into the
+    // user's queued tray, and stops queued messages from continuing until the user decides.
+    parent.clearAllQueued()
+    parent.send("approval")
+    try await wait("parent paused mid-turn on approval") { parent.isRunning && parent.items.contains { $0.kind == .approval && $0.approvalState == .pending } }
+    parent.enqueue("queued user prompt 1", sendNext: true)
+    parent.enqueue("queued user prompt 2")
+    try check(parent.queuedItems.count == 2 && parent.queuedItems.first?.sendNext == true, "user has queued messages with Send Next armed while parent is turning")
+
+    let midTurnRecord = ChatSession.sidequestRecord(of: parent, anchor: parent, number: 5, backend: .codex, task: "Inspect spacing while main turn runs")
+    let midTurnQuest = try runtime.insert(midTurnRecord)
+    midTurnQuest.beginSidequest(from: parent)
+    try await wait("mid-turn sidequest finishes and queues gracefully") {
+        midTurnQuest.record.sidequestReturned != nil && (parent.record.pendingAutomaticMessages?.count ?? 0) == 1
+    }
+    try check(parent.isRunning, "parent's active turn is not interrupted when sidequest finishes")
+    try check(parent.queuedItems.count == 2 && parent.queuedItems.allSatisfy { $0.sidequest == nil }, "waiting sidequest report does not pollute the user's queued tray")
+    try check(parent.queuedItems.allSatisfy { $0.sendNext != true }, "sidequest arriving disarms queued Send Next so queued messages wait for the user")
+    try check(parent.items.contains { $0.kind == .notice && $0.sidequest == midTurnQuest.id && $0.text.contains("waiting for this turn to finish") }, "parent shows a notice that the sidequest report is waiting for the turn to finish")
+
+    // Even if the user re-arms Send Next before the turn ends, the waiting sidequest still overrides it.
+    if let firstQueued = parent.queuedItems.first { parent.toggleSendNext(firstQueued.id) }
+    try check(parent.queuedItems.first?.sendNext == true, "re-armed Send Next while waiting")
+
+    let repliesBeforeFinish = parent.items.filter { $0.kind == .assistant }.count
+    let approval = parent.items.last { $0.kind == .approval && $0.approvalState == .pending }!
+    parent.resolveApproval(approval.id, .approved)
+    try await wait("parent finishes active turn, runs sidequest report, and settles idle") {
+        !parent.isRunning
+            && parent.record.pendingAutomaticMessages == nil
+            && parent.items.contains { $0.kind == .user && $0.sidequest == midTurnQuest.id && $0.queued != true }
+            && parent.items.filter { $0.kind == .assistant }.count >= repliesBeforeFinish + 2
+    }
+    try await Task.sleep(for: .milliseconds(250))
+    try check(!parent.isRunning, "parent stays idle after replying to the sidequest report")
+    try check(parent.queuedItems.map(\.text) == ["queued user prompt 1", "queued user prompt 2"], "queued user messages stay waiting and do not auto-continue after the sidequest")
+    try check(parent.queuedItems.allSatisfy { $0.sendNext != true }, "queued user messages remain disarmed so the user can decide how to respond")
+
+    // Idle parent with an armed queued message: sidequest runs right away and still disarms queued auto-send.
+    if let firstQueued = parent.queuedItems.first, let idx = parent.record.items.firstIndex(where: { $0.id == firstQueued.id }) {
+        parent.record.items[idx].sendNext = true
+    }
+    let idleQuestRecord = ChatSession.sidequestRecord(of: parent, anchor: parent, number: 6, backend: .codex, task: "Quick idle check")
+    let idleQuest = try runtime.insert(idleQuestRecord)
+    idleQuest.beginSidequest(from: parent)
+    try await wait("idle sidequest returns and parent settles") {
+        !parent.isRunning
+            && idleQuest.record.sidequestReturned != nil
+            && parent.items.contains { $0.kind == .user && $0.sidequest == idleQuest.id && $0.queued != true }
+    }
+    try await Task.sleep(for: .milliseconds(250))
+    try check(parent.queuedItems.map(\.text) == ["queued user prompt 1", "queued user prompt 2"] && parent.queuedItems.allSatisfy { $0.sendNext != true }, "idle sidequest return also stops queued messages from auto-continuing")
+    parent.clearAllQueued()
+
     for s in runtime.sessions {s.shutdown()}
     try runtime.flush()
     print("PASS sidequest round trip")
