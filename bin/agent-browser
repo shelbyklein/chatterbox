@@ -58,6 +58,8 @@ const SCREENSHOTS_DIR = path.join(BROWSER_ROOT, 'Screenshots');
 const SITES_FILE = path.join(BROWSER_ROOT, 'sites.json');
 const STATE_FILE = path.join(BROWSER_ROOT, 'state.json');
 const SESSION_TABS_FILE = path.join(BROWSER_ROOT, 'session-tabs.json');
+const TAB_GROUPS_FILE = path.join(BROWSER_ROOT, 'tab-groups.json');
+const GROUP_PALETTE = ['blue', 'purple', 'teal', 'orange', 'pink', 'green', 'amber', 'indigo'];
 const CDP_HOST = '127.0.0.1';
 const CDP_PORT = Number(process.env.CHATTERBOX_BROWSER_PORT) || (IS_DEV ? 47450 : 47350);
 
@@ -433,6 +435,19 @@ async function stopBrowser() {
   for (const p of findRunningChromeForProfile(PROFILE_DIR)) pids.add(p);
 
   if (version?.webSocketDebuggerUrl) {
+    // Snapshot live tab URLs into tab-groups.json before shutting Chrome down so session groups
+    // can restore their tabs on demand after restart.
+    try {
+      const liveTabs = await listTabs();
+      if (liveTabs.length > 0) {
+        const groups = reconcileTabGroups(liveTabs);
+        for (const g of groups) {
+          g.tabIDs = [];
+          g.activeTabID = null;
+        }
+        saveTabGroups(groups);
+      }
+    } catch {}
     try {
       const cdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
       try {
@@ -621,46 +636,242 @@ function getCurrentSessionId(explicit = null) {
   return String(raw).trim();
 }
 
+function defaultGroupColor(seed) {
+  let hash = 14695981039346656037n;
+  const buf = Buffer.from(String(seed || 'group'), 'utf8');
+  for (const byte of buf) {
+    hash ^= BigInt(byte);
+    hash = (hash * 1099511628211n) & 0xffffffffffffffffn;
+  }
+  return GROUP_PALETTE[Number(hash % BigInt(GROUP_PALETTE.length))];
+}
+
+function isBlankUrl(url) {
+  const u = String(url || '').trim().toLowerCase();
+  return !u || u === 'about:blank' || u.startsWith('chrome://newtab');
+}
+
+function loadTabGroups() {
+  const raw = readJsonSafe(TAB_GROUPS_FILE, null);
+  let groups = Array.isArray(raw?.groups) ? raw.groups.filter((g) => g && typeof g === 'object' && g.id) : [];
+  groups = groups.map((g) => ({
+    id: String(g.id),
+    name: String(g.name || 'Session'),
+    color: GROUP_PALETTE.includes(g.color) ? g.color : defaultGroupColor(g.id),
+    sessionID: g.sessionID ? String(g.sessionID) : null,
+    collapsed: Boolean(g.collapsed),
+    activeTabID: g.activeTabID ? String(g.activeTabID) : null,
+    tabIDs: Array.isArray(g.tabIDs) ? g.tabIDs.map(String).filter(Boolean) : [],
+    savedTabs: Array.isArray(g.savedTabs)
+      ? g.savedTabs
+          .filter((s) => s && typeof s.url === 'string' && !isBlankUrl(s.url))
+          .map((s) => ({ url: String(s.url), title: String(s.title || '') }))
+      : [],
+    updatedAt: typeof g.updatedAt === 'number' ? g.updatedAt : Date.now() / 1000,
+  }));
+
+  // Import any legacy session-tabs.json entries not yet represented in tab-groups.json.
+  const legacy = readJsonSafe(SESSION_TABS_FILE, {});
+  if (legacy && typeof legacy === 'object' && !Array.isArray(legacy)) {
+    const claimed = new Set(groups.flatMap((g) => g.tabIDs));
+    for (const [sid, tid] of Object.entries(legacy)) {
+      if (typeof sid !== 'string' || typeof tid !== 'string' || !sid || !tid) continue;
+      const sidLower = sid.toLowerCase();
+      const existing = groups.find((g) => g.sessionID && g.sessionID.toLowerCase() === sidLower);
+      if (existing) {
+        if (!existing.tabIDs.includes(tid) && !claimed.has(tid)) {
+          existing.tabIDs.push(tid);
+          if (!existing.activeTabID) existing.activeTabID = tid;
+          claimed.add(tid);
+        }
+      } else if (!claimed.has(tid)) {
+        groups.push({
+          id: sid,
+          name: 'Session',
+          color: defaultGroupColor(sid),
+          sessionID: sid,
+          collapsed: false,
+          activeTabID: tid,
+          tabIDs: [tid],
+          savedTabs: [],
+          updatedAt: Date.now() / 1000,
+        });
+        claimed.add(tid);
+      }
+    }
+  }
+  return groups;
+}
+
+function saveTabGroups(groups) {
+  try {
+    writeJsonAtomic(TAB_GROUPS_FILE, { version: 1, groups }, 0o600);
+  } catch {
+    // non-fatal
+  }
+  // Mirror primary live tab per session into legacy session-tabs.json.
+  const legacy = {};
+  for (const g of groups) {
+    if (!g.sessionID) continue;
+    const primary = (g.activeTabID && g.tabIDs.includes(g.activeTabID) ? g.activeTabID : null) || g.tabIDs[0];
+    if (primary) legacy[g.sessionID] = primary;
+  }
+  try {
+    writeJsonAtomic(SESSION_TABS_FILE, legacy, 0o600);
+  } catch {
+    // non-fatal
+  }
+  return groups;
+}
+
+function reconcileTabGroups(liveTabs) {
+  const groups = loadTabGroups();
+  const liveById = new Map(liveTabs.map((t) => [t.id, t]));
+  const seen = new Set();
+  for (const g of groups) {
+    g.tabIDs = g.tabIDs.filter((id) => {
+      if (!liveById.has(id) || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    if (!g.activeTabID || !g.tabIDs.includes(g.activeTabID)) {
+      g.activeTabID = g.tabIDs[0] || null;
+    }
+    if (g.tabIDs.length > 0) {
+      const snaps = g.tabIDs
+        .map((id) => liveById.get(id))
+        .filter((t) => t && !isBlankUrl(t.url))
+        .map((t) => ({ url: t.url, title: t.title || '' }));
+      if (snaps.length > 0) g.savedTabs = snaps;
+    }
+  }
+  const kept = groups.filter((g) => !(g.tabIDs.length === 0 && g.savedTabs.length === 0 && g.sessionID));
+  return saveTabGroups(kept);
+}
+
 function loadSessionTabs() {
-  const raw = readJsonSafe(SESSION_TABS_FILE, {});
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const groups = loadTabGroups();
   const out = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (typeof k === 'string' && typeof v === 'string' && k && v) out[k] = v;
+  for (const g of groups) {
+    if (!g.sessionID) continue;
+    const primary = (g.activeTabID && g.tabIDs.includes(g.activeTabID) ? g.activeTabID : null) || g.tabIDs[0];
+    if (primary) out[g.sessionID] = primary;
   }
   return out;
 }
 
-function saveSessionTabBinding(sessionId, tabId, liveTabs) {
-  const liveIds = new Set(liveTabs.map((t) => t.id));
-  const current = loadSessionTabs();
-  const next = {};
-  for (const [k, v] of Object.entries(current)) {
-    if (liveIds.has(v)) next[k] = v;
+function saveSessionTabBinding(sessionId, tabId, liveTabs, { append = true } = {}) {
+  const groups = reconcileTabGroups(liveTabs);
+  const liveById = new Map(liveTabs.map((t) => [t.id, t]));
+  if (sessionId && tabId && liveById.has(tabId)) {
+    const sidLower = sessionId.toLowerCase();
+    // Detach tabId from any other group first.
+    for (const g of groups) {
+      if (g.sessionID && g.sessionID.toLowerCase() === sidLower) continue;
+      if (g.tabIDs.includes(tabId)) {
+        g.tabIDs = g.tabIDs.filter((id) => id !== tabId);
+        if (g.activeTabID === tabId) g.activeTabID = g.tabIDs[0] || null;
+      }
+    }
+    let group = groups.find((g) => g.sessionID && g.sessionID.toLowerCase() === sidLower);
+    if (!group) {
+      group = {
+        id: sessionId,
+        name: 'Session',
+        color: defaultGroupColor(sessionId),
+        sessionID: sessionId,
+        collapsed: false,
+        activeTabID: tabId,
+        tabIDs: [tabId],
+        savedTabs: [],
+        updatedAt: Date.now() / 1000,
+      };
+      groups.push(group);
+    } else {
+      if (append) {
+        if (!group.tabIDs.includes(tabId)) group.tabIDs.push(tabId);
+      } else if (!group.tabIDs.includes(tabId)) {
+        group.tabIDs.push(tabId);
+      }
+      group.activeTabID = tabId;
+      group.updatedAt = Date.now() / 1000;
+    }
+    const snaps = group.tabIDs
+      .map((id) => liveById.get(id))
+      .filter((t) => t && !isBlankUrl(t.url))
+      .map((t) => ({ url: t.url, title: t.title || '' }));
+    if (snaps.length > 0) group.savedTabs = snaps;
+    saveTabGroups(groups);
   }
-  if (sessionId && tabId && liveIds.has(tabId)) {
-    next[sessionId] = tabId;
-  }
-  try {
-    writeJsonAtomic(SESSION_TABS_FILE, next, 0o600);
-  } catch {
-    // non-fatal
-  }
-  return next;
+  return loadSessionTabs();
 }
 
 function isBlankTab(tab) {
-  const u = String(tab?.url || '').trim().toLowerCase();
-  return !u || u === 'about:blank' || u.startsWith('chrome://newtab');
+  return isBlankUrl(tab?.url);
 }
 
-async function resolveTab(tabSelector, { visible = false, sessionId = null } = {}) {
+async function restoreGroupSavedTabs(group, liveTabs) {
+  const saved = (group?.savedTabs || []).filter((s) => s?.url && !isBlankUrl(s.url));
+  if (saved.length === 0) return null;
+  const groups = loadTabGroups();
+  const claimed = new Set(groups.flatMap((g) => g.tabIDs));
+  const reusableBlank = liveTabs.find((t) => !claimed.has(t.id) && isBlankTab(t));
+  const createdIds = [];
+  for (let i = 0; i < saved.length; i += 1) {
+    const item = saved[i];
+    if (i === 0 && reusableBlank && reusableBlank.webSocketDebuggerUrl) {
+      try {
+        const cdp = await new CDPClient(reusableBlank.webSocketDebuggerUrl).connect(5000);
+        try {
+          await cdp.send('Page.navigate', { url: item.url });
+        } finally {
+          await cdp.close();
+        }
+        createdIds.push(reusableBlank.id);
+        continue;
+      } catch {
+        // Fall through to creating a fresh tab
+      }
+    }
+    const created = await createTab(item.url);
+    if (created?.id) createdIds.push(created.id);
+  }
+  if (createdIds.length === 0) return null;
+  const updatedTabs = await listTabs();
+  const liveIds = new Set(updatedTabs.map((t) => t.id));
+  const validIds = createdIds.filter((id) => liveIds.has(id));
+  if (validIds.length === 0) return null;
+  const freshGroups = loadTabGroups();
+  const target = freshGroups.find((g) => g.id === group.id);
+  if (target) {
+    target.tabIDs = validIds;
+    target.activeTabID = validIds[0];
+    target.collapsed = false;
+    target.updatedAt = Date.now() / 1000;
+    saveTabGroups(freshGroups);
+  }
+  return { tabs: updatedTabs, activeTab: updatedTabs.find((t) => t.id === validIds[0]) || updatedTabs[0] };
+}
+
+async function resolveTab(tabSelector, { visible = false, sessionId = null, newTab = false } = {}) {
   await ensureBrowser({ visible });
   let tabs = await listTabs();
   if (tabs.length === 0) {
     await createTab('about:blank');
     tabs = await listTabs();
   }
+  const sid = getCurrentSessionId(sessionId);
+
+  if (newTab) {
+    const created = await createTab('about:blank');
+    tabs = await listTabs();
+    const chosen = (created?.id && tabs.find((t) => t.id === created.id)) || tabs[tabs.length - 1] || tabs[0];
+    if (sid && chosen) {
+      saveSessionTabBinding(sid, chosen.id, tabs, { append: true });
+    }
+    return chosen;
+  }
+
   if (tabSelector !== undefined && tabSelector !== null && tabSelector !== '') {
     const str = String(tabSelector);
     if (/^\d+$/.test(str)) {
@@ -674,22 +885,33 @@ async function resolveTab(tabSelector, { visible = false, sessionId = null } = {
     throw new Error(`No open tab matches "${str}".`);
   }
 
-  // Give each Chatterbox session its own dedicated tab automatically so parallel chats
+  // Give each Chatterbox session its own dedicated tab group automatically so parallel chats
   // share persistent cookies/logins without overwriting each other's pages.
-  const sid = getCurrentSessionId(sessionId);
   if (sid) {
+    const groups = reconcileTabGroups(tabs);
     const liveIds = new Set(tabs.map((t) => t.id));
-    const bindings = loadSessionTabs();
-    const existingId = bindings[sid];
-    if (existingId && liveIds.has(existingId)) {
-      const match = tabs.find((t) => t.id === existingId);
-      if (match) return match;
+    const sidLower = sid.toLowerCase();
+    const group = groups.find((g) => g.sessionID && g.sessionID.toLowerCase() === sidLower);
+
+    if (group) {
+      const activeId = (group.activeTabID && liveIds.has(group.activeTabID) ? group.activeTabID : null)
+        || group.tabIDs.find((id) => liveIds.has(id));
+      if (activeId) {
+        const match = tabs.find((t) => t.id === activeId);
+        if (match) return match;
+      }
+      // On-demand restore after Chrome restart when this session's group has saved URLs.
+      if (group.savedTabs.length > 0) {
+        const restored = await restoreGroupSavedTabs(group, tabs);
+        if (restored?.activeTab) return restored.activeTab;
+      }
     }
 
     const claimedIds = new Set(
-      Object.entries(bindings)
-        .filter(([k, v]) => k !== sid && liveIds.has(v))
-        .map(([, v]) => v)
+      groups
+        .filter((g) => !(g.sessionID && g.sessionID.toLowerCase() === sidLower))
+        .flatMap((g) => g.tabIDs)
+        .filter((id) => liveIds.has(id))
     );
     // Reuse an unclaimed blank initial tab if one exists; otherwise open a fresh tab for this session.
     let chosen = tabs.find((t) => !claimedIds.has(t.id) && isBlankTab(t));
@@ -699,7 +921,7 @@ async function resolveTab(tabSelector, { visible = false, sessionId = null } = {
       chosen = (created?.id && tabs.find((t) => t.id === created.id)) || tabs[tabs.length - 1] || tabs[0];
     }
     if (chosen) {
-      saveSessionTabBinding(sid, chosen.id, tabs);
+      saveSessionTabBinding(sid, chosen.id, tabs, { append: true });
       return chosen;
     }
   }
@@ -788,12 +1010,42 @@ async function waitForPageReady(cdp, timeoutMs = 20000, settleMs = 400) {
 // Core Browser Operations
 // ---------------------------------------------------------------------------
 
+async function cmdTabs() {
+  const version = await getBrowserVersion();
+  const tabs = version ? await listTabs() : [];
+  const groups = version ? reconcileTabGroups(tabs) : loadTabGroups();
+  const sid = getCurrentSessionId();
+  const sidLower = sid ? sid.toLowerCase() : null;
+  const groupByTab = new Map();
+  for (const g of groups) {
+    for (const tid of g.tabIDs) groupByTab.set(tid, g);
+  }
+  const currentGroup = sidLower ? groups.find((g) => g.sessionID && g.sessionID.toLowerCase() === sidLower) || null : null;
+  return {
+    ...(sid ? { sessionId: sid, currentSessionGroup: currentGroup } : {}),
+    tabs: tabs.map(({ index, id, title, url }) => {
+      const g = groupByTab.get(id);
+      return {
+        index,
+        id,
+        title,
+        url,
+        ...(g ? {
+          groupId: g.id,
+          groupName: g.name,
+          ...(g.sessionID ? { sessionId: g.sessionID } : {}),
+          ...(sidLower ? { inCurrentSessionGroup: Boolean(g.sessionID && g.sessionID.toLowerCase() === sidLower) } : {}),
+        } : {}),
+      };
+    }),
+    groups,
+  };
+}
+
 async function cmdStatus() {
   const version = await getBrowserVersion();
   const state = readJsonSafe(STATE_FILE, {});
-  const tabs = version ? await listTabs() : [];
-  const bindings = loadSessionTabs();
-  const ownerByTab = new Map(Object.entries(bindings).map(([sid, tid]) => [tid, sid]));
+  const tabInfo = await cmdTabs();
   const sid = getCurrentSessionId();
   return {
     running: Boolean(version),
@@ -803,19 +1055,18 @@ async function cmdStatus() {
     profileDir: PROFILE_DIR,
     downloadsDir: DOWNLOADS_DIR,
     sitesFile: SITES_FILE,
-    ...(sid ? { sessionId: sid, sessionTabId: bindings[sid] || null } : {}),
-    tabs: tabs.map(({ index, id, title, url }) => ({
-      index,
-      id,
-      title,
-      url,
-      ...(ownerByTab.has(id) ? { sessionId: ownerByTab.get(id) } : {}),
-    })),
+    ...(sid ? {
+      sessionId: sid,
+      sessionTabId: tabInfo.currentSessionGroup?.activeTabID || tabInfo.currentSessionGroup?.tabIDs?.[0] || null,
+      currentSessionGroup: tabInfo.currentSessionGroup || null,
+    } : {}),
+    tabs: tabInfo.tabs,
+    groups: tabInfo.groups,
     sites: listSitesWithStatus(),
   };
 }
 
-async function cmdOpen({ url, site, tab, visible = false, autoLogin = true }) {
+async function cmdOpen({ url, site, tab, visible = false, autoLogin = true, newTab = false }) {
   const sites = loadAllSites();
   const siteSpec = site ? sites[normalizeSiteId(site)] : null;
   if (site && !siteSpec) {
@@ -834,9 +1085,13 @@ async function cmdOpen({ url, site, tab, visible = false, autoLogin = true }) {
       await cdp.send('Page.navigate', { url: targetUrl });
       await waitForPageReady(cdp);
       const info = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+      try {
+        const live = await listTabs();
+        reconcileTabGroups(live);
+      } catch {}
       return { tabId: tabInfo.id, ...info };
     },
-    { visible }
+    { visible, newTab }
   );
 }
 
@@ -1642,6 +1897,7 @@ const MCP_TOOLS = [
         url: { type: 'string', description: 'URL to open (optional when `site` is given).' },
         site: { type: 'string', description: 'Saved site id (e.g. "reviewstudio") for automatic session check & zero-exposure relogin.' },
         tab: { type: 'string', description: 'Optional tab index, id prefix, or URL substring.' },
+        newTab: { type: 'boolean', description: 'Open in a new tab added to the current session\'s tab group.' },
         visible: { type: 'boolean', description: 'Open in a visible Chrome window instead of headless.' },
       },
     },
@@ -1836,7 +2092,7 @@ async function executeMcpTool(name, args = {}) {
     case 'browser_switch_headless':
       return await cmdHeadless();
     case 'browser_tabs':
-      return { tabs: await listTabs() };
+      return await cmdTabs();
     case 'browser_snapshot':
       return await cmdSnapshot(args);
     case 'browser_click':
@@ -2083,6 +2339,7 @@ async function main() {
         tab: flags.tab,
         visible: Boolean(flags.visible),
         autoLogin: flags['no-auto-login'] ? false : true,
+        newTab: Boolean(flags['new-tab']),
       });
       break;
     case 'login':
@@ -2105,7 +2362,7 @@ async function main() {
       result = await stopBrowser();
       break;
     case 'tabs':
-      result = { tabs: await listTabs() };
+      result = await cmdTabs();
       break;
     case 'snapshot':
       result = await cmdSnapshot({

@@ -320,5 +320,69 @@ const status = JSON.parse(replies[2]?.result?.content?.[0]?.text || "{}");
 if (status.running !== true || status.mode !== "headless") process.exit(3);
 ' || { echo "FAIL: MCP assertions failed: $MCP_OUT" >&2; exit 1; }
 
+echo "11. Testing session-linked multi-tab groups and on-demand restart restore..."
+SESSION_A="11111111-1111-1111-1111-111111111111"
+SESSION_B="22222222-2222-2222-2222-222222222222"
+CHATTERBOX_CHAT_ID="$SESSION_A" bin/agent-browser open "$BASE_URL/app" >/dev/null
+CHATTERBOX_CHAT_ID="$SESSION_A" bin/agent-browser open "$BASE_URL/app/project/42" --new-tab >/dev/null
+CHATTERBOX_CHAT_ID="$SESSION_B" bin/agent-browser open "$BASE_URL/login" >/dev/null
+
+TABS_A=$(CHATTERBOX_CHAT_ID="$SESSION_A" bin/agent-browser tabs)
+echo "$TABS_A" | "$NODE_BIN" -e '
+const fs = require("node:fs");
+const out = JSON.parse(fs.readFileSync(0, "utf8"));
+if (!out.currentSessionGroup || out.currentSessionGroup.tabIDs.length !== 2) {
+  console.error("Expected Session A group to have 2 live tabs:", out);
+  process.exit(1);
+}
+if ((out.currentSessionGroup.savedTabs || []).length !== 2) {
+  console.error("Expected Session A group to snapshot 2 savedTabs:", out);
+  process.exit(2);
+}
+const ownTabs = out.tabs.filter((t) => t.inCurrentSessionGroup);
+if (ownTabs.length !== 2) {
+  console.error("Expected 2 tabs marked inCurrentSessionGroup:", out);
+  process.exit(3);
+}
+if ((out.groups || []).length < 2) {
+  console.error("Expected at least 2 distinct session groups:", out);
+  process.exit(4);
+}
+' || { echo "FAIL: session tab group assertions failed: $TABS_A" >&2; exit 1; }
+
+bin/agent-browser stop >/dev/null
+"$NODE_BIN" -e '
+const fs = require("node:fs");
+const data = JSON.parse(fs.readFileSync(process.env.CHATTERBOX_BROWSER_DIR + "/tab-groups.json", "utf8"));
+const ga = data.groups.find((g) => g.sessionID === "'"$SESSION_A"'");
+const gb = data.groups.find((g) => g.sessionID === "'"$SESSION_B"'");
+if (!ga || ga.tabIDs.length !== 0 || ga.savedTabs.length !== 2) {
+  console.error("Expected Session A to keep 2 savedTabs after stop:", ga);
+  process.exit(1);
+}
+if (!gb || gb.tabIDs.length !== 0 || gb.savedTabs.length !== 1) {
+  console.error("Expected Session B to keep 1 savedTab after stop:", gb);
+  process.exit(2);
+}
+' || { echo "FAIL: savedTabs not preserved on stop" >&2; exit 1; }
+
+# On-demand restore: touching Session A restores ONLY Session A's 2 saved tabs, leaving Session B restorable.
+CHATTERBOX_CHAT_ID="$SESSION_A" bin/agent-browser snapshot >/dev/null
+TABS_RESTORED=$(CHATTERBOX_CHAT_ID="$SESSION_A" bin/agent-browser tabs)
+echo "$TABS_RESTORED" | "$NODE_BIN" -e '
+const fs = require("node:fs");
+const out = JSON.parse(fs.readFileSync(0, "utf8"));
+const ga = out.groups.find((g) => g.sessionID === "'"$SESSION_A"'");
+const gb = out.groups.find((g) => g.sessionID === "'"$SESSION_B"'");
+if (!ga || ga.tabIDs.length !== 2) {
+  console.error("Expected Session A to restore 2 live tabs on demand:", ga);
+  process.exit(1);
+}
+if (!gb || gb.tabIDs.length !== 0 || gb.savedTabs.length !== 1) {
+  console.error("Expected Session B to remain restorable until opened:", gb);
+  process.exit(2);
+}
+' || { echo "FAIL: on-demand restore assertions failed: $TABS_RESTORED" >&2; exit 1; }
+
 kill "$SERVER_PID" 2>/dev/null || true
 echo "PASS: all agent-browser end-to-end checks passed."
