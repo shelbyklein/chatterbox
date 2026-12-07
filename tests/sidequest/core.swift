@@ -189,6 +189,27 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     try check(parent.queuedItems.map(\.text) == ["queued user prompt 1", "queued user prompt 2"] && parent.queuedItems.allSatisfy { $0.sendNext != true }, "idle sidequest return also stops queued messages from auto-continuing")
     parent.clearAllQueued()
 
+    // Stopping a session must publish a silent turn.finished (no push or desktop notification)
+    // and must not record a fake turnCompletion; a normal turn afterward still alerts normally.
+    var finishedEvents: [RuntimeEvent] = []
+    runtime.onEvent = { event in
+        if event.kind == "turn.finished" && event.chatID == parent.id {
+            finishedEvents.append(event)
+        }
+    }
+    let completionsBeforeStop = parent.record.turnCompletions?.count ?? 0
+    parent.send("hold")
+    try await wait("parent running before Stop") { parent.isRunning }
+    parent.interrupt()
+    try await wait("parent stopped cleanly") { !parent.isRunning && !finishedEvents.isEmpty }
+    try check(finishedEvents.last?.payload?["silent"]?.bool == true, "stopping a session marks turn.finished silent so no notification is sent")
+    try check((parent.record.turnCompletions?.count ?? 0) == completionsBeforeStop, "stopping a session does not record a fake TurnCompletion")
+    finishedEvents.removeAll()
+    parent.send("Finish normally after stop")
+    try await wait("parent finishes normally after stop") { !parent.isRunning && !finishedEvents.isEmpty }
+    try check(finishedEvents.last?.payload?["silent"]?.bool != true, "normal completion after a stop notifies normally")
+    try check((parent.record.turnCompletions?.count ?? 0) == completionsBeforeStop + 1, "normal completion after a stop records a TurnCompletion")
+
     for s in runtime.sessions {s.shutdown()}
     try runtime.flush()
     print("PASS sidequest round trip")

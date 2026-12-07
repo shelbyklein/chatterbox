@@ -15,6 +15,10 @@ app.setActivationPolicy(.accessory)
  precondition(first.endedAt>=before && first.endedAt<=Date() && first.chatID==s.id)
  s.isRunning=true;s.isRunning=false
  precondition(s.record.turnCompletions?.count==2 && s.record.turnCompletions![1].id != first.id)
+ // Stopped turns skip both TurnCompletion recording and unread alerts.
+ s.isRunning=true;s.skipFinishedAlert=true;s.isRunning=false
+ precondition(s.record.turnCompletions?.count==2)
+ s.skipFinishedAlert=false
  let saved=try JSONEncoder().encode(s.record), restored=try JSONDecoder().decode(ConversationRecord.self,from:saved)
  precondition(restored.turnCompletions==s.record.turnCompletions)
  var old=try JSONSerialization.jsonObject(with:saved) as! [String:Any];old.removeValue(forKey:"turnCompletions")
