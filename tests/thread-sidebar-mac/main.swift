@@ -156,7 +156,7 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
           "Outputs has its images, the PDF, the published link and the draft (\(outputs.map { "\($0.kind):\($0.title)" }))")
     check(outputs.first?.kind == .draft, "Outputs are newest first")
     let ids = (window.toolbar?.items ?? []).map(\.itemIdentifier.rawValue)
-    check(ids.last == "chatterbox.threadSidebar", "the toolbar ends with About this Thread (\(ids))")
+    check(ids.last == "chatterbox.newChat" && !ids.contains("chatterbox.threadSidebar"), "the toolbar ends with New Chat by itself; About this Thread lives in the session header (\(ids))")
     try composited(window, "mac-sidebar", root)
     try await show(galley, dark: true); try composited(window, "mac-sidebar-dark", root)
 

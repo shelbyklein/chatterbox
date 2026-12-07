@@ -116,8 +116,8 @@ func run() async throws {
     window.makeKeyAndOrderFront(nil)
     app.activate(ignoringOtherApps: true)
     let order = (window.toolbar?.items ?? []).map { $0.itemIdentifier.rawValue.replacingOccurrences(of: "chatterbox.", with: "") }
-    check(order.prefix(2) == ["title", "views"] && order.suffix(7) == ["usage", "terminal", "feedback", "NSToolbarSpaceItem", "settings", "newChat", "threadSidebar"]
-            && order.contains("newChat") && !order.contains("images") && !order.contains("remote"),
+    check(order.prefix(2) == ["title", "views"] && order.suffix(7) == ["usage", "terminal", "feedback", "NSToolbarSpaceItem", "settings", "NSToolbarSpaceItem", "newChat"]
+            && order.contains("newChat") && !order.contains("threadSidebar") && !order.contains("images") && !order.contains("remote"),
           "order: title, views; usage, terminal and Feedback; Settings, New Chat, then About this Thread (\(order))")
     save(window, "1-\(a.projectName)", out)
     let baseline = Attention.shared.viewCounts(in: model)
