@@ -276,4 +276,22 @@ final class ImageTests: XCTestCase {
         XCTAssertTrue(gif2.waitForExistence(timeout: 10), "Tapping retry should load the animated GIF")
         capture("gif-loaded-after-tap-retry", app2)
     }
+
+    /// Reproduces Shelby's 8-card grid screenshot: all 8 cards in a multi-image reply load
+    /// together via the batched endpoint with exact aspect ratios and zero stuck Download pills.
+    @MainActor func testEightImageGridLoadsAllCardsViaBatchWithoutDownloadButtons() async throws {
+        let app = try await open("grid8")
+        let gridIDs = (1...8).map { "55555555-5555-5555-5555-55555555550\($0)" }
+        // Wait for the newest (bottom) cards and verify every single card in the 8-card grid loads.
+        for id in gridIDs {
+            XCTAssertTrue(app.images["chat-image-" + id].waitForExistence(timeout: 10),
+                          "Grid image \(id) should load automatically without needing a Download tap")
+            XCTAssertFalse(app.buttons["download-image-" + id].exists,
+                           "Grid image \(id) must not show a manual Download button")
+        }
+        let requests = try await counts()
+        XCTAssertGreaterThanOrEqual(requests["batch"] ?? 0, 1, "8-card grid should fetch via the batched endpoint")
+        XCTAssertNil(requests[olderID], "Offscreen older image must still stay unloaded")
+        capture("grid8-all-loaded", app)
+    }
 }

@@ -14,6 +14,7 @@ CHAT = '33333333-3333-3333-3333-333333333333'
 IMAGE = '22222222-2222-2222-2222-222222222222'
 OLDER = '11111111-1111-1111-1111-111111111111'
 GIF_ID = '44444444-4444-4444-4444-444444444444'
+GRID_IDS = [f'55555555-5555-5555-5555-55555555550{i}' for i in range(1, 9)]
 ROOT = Path(os.environ['CHATTERBOX_TEST_OUTPUT'])
 mode = 'transient'
 revision = 1
@@ -61,6 +62,24 @@ def detail():
                                text='Uploading V17 to the Duo print queue. ' * streamed, isStreaming=True,
                                isCommentary=False, isPending=False, attachments=[], isQueued=False)]
         return dict(revision=revision + streamed, summary=summary(), settings='Claude', items=items, earlierCount=0)
+    if mode == 'grid8':
+        grid_files = [
+            dict(id=gid, name=f'v4-card-0{i + 1}.jpg', mediaType='image/jpeg', isImage=True,
+                 revision=str(revision), width=320, height=160)
+            for i, gid in enumerate(GRID_IDS)
+        ]
+        grid_item = dict(
+            id=str(uuid.uuid5(uuid.NAMESPACE_URL, 'grid8-latest')),
+            kind='assistant',
+            text='Visible image retry proof.',
+            isStreaming=False,
+            isCommentary=False,
+            isPending=False,
+            attachments=grid_files,
+            isQueued=False,
+        )
+        items += [grid_item]
+        return dict(revision=revision, summary=summary(), settings='Claude', items=items, earlierCount=0)
     if mode in ('gif-transient', 'gif-permanent'):
         gif_item = dict(
             id=str(uuid.uuid5(uuid.NAMESPACE_URL, 'gif-latest')),
@@ -99,6 +118,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0))) or b'{}')
         if self.path == '/v1/pair':
             return self.reply(dict(token='fixture', macName='Image Regression Mac', addresses=['127.0.0.1']))
+        if self.path == f'/v1/chats/{CHAT}/files/batch':
+            counts['batch'] = counts.get('batch', 0) + 1
+            entries = body.get('items', [])
+            out = bytearray()
+            for entry in entries:
+                fid = str(entry.get('id', '')).lower()
+                if not fid:
+                    continue
+                counts[fid] = counts.get(fid, 0) + 1
+                data = GIF if fid == GIF_ID else PNG
+                out.extend(uuid.UUID(fid).bytes)
+                out.extend(struct.pack('!I', len(data)))
+                out.extend(data)
+            (ROOT / 'requests.json').write_text(json.dumps(counts))
+            return self.binary(bytes(out), 'application/octet-stream')
         if self.path == '/test/reset':
             gate.set()
             advance.set()

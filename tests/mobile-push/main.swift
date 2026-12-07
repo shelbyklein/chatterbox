@@ -30,7 +30,25 @@ app.setActivationPolicy(.accessory)
     let aps=redacted["aps"] as! [String:Any];precondition(aps["sound"]==nil)
     let request=APNsProvider.request(token:String(repeating:"a",count:64),environment:"sandbox",jwt:jwt,payload:Data(),collapse:"test")
     precondition(request.url!.host=="api.sandbox.push.apple.com" && request.value(forHTTPHeaderField:"apns-topic")==APNsProvider.topic)
-    print("PASS payload privacy, deep-link chat ID and APNs request headers")
+    // Rich push media metadata sets mutable-content: 1 when previews are on and omits it when previews are off.
+    let imgID = UUID()
+    let mediaEvent = MobilePush.Event(title: "Playcase ads", body: String(repeating: "a", count: 700), chat: chatID, kind: "replies",
+                                      media: [MobilePush.PushMedia(id: imgID, name: "v4-card-01.jpg", revision: "1|200", maxPixels: 540, isImage: true)])
+    let richRaw = try MobilePush.payload(mediaEvent, previews: true, sound: true)
+    precondition(richRaw.count <= 3600, "Rich push payload must stay under APNs cap")
+    let rich = try JSONSerialization.jsonObject(with: richRaw) as! [String: Any]
+    let richAps = rich["aps"] as! [String: Any]
+    precondition(richAps["mutable-content"] as? Int == 1)
+    let richMedia = rich["media"] as? [[String: Any]]
+    precondition(richMedia?.count == 1 && richMedia?.first?["id"] as? String == imgID.uuidString && richMedia?.first?["max"] as? Int == 540)
+    let privateMedia = try JSONSerialization.jsonObject(with: MobilePush.payload(mediaEvent, previews: false, sound: true)) as! [String: Any]
+    precondition((privateMedia["aps"] as! [String: Any])["mutable-content"] == nil && privateMedia["media"] == nil)
+    // Binary batch framing round-trip.
+    let f1 = UUID(), f2 = UUID()
+    let framed = MobileSharedMedia.encodeBatchFrame(id: f1, data: Data([1, 2, 3])) + MobileSharedMedia.encodeBatchFrame(id: f2, data: Data([4, 5]))
+    let decoded = MobileSharedMedia.decodeBatchFrames(framed)
+    precondition(decoded.count == 2 && decoded[0].id == f1 && decoded[0].data == Data([1, 2, 3]) && decoded[1].id == f2 && decoded[1].data == Data([4, 5]))
+    print("PASS payload privacy, rich push mutable-content/media, batch framing, deep-link chat ID and APNs request headers")
     _ = AppModel()
     CompanionServer.shared.setEnabled(true)
     try await Task.sleep(for:.milliseconds(400))

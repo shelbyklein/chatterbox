@@ -31,7 +31,9 @@ import CoreFoundation
                 if ["approval.waiting","question.waiting"].contains(event.kind){
                     MobilePush.shared.post(title:chat.title,body:chat.items.last(where:{$0.approvalState == .pending})?.text ?? "This session needs you",chat:chat.id,kind:"needs",identity:"event-\(event.sequence)")
                 }else if event.kind=="turn.finished" {
-                    MobilePush.shared.post(title:chat.title,body:chat.items.last(where:{$0.kind == .assistant && $0.phase == .final})?.text ?? "Reply finished",chat:chat.id,kind:"replies",identity:"event-\(event.sequence)")
+                    CompanionServer.prewarmThumbnails(for: chat)
+                    let media = CompanionMapper.latestReplyPushMedia(for: chat)
+                    MobilePush.shared.post(title:chat.title,body:chat.items.last(where:{$0.kind == .assistant && $0.phase == .final})?.text ?? "Reply finished",chat:chat.id,kind:"replies",identity:"event-\(event.sequence)",media:media.isEmpty ? nil : media)
                 }
             }
         }
