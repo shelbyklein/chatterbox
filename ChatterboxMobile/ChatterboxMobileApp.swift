@@ -99,6 +99,16 @@ struct ChatterboxMobileApp: App {
                       let id = UUID(uuidString: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) else { return }
                 MobilePushNotifications.shared.pendingChat = id
             }
+            .onChange(of: MobilePushNotifications.shared.tokenRevision) { _, _ in
+                Task { await store.syncPushRegistration(force: true) }
+            }
+            .onChange(of: MobileAppState.shared.isActive) { _, active in
+                guard active, store.isPaired else { return }
+                Task {
+                    await MobilePushNotifications.shared.refreshPermission()
+                    await store.loadChats(force: true)
+                }
+            }
             #if DEBUG
             .task { await CompanionTransportProbe.runIfRequested() }
             .task {

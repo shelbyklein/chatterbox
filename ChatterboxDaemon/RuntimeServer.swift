@@ -34,7 +34,9 @@ import CoreFoundation
                     if event.payload?["silent"]?.bool != true {
                         CompanionServer.prewarmThumbnails(for: chat)
                         let media = CompanionMapper.latestReplyPushMedia(for: chat)
-                        MobilePush.shared.post(title:chat.title,body:chat.items.last(where:{$0.kind == .assistant && $0.phase == .final})?.text ?? "Reply finished",chat:chat.id,kind:"replies",identity:"event-\(event.sequence)",media:media.isEmpty ? nil : media)
+                        let rawBody = chat.items.last(where: { $0.kind == .assistant && $0.phase == .final })?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        let body = rawBody.isEmpty ? "Reply finished" : rawBody
+                        MobilePush.shared.post(title: chat.title, body: body, chat: chat.id, kind: "replies", identity: "event-\(event.sequence)", media: media.isEmpty ? nil : media)
                     }
                 }
             }
