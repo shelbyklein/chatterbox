@@ -136,6 +136,7 @@
 		5A603897A9E87CC8D5BA7122 /* MobileHTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A73BD0BC4502C3B3EDEDC9F /* MobileHTMLPreview.swift */; };
 		5C370CFBF0CCE7801A39C0DE /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080FC1114275CCF21740784E /* Models.swift */; };
 		5CBC37DD0167C0D78291D969 /* CloneFromGitHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5320CE9CF68399C5A7BDC4C6 /* CloneFromGitHubView.swift */; };
+		5D00F20A745A0E22FEEA4F32 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CCA840006E275E68387C6D /* ActivityView.swift */; };
 		5DBF4C3467CBA37C2D3BEDAF /* A2UISurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A49D9AAFA08A4A8FE342468 /* A2UISurfaceView.swift */; };
 		5DD3A64579ACC51B4A5F4E50 /* ReviewNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B37F8CD28A917B63AD2EF6E1 /* ReviewNotes.swift */; };
 		5E7A560F77F5DFA853740235 /* ChatSession+Shell.swift in Sources */ = {isa = PBXBuildFile; fileRef = E46453278256F9AB1A12CC8B /* ChatSession+Shell.swift */; };
@@ -389,10 +390,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -412,10 +413,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -531,6 +532,7 @@
 		6C7A085DC138EF093037DABD /* bin */ = {isa = PBXFileReference; lastKnownFileType = folder; path = bin; sourceTree = SOURCE_ROOT; };
 		6E1F72BF0B87EDB787529CCA /* TranscriptImages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TranscriptImages.swift; sourceTree = "<group>"; };
 		6E57E2544477255ECD5EE480 /* ChatColumnWidths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatColumnWidths.swift; sourceTree = "<group>"; };
+		74CCA840006E275E68387C6D /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
 		7512E0CF8399135EBA039ADD /* CompanionSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionSettingsView.swift; sourceTree = "<group>"; };
 		77A949C2470A41ACC6F099E0 /* MobileAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAppearance.swift; sourceTree = "<group>"; };
 		77EB75509370857E3265A65B /* PluginsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PluginsSettingsView.swift; sourceTree = "<group>"; };
@@ -970,6 +972,7 @@
 			isa = PBXGroup;
 			children = (
 				44DA4B023806E1DA1F6C4174 /* ActivitySpinner.swift */,
+				74CCA840006E275E68387C6D /* ActivityView.swift */,
 				1E3E8D7E4C210275843D0145 /* AgentBrowserView.swift */,
 				DA7B261809F485895B247E18 /* ArchivedThreadsView.swift */,
 				47C730A3C46C1BA05DCD3159 /* AutomationsSheet.swift */,
@@ -1288,6 +1291,7 @@
 				2211F55C52A071E05A597B97 /* A2UIModel.swift in Sources */,
 				548A2818D237EC46E124C04D /* A2UISurfaceView.swift in Sources */,
 				83DFF330821ADECCFAC9F161 /* ActivitySpinner.swift in Sources */,
+				5D00F20A745A0E22FEEA4F32 /* ActivityView.swift in Sources */,
 				556E1213290F90E3BE4DA47B /* AgentBrowserClient.swift in Sources */,
 				22C1EA6896F69CE4BDDA14B3 /* AgentBrowserView.swift in Sources */,
 				E15919CC8FFE9211219CE4D3 /* AppModel.swift in Sources */,

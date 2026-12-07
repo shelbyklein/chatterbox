@@ -51,7 +51,7 @@ app.setActivationPolicy(.accessory)
     precondition(!model.showingHome && !model.showingSettings && !model.showingCommandCenter && !model.showingAutomations)
     model.showView(.projects)
     precondition(!model.showingArchive && at(sidechat),"section selection leaves Archive and restores its previous thread")
-    for action in [{model.showingHome=true}, {model.showingSettings=true}, {model.showingCommandCenter=true}, {model.showingAutomations=true}] {
+    for action in [{model.showingHome=true}, {model.showingActivity=true}, {model.showingSettings=true}, {model.showingCommandCenter=true}, {model.showingAutomations=true}] {
         model.showingArchive=true; action()
         precondition(!model.showingArchive,"another center page must leave Archive")
     }
@@ -69,12 +69,14 @@ app.setActivationPolicy(.accessory)
         group.setSelected(!group.isSelected(at:index),at:index)
         _=toolbar.perform(NSSelectorFromString("pickView:"),with:group)
     }
-    click(2)
-    precondition(model.showingChatsSidebar,"native Chats button opens Chats")
     click(0)
+    precondition(model.showingActivity,"native Activity button opens Activity")
+    click(3)
+    precondition(model.showingChatsSidebar && !model.showingActivity,"native Chats button opens Chats")
+    click(1)
     precondition(at(sidechat) && !model.showingChatsSidebar,"native Projects button restores the project Sidechat")
     let before=model.sidebarRevealRequest
-    click(0)
+    click(1)
     precondition(at(sidechat) && model.sidebarRevealRequest == before+1,"native Projects repeat click reveals instead of toggling")
     for session in model.activeSessions { session.setArchived(true) }
     model.showView(.projects)

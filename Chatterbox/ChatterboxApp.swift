@@ -61,17 +61,21 @@ struct ChatterboxApp: App {
                 Button("Previous Chat") { model.selectAdjacentChat(-1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 Divider()
-                // ⌘0 opens the Desk; ⌘1–⌘3 switch views, in the toolbar's order.
+                // ⌘0 opens the Desk; ⌘1–⌘5 switch views, in the toolbar's order.
                 Button("Desk") { model.showDesk() }
                 .keyboardShortcut("0")
-                Button("Projects") { model.showView(.projects) }
+                Button("Activity") { model.showingActivity = true }
                 .keyboardShortcut("1")
-                Button("Studios") { model.showView(.studios) }
+                Button("Projects") { model.showView(.projects) }
                 .keyboardShortcut("2")
-                Button("Command Center") {
-                    model.showingSettings = false; model.showingHome = false; model.showingCommandCenter = true
-                }
+                Button("Studios") { model.showView(.studios) }
                 .keyboardShortcut("3")
+                Button("Chats") { model.showView(.chats) }
+                .keyboardShortcut("4")
+                Button("Command Center") {
+                    model.showingSettings = false; model.showingHome = false; model.showingActivity = false; model.showingCommandCenter = true
+                }
+                .keyboardShortcut("5")
                 Divider()
                 Button("Agent Browser") { model.showingAgentBrowser.toggle() }
                     .keyboardShortcut("b", modifiers: [.option, .command])

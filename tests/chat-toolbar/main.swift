@@ -196,17 +196,17 @@ func run() async throws {
     check(!hidden("terminal") && window.title == a.title && items() == first, "back from Home: chat items, title and same items")
     model.showingHome = true
     if let group = item("views") as? NSToolbarItemGroup, let action = group.action {
-        check(group.subitems.count == 4 && group.subitems.map(\.label) == ["Projects", "Studios", "Chats", "Command Center"], "four navigation views share the group, in order")
+        check(group.subitems.count == 5 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Command Center"], "five navigation views share the group, in order")
         if let automations = item("automations"), let open = automations.action {
             NSApp.sendAction(open, to: automations.target, from: automations)
         } else { check(false, "Automations has its own button") }
-        check(model.showingAutomations && !(0..<4).contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\((0..<4).map(group.isSelected(at:))))")
+        check(model.showingAutomations && !(0..<5).contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\((0..<5).map(group.isSelected(at:))))")
         try await Task.sleep(for: .milliseconds(600))
         checkGlobalBar("Automations")
         check(item("terminal")?.isEnabled == false, "Automations Terminal is disabled")
         save(window, "7-automations", out)
         let count = model.sessions.count
-        group.selectedIndex = 2
+        group.selectedIndex = 3
         NSApp.sendAction(action, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(500))
         checkGlobalBar("Chats")
@@ -222,19 +222,26 @@ func run() async throws {
             check(model.showingChatsSidebar && model.selected?.record.projectFolder == nil && model.selected?.items.isEmpty == true && model.selected?.title == "Logo ideas", "and opens a standalone session with that name")
             let unnamed = model.startNewSession(.init(studio: nil, backend: nil), name: "  ")
             check(unnamed.title == "New chat", "an empty name leaves it to be named from the first message")
-            check(group.isSelected(at: 2) && !group.isSelected(at: 0), "New Chat keeps Chats navigation selected")
+            check(group.isSelected(at: 3) && !group.isSelected(at: 1), "New Chat keeps Chats navigation selected")
         } else { check(false, "New Chat + has an action") }
-        group.selectedIndex = 0
+        group.selectedIndex = 1
         NSApp.sendAction(group.action!, to: group.target, from: group)
         check(!model.showingChatsSidebar, "folder navigation returns to Projects")
         checkGlobalBar("Projects")
-        group.selectedIndex = 3
+        group.selectedIndex = 0
+        NSApp.sendAction(group.action!, to: group.target, from: group)
+        try await Task.sleep(for: .milliseconds(800))
+        check(model.showingActivity && window.title == "Activity", "Activity tab opens full card Activity view (showingActivity=\(model.showingActivity) title=\(window.title))")
+        checkGlobalBar("Activity")
+        check(item("terminal")?.isEnabled == false, "Activity Terminal is disabled")
+        save(window, "11-activity", out)
+        group.selectedIndex = 4
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(800))
         checkGlobalBar("Command Center")
         check(item("terminal")?.isEnabled == false, "Command Center Terminal is disabled")
         save(window, "10-command-center", out)
-        group.selectedIndex = 0
+        group.selectedIndex = 1
         NSApp.sendAction(group.action!, to: group.target, from: group)
     } else { check(false, "view group has a working action") }
     // Exercise the same ContentView sidebar entry point in both navigation pages.
