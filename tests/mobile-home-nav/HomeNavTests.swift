@@ -850,7 +850,10 @@ final class HomeNavTests: XCTestCase {
   // The one approval card: where (place › session), then the exact command, before its buttons.
   let command=app.buttons["desk-command-"+deskID("approval")]
   XCTAssertTrue(command.exists && command.label.contains("wrangler deploy --env production"), "the exact command, on the Desk too: \(command.label)")
-  XCTAssertTrue(app.staticTexts["SDHQ \u{203A} Cache rules"].exists, "place › session")
+  // Its scope as a colored tag above it (Shelby, 2026-12-08), then the session.
+  let sdhqTag=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","In SDHQ")).firstMatch
+  XCTAssertTrue(sdhqTag.exists && app.staticTexts["Cache rules"].exists, "scope tag, then the session")
+  XCTAssertLessThanOrEqual(sdhqTag.frame.maxY, app.staticTexts["Cache rules"].frame.minY + 1, "the tag above the title")
   XCTAssertLessThan(command.frame.maxY, app.buttons[approve].frame.minY, "the command above Allow")
   XCTAssertLessThanOrEqual(app.buttons[approve].frame.minX, app.buttons["desk-allow-session-"+deskID("approval")].frame.minX, "Allow first")
   capture("desk", app)
@@ -897,6 +900,15 @@ final class HomeNavTests: XCTestCase {
   app.buttons["desk-tab-working"].tap()
   XCTAssertTrue(galley.waitForExistence(timeout:5)); galley.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Galley."].waitForExistence(timeout:10), "a working card opens its session")
+  // A running session's Stop: right beside the agent, after the globe (Shelby, 2026-12-08).
+  let stop=app.buttons["header-stop-turn"], globe=app.buttons["header-browser"], agent=app.buttons["chat-model-line"]
+  XCTAssertTrue(stop.waitForExistence(timeout:5), "a running session has Stop in its header")
+  if globe.exists, agent.exists, abs(agent.frame.midY - stop.frame.midY) < 20 {
+   XCTAssertGreaterThan(stop.frame.minX, globe.frame.maxX - 1, "Stop after the globe")
+   XCTAssertLessThan(stop.frame.maxX, agent.frame.minX + 1, "and right before the agent")
+   XCTAssertLessThan(agent.frame.minX - stop.frame.maxX, 16, "beside it")
+  }
+  capture("session-header-stop", app)
  }
  /// Wide (an iPad, an open iPhone Duo): the columns side by side, a fixed width each, the
  /// board shown at Working when something there needs you; it scrolls sideways to the rest.
@@ -1301,7 +1313,8 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(card.waitForExistence(timeout:20))
   guard deskPhone(app) else { return }
   // Named as the session lists name it: by its project, its own title under that.
-  XCTAssertTrue(app.staticTexts["SDHQ \u{203A} Cache rules"].exists, "named by its project, then the session's own title")
+  XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","In SDHQ")).firstMatch.exists && app.staticTexts["Cache rules"].exists,
+                "its project as the tag above, then the session's own title")
   XCTAssertFalse(app.buttons["desk-silence-"+deskID("approval")].exists, "Silence stays hidden until swiped")
   card.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
    .press(forDuration:0.05,thenDragTo:card.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.5)),withVelocity:.slow,thenHoldForDuration:0.1)
