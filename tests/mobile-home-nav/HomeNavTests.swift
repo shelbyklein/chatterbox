@@ -2425,6 +2425,7 @@ final class HomeNavTests: XCTestCase {
   app.buttons["Settings"].tap()
   let menuSettings = app.buttons["settings-menu-items"].firstMatch
   XCTAssertTrue(menuSettings.waitForExistence(timeout:5), "⋯ Menu Items setting exists")
+  XCTAssertFalse(app.switches["settings-shake-screenshot"].exists || app.staticTexts["Shake to Screenshot"].exists, "no Shake to Screenshot (removed 2026-12-08)")
   menuSettings.tap()
   let usageToggle = app.switches["menu-option-usage"].firstMatch
   XCTAssertTrue(usageToggle.waitForExistence(timeout:5), "Usage menu toggle exists")
