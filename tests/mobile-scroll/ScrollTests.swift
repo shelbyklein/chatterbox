@@ -271,7 +271,9 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping hide-keyboard should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear once keyboard closes")
-  // 2. Re-open keyboard, tap scroll-up (↑) button -> keyboard hides.
+  // 2. Scroll the transcript so scroll-up (↑) appears, re-open keyboard, tap scroll-up (↑) -> keyboard hides.
+  let transcript = app.scrollViews["chatTranscript"]
+  transcript.swipeDown()
   box.tap()
   XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should re-open")
   let up = app.buttons["scroll-reply-start"]
@@ -280,7 +282,6 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-up should dismiss the keyboard")
   // 3. Scroll away so scroll-down (↓) appears, re-open keyboard -> both hide-keyboard and scroll-down sit side by side.
-  let transcript = app.scrollViews["chatTranscript"]
   for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
   let down = app.buttons["Scroll to newest message"]
   XCTAssertTrue(down.waitForExistence(timeout: 5))
