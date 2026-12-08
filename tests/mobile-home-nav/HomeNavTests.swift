@@ -37,6 +37,47 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(actions.first?["tabID"] as? String,"tab-two")
   capture("browser-tabs-created",app)
  }
+ /// The tab rail is about the agents' tabs (Shelby, 2026-12-08): the chat showing a tab is open,
+ /// another chat's group starts closed, and a tab no chat uses plus saved groups fold into one
+ /// closed row. No group colors; the showing tab is marked Selected.
+ @MainActor func testBrowserAgentTabsFirst() async throws {
+  try await fixture("reset")
+  try await fixture("browser-groups")
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
+  app.launch()
+  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15))
+  tab("Projects",app).tap()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  let tabsToggle=app.buttons["browser-tabs-toggle"].firstMatch
+  XCTAssertTrue(tabsToggle.waitForExistence(timeout:10))
+  tabsToggle.tap()
+  let galley=app.buttons["browser-group-g-galley"], coach=app.buttons["browser-group-g-coach"], fold=app.buttons["browser-fold"]
+  XCTAssertTrue(galley.waitForExistence(timeout:10))
+  XCTAssertEqual(galley.value as? String,"Open")
+  XCTAssertTrue(app.buttons["browser-tab-tab-one"].exists)
+  XCTAssertEqual(app.buttons["browser-tab-tab-one"].value as? String,"Selected")
+  XCTAssertEqual(coach.value as? String,"Closed")
+  XCTAssertFalse(app.buttons["browser-tab-tab-two"].exists,"another chat's tabs start closed")
+  XCTAssertTrue(fold.exists)
+  XCTAssertEqual(fold.value as? String,"Closed")
+  XCTAssertTrue(fold.label.contains("Other tabs & saved groups"),fold.label)
+  XCTAssertFalse(app.buttons["browser-tab-tab-three"].exists,"a tab no chat uses is folded")
+  capture("browser-agent-tabs",app)
+  fold.tap()
+  XCTAssertTrue(app.buttons["browser-tab-tab-three"].waitForExistence(timeout:5))
+  coach.tap()
+  let second=app.buttons["browser-tab-tab-two"]
+  XCTAssertTrue(second.waitForExistence(timeout:5))
+  capture("browser-agent-tabs-open",app)
+  second.tap()
+  if !app.buttons["browser-group-g-coach"].exists { tabsToggle.tap() }
+  let selected=NSPredicate(format:"value == %@","Selected")
+  await fulfillment(of:[expectation(for:selected,evaluatedWith:app.buttons["browser-tab-tab-two"])],timeout:8)
+ }
  override func setUp() { super.setUp(); continueAfterFailure = false }
  /// An open foldable (iPhone Duo) in portrait reports a compact width, like a phone, but has an
  /// iPad mini's room: it gets the iPad layout. Stood in for by an iPad told it's compact.

@@ -202,12 +202,21 @@ def issue_action(body):
 BROWSER_TABS = []
 BROWSER_SELECTED = 'tab-one'
 BROWSER_ACTIONS = []
+BROWSER_GROUPS = []
+def browser_groups():
+ # Two chats' tab groups, a tab no chat uses and a saved group (testBrowserAgentTabsFirst).
+ global BROWSER_TABS,BROWSER_SELECTED,BROWSER_GROUPS
+ BROWSER_TABS=[dict(id='tab-one',title='First document',url='https://example.test/first'),dict(id='tab-two',title='Second document',url='https://example.test/second'),dict(id='tab-three',title='Loose page',url='https://example.test/loose')]
+ BROWSER_SELECTED='tab-one'
+ g=lambda i,n,c,tabs,saved=[]:dict(id=i,name=n,color=c,sessionID=cid(n) if tabs else None,collapsed=False,tabIDs=tabs,savedTabs=saved)
+ BROWSER_GROUPS=[g('g-galley','Galley','green',['tab-one']),g('g-coach','Coach Archie','purple',['tab-two']),g('g-saved','Compound Guide','amber',[],[dict(url='https://usarchery.org',title='USA Archery')])]
 def browser_status():
  tab = next((x for x in BROWSER_TABS if x['id']==BROWSER_SELECTED), BROWSER_TABS[0] if BROWSER_TABS else dict(id='',title='',url=''))
- return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0)
+ return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
 def reset():
- global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS
+ global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
+ BROWSER_GROUPS=[]
  BROWSER_TABS=[dict(id='tab-one',title='First document',url='https://example.test/first'),dict(id='tab-two',title='Second document',url='https://example.test/second')]
  BROWSER_SELECTED='tab-one';BROWSER_ACTIONS=[]
  global WIDGET_NEW,WIDGET_FAIL
@@ -488,6 +497,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    subprocess.run(['xcrun','simctl','ui',sim,'appearance',body.get('value','dark')],check=True)
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
+  if self.path=='/test/browser-groups':browser_groups();return self.reply({'ok':True})
   if self.path=='/test/tall-question':
    global TALL_QUESTION
    TALL_QUESTION=True;return self.reply({'ok':True})
