@@ -823,7 +823,8 @@ final class HomeNavTests: XCTestCase {
  // MARK: The Desk (plans/front-desk.md, plans/desk-board.md)
 
  /// A fresh install opens on the Desk, the first tab: a board. On a phone, column tabs with
- /// counts (To do, Working, Needs you, Ready, Done), opening on Needs you; each tab shows its
+ /// counts (To do, Working, Review, Done; no Needs you column since 2026-12-08), opening on Working when
+ /// something there waits on you; each tab shows its
  /// column's cards. Tapping a card opens its session.
  @MainActor func testDeskFirstTab() async throws {
   try await fixture("reset")
@@ -840,8 +841,8 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.tabBars.buttons["More"].exists, "every tab fits the bar")
   XCTAssertFalse(app.tabBars.buttons["All"].exists)
   if app.tabBars.buttons["Desk"].exists { XCTAssertTrue(desk.isSelected, "a fresh install opens on the Desk") }
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:10), "Needs you shows first")
-  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 2","Needs you, 2","Review, 2","Done, 1"], "every column, with its count, left to right")
+  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:10), "what needs you shows first, leading Working")
+  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "every column, with its count, left to right; Working counts what needs you")
   XCTAssertTrue(app.buttons[approve].exists && app.buttons["desk-allow-session-"+deskID("approval")].exists && app.buttons["desk-deny-"+deskID("approval")].exists, "an approval: Allow, Allow for Session and Deny in place")
   XCTAssertTrue(app.buttons["desk-open-"+deskID("questions")].exists, "questions: Open")
   XCTAssertFalse(app.buttons["desk-allow-"+deskID("questions")].exists)
@@ -854,7 +855,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertLessThanOrEqual(app.buttons[approve].frame.minX, app.buttons["desk-allow-session-"+deskID("approval")].frame.minX, "Allow first")
   capture("desk", app)
   guard deskPhone(app) else { return }
-  XCTAssertTrue(app.buttons["desk-tab-needs-you"].isSelected, "opens on Needs you, which has something")
+  XCTAssertTrue(app.buttons["desk-tab-working"].isSelected, "opens on Working, where something needs you")
   XCTAssertFalse(app.buttons["desk-place-"+deskID("banner")].exists, "one column at a time")
   // To do: requests with their proposed places.
   app.buttons["desk-tab-todo"].tap()
@@ -862,11 +863,13 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(app.buttons["desk-place-"+deskID("banner")].label, "Place: USA Archery", "the proposed Studio")
   XCTAssertTrue(app.staticTexts["Camp graphics belong to USA Archery."].exists, "with its note")
   XCTAssertEqual(app.buttons["desk-place-"+deskID("printer")].label, "Choose a place", "nothing proposed")
-  XCTAssertFalse(app.buttons[approve].exists, "and not Needs you's cards")
+  XCTAssertFalse(app.buttons[approve].exists, "and not Working's cards")
   // Working: a card per session, with what it's doing.
   app.buttons["desk-tab-working"].tap()
   let galley=app.buttons["desk-working-"+deskID("Galley")]
   XCTAssertTrue(galley.waitForExistence(timeout:5) && app.buttons["desk-working-"+deskID("Coach Archie")].exists, "Working: a card each")
+  XCTAssertTrue(app.buttons[approve].exists, "and what needs you, above them")
+  XCTAssertLessThan(app.buttons[approve].frame.minY, galley.frame.minY, "what needs you leads the column")
   XCTAssertTrue(galley.label.contains("Editing Sources/Typography/Engine.swift"), "with what it's doing: \(galley.label)")
   capture("desk-working", app)
   // Review, and Done.
@@ -882,7 +885,7 @@ final class HomeNavTests: XCTestCase {
   app.buttons["desk-tab-done"].tap()
   XCTAssertTrue(app.buttons["desk-reopen-"+uuid("Crystal concept")].waitForExistence(timeout:5), "Done: Reopen")
   // Tapping a card opens its session in its own tab, as a notification does.
-  app.buttons["desk-tab-needs-you"].tap()
+  app.buttons["desk-tab-working"].tap()
   // The card's text isn't a button (a touch there is often a scroll starting); Open opens.
   app.descendants(matching:.any)["desk-waiting-"+deskID("approval")].tap()
   XCTAssertFalse(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:2), "tapping the text stays on the Desk")
@@ -890,13 +893,13 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10), "Open opens the session")
   capture("desk-opened-session", app)
   deskTab(app).tap()
-  XCTAssertTrue(app.buttons["desk-tab-needs-you"].waitForExistence(timeout:5) && app.buttons["desk-tab-needs-you"].isSelected, "back on the Desk, the same column")
+  XCTAssertTrue(app.buttons["desk-tab-working"].waitForExistence(timeout:5) && app.buttons["desk-tab-working"].isSelected, "back on the Desk, the same column")
   app.buttons["desk-tab-working"].tap()
   XCTAssertTrue(galley.waitForExistence(timeout:5)); galley.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Galley."].waitForExistence(timeout:10), "a working card opens its session")
  }
- /// Wide (an iPad, an open iPhone Duo): the five columns side by side, a fixed width each, the
- /// board shown at Needs you; it scrolls sideways to the rest.
+ /// Wide (an iPad, an open iPhone Duo): the columns side by side, a fixed width each, the
+ /// board shown at Working when something there needs you; it scrolls sideways to the rest.
  @MainActor func testDeskBoardWide() async throws {
   try await fixture("reset")
   let app=deskApp(); app.launch()
@@ -906,19 +909,20 @@ final class HomeNavTests: XCTestCase {
    return
   }
   XCTAssertFalse(app.buttons["desk-tab-todo"].exists, "no tabs when wide")
-  let ids=["todo","working","needs-you","ready","done"]
+  let ids=["todo","working","ready","done"]
   let headers=ids.map { deskHeader($0,app) }
-  XCTAssertTrue(headers.allSatisfy(\.exists), "five columns")
-  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 2","Needs you, 2","Review, 2","Done, 1"], "each with its count")
+  XCTAssertTrue(headers.allSatisfy(\.exists), "four columns (On hold needs a newer service than the fixture's)")
+  XCTAssertFalse(deskHeader("needs-you",app).exists, "no Needs you column")
+  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "each with its count")
   for (a,b) in zip(headers,headers.dropFirst()) {
    XCTAssertLessThan(a.frame.maxX, b.frame.minX, "side by side, left to right")
    XCTAssertEqual(a.frame.minY, b.frame.minY, accuracy:2, "in one row")
   }
   let width=app.windows.firstMatch.frame.width
-  let needs=deskHeader("needs-you",app).frame
-  XCTAssertTrue(needs.minX >= 0 && needs.maxX <= width, "shown at Needs you (\(needs), \(width) wide)")
+  let needs=deskHeader("working",app).frame
+  XCTAssertTrue(needs.minX >= 0 && needs.maxX <= width, "shown at Working (\(needs), \(width) wide)")
   let approval=app.descendants(matching:.any)["desk-waiting-"+deskID("approval")], questions=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  XCTAssertEqual(approval.frame.minX, questions.frame.minX, accuracy:2, "Needs you's cards in its column")
+  XCTAssertEqual(approval.frame.minX, questions.frame.minX, accuracy:2, "what needs you, in Working")
   XCTAssertGreaterThan(questions.frame.minY, approval.frame.maxY - 1, "one above the other")
   XCTAssertTrue(approval.frame.minX >= needs.minX - 20 && approval.frame.maxX <= needs.minX + 340, "inside it")
   capture("desk-board-wide", app)
@@ -934,8 +938,8 @@ final class HomeNavTests: XCTestCase {
   XCUIDevice.shared.orientation = .landscapeLeft
   try await Task.sleep(for:.seconds(1.5))
   deskColumn("todo",app)
-  XCTAssertTrue(deskHeader("needs-you",app).frame.minX+320 <= app.windows.firstMatch.frame.width,
-                "landscape: To do, Working and Needs you all on screen")
+  XCTAssertTrue(deskHeader("ready",app).frame.minX+320 <= app.windows.firstMatch.frame.width,
+                "landscape: To do, Working and Review all on screen")
   XCUIDevice.shared.orientation = .portrait
  }
  /// Approve in place uses the session's approval call; Open opens a session with questions.
@@ -944,13 +948,13 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let button=app.buttons[approve]
   XCTAssertTrue(button.waitForExistence(timeout:20)); button.tap()
-  XCTAssertTrue(button.waitForNonExistence(timeout:8), "approved, it leaves Needs you")
+  XCTAssertTrue(button.waitForNonExistence(timeout:8), "approved, it leaves Working")
   let calls=try await deskCalls()
   XCTAssertEqual(calls.last?["action"] as? String, "decide")
   XCTAssertEqual(calls.last?["decision"] as? String, "approved")
   XCTAssertEqual(calls.last?["item"] as? String, deskID("approval").lowercased())
   XCTAssertEqual(calls.last?["chat"] as? String, uuid("SDHQ").lowercased(), "through the session's approval endpoint")
-  XCTAssertEqual(deskCounts(app)[2], "Needs you, 1")
+  XCTAssertEqual(deskCounts(app)[1], "Working, 3")
   capture("desk-approved", app)
   app.buttons["desk-open-"+deskID("questions")].tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Tracker Trapper."].waitForExistence(timeout:10), "Open opens the session")
@@ -965,9 +969,10 @@ final class HomeNavTests: XCTestCase {
   let bar=app.tabBars.firstMatch.frame.minY
   for _ in 0..<4 { app.swipeUp() }
   try await Task.sleep(for:.seconds(1))
-  let open=app.buttons["desk-open-"+deskID("questions")]
-  XCTAssertTrue(open.exists)
-  XCTAssertLessThanOrEqual(open.frame.maxY, bar, "Needs you's last button ends above the tab bar (\(open.frame.maxY) vs \(bar))")
+  let cards=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","desk-working-")).allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 }
+  let open=cards.max { $0.frame.maxY < $1.frame.maxY }
+  XCTAssertNotNil(open)
+  if let open { XCTAssertLessThanOrEqual(open.frame.maxY, bar, "Working's last card ends above the tab bar (\(open.frame.maxY) vs \(bar))") }
   capture("desk-scrolled-end", app)
   deskColumn("todo",app)
   for _ in 0..<4 { app.swipeUp() }
@@ -991,7 +996,7 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let button=app.buttons["desk-allow-session-"+deskID("approval")]
   XCTAssertTrue(button.waitForExistence(timeout:20)); reveal(button, app); button.tap()
-  XCTAssertTrue(button.waitForNonExistence(timeout:8), "allowed for the session, it leaves Needs you")
+  XCTAssertTrue(button.waitForNonExistence(timeout:8), "allowed for the session, it leaves Working")
   let calls=try await deskCalls()
   XCTAssertEqual(calls.last?["action"] as? String, "decide")
   XCTAssertEqual(calls.last?["decision"] as? String, "approvedForSession", "the decision goes along")
@@ -1274,19 +1279,20 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let empty=app.staticTexts["desk-empty-todo"]
   XCTAssertTrue(empty.waitForExistence(timeout:20)); XCTAssertEqual(empty.label, "Nothing waiting to start.")
-  XCTAssertEqual(deskCounts(app), ["To do, 0","Working, 2","Needs you, 0","Review, 0","Done, 0"])
+  XCTAssertEqual(deskCounts(app), ["To do, 0","Working, 2","Review, 0","Done, 0"])
   if deskPhone(app) {
    XCTAssertTrue(app.buttons["desk-tab-todo"].isSelected, "nothing needs you: opens on To do")
-   app.buttons["desk-tab-needs-you"].tap()
-   XCTAssertEqual(app.staticTexts["desk-empty-needs-you"].label, "Nothing needs you.")
+   XCTAssertFalse(app.buttons["desk-tab-needs-you"].exists, "no Needs you tab")
+   app.buttons["desk-tab-ready"].tap()
+   XCTAssertEqual(app.staticTexts["desk-empty-ready"].label, "Nothing finished to mark complete.")
    app.buttons["desk-tab-working"].tap()
    XCTAssertTrue(app.buttons["desk-working-"+deskID("Galley")].waitForExistence(timeout:5) && !app.staticTexts["desk-empty-working"].exists, "Working has its cards")
   } else {
-   XCTAssertTrue(app.staticTexts["desk-empty-needs-you"].exists && app.staticTexts["desk-empty-ready"].exists && !app.staticTexts["desk-empty-working"].exists)
+   XCTAssertTrue(app.staticTexts["desk-empty-ready"].exists && !app.staticTexts["desk-empty-working"].exists)
   }
   capture("desk-calm", app)
  }
- /// Swipe a Needs-you card left: Silence shows, and tapping it takes the card off the Desk;
+ /// Swipe a card that needs you left: Silence shows, and tapping it takes the card off the Desk;
  /// the Mac is asked to silence it (its session still waits). Swiped all the way, it goes at once.
  @MainActor func testDeskSilence() async throws {
   try await fixture("reset")
@@ -1305,25 +1311,25 @@ final class HomeNavTests: XCTestCase {
   try await Task.sleep(for:.milliseconds(400))
   capture("desk-silence-revealed", app)
   silence.tap()
-  XCTAssertTrue(card.waitForNonExistence(timeout:8), "silenced, it leaves Needs you")
+  XCTAssertTrue(card.waitForNonExistence(timeout:8), "silenced, it leaves Working")
   var calls=try await deskCalls()
   XCTAssertEqual(calls.last?["action"] as? String, "silence")
   let body=calls.last?["body"] as? [String:Any]
   XCTAssertEqual((body?["id"] as? String)?.uppercased(), deskID("approval"))
   XCTAssertEqual((body?["chatID"] as? String)?.uppercased(), uuid("SDHQ"))
   XCTAssertEqual(body?["text"] as? String, "Run wrangler deploy to publish the new cache rules?")
-  XCTAssertEqual(deskCounts(app)[2], "Needs you, 1", "the count goes down")
-  // A few seconds to take it back, and a quiet "1 silenced" row at the foot of Needs you.
+  XCTAssertEqual(deskCounts(app)[1], "Working, 3", "the count goes down")
+  // A few seconds to take it back, and a quiet "1 silenced" row at the foot of Working.
   let undo=app.buttons["desk-undo-silence"]
   XCTAssertTrue(undo.waitForExistence(timeout:5), "Undo after silencing")
   XCTAssertTrue(app.buttons["desk-silenced-row"].waitForExistence(timeout:5) && app.buttons["desk-silenced-row"].label.contains("1 silenced"), "1 silenced, listed")
   capture("desk-silenced", app)
   undo.tap()
-  XCTAssertTrue(card.waitForExistence(timeout:8), "undone, it's back in Needs you")
+  XCTAssertTrue(card.waitForExistence(timeout:8), "undone, it's back in Working")
   calls=try await deskCalls()
   XCTAssertEqual(calls.last?["action"] as? String, "unsilence")
   XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("approval"))
-  XCTAssertEqual(deskCounts(app)[2], "Needs you, 2")
+  XCTAssertEqual(deskCounts(app)[1], "Working, 4")
   XCTAssertTrue(app.buttons["desk-silenced-row"].waitForNonExistence(timeout:5), "nothing silenced: no row")
   // All the way across: it only shows Silence; nothing is silenced without a tap.
   let questions=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
@@ -1338,7 +1344,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(sentSoFar.filter { $0["action"] as? String == "silence" }.count, 1, "no silence was sent")
   revealed.tap()
   XCTAssertTrue(questions.waitForNonExistence(timeout:8), "tapped, it's silenced")
-  XCTAssertTrue(app.buttons["desk-tab-needs-you"].isSelected, "the column stays where it was")
+  XCTAssertTrue(app.buttons["desk-tab-working"].isSelected, "the column stays where it was")
   calls=try await deskCalls()
   XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("questions"))
   // The silenced list: Unsilence puts it back.
@@ -1352,7 +1358,7 @@ final class HomeNavTests: XCTestCase {
   let lastCall=try await deskCalls().last
   XCTAssertEqual(lastCall?["action"] as? String, "unsilence")
  }
- /// Long-press a Needs-you card: Silence is in its menu too.
+ /// Long-press a card that needs you: Silence is in its menu too.
  @MainActor func testDeskSilenceMenu() async throws {
   try await fixture("reset")
   let app=deskApp(); app.launch()
@@ -1385,7 +1391,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.descendants(matching:.any)["desk-ready-"+magnets].waitForNonExistence(timeout:8), "completed, it leaves Ready")
   var call=try await deskCalls().last
   XCTAssertEqual(call?["action"] as? String, "complete"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), magnets)
-  XCTAssertEqual(deskCounts(app)[3], "Review, 1"); XCTAssertEqual(deskCounts(app)[4], "Done, 2", "and goes to Done")
+  XCTAssertEqual(deskCounts(app)[2], "Review, 1"); XCTAssertEqual(deskCounts(app)[3], "Done, 2", "and goes to Done")
   let card=app.descendants(matching:.any)["desk-ready-"+chatterbox]
   if deskPhone(app) {
    // A partial swipe shows Complete; a full one completes.
@@ -1403,7 +1409,7 @@ final class HomeNavTests: XCTestCase {
    XCTAssertTrue(app.staticTexts["desk-empty-ready"].waitForExistence(timeout:5), "nothing left in Ready, and it says so")
    call=try await deskCalls().last
    XCTAssertEqual(call?["action"] as? String, "complete"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), chatterbox)
-   XCTAssertEqual(deskCounts(app)[4], "Done, 3")
+   XCTAssertEqual(deskCounts(app)[3], "Done, 3")
   }
   // Reopen, from Done.
   deskColumn("done",app)
@@ -1430,7 +1436,7 @@ final class HomeNavTests: XCTestCase {
   let body=call?["body"] as? [String:Any]
   XCTAssertEqual((body?["id"] as? String)?.uppercased(), uuid("Chatterbox")); XCTAssertEqual((body?["chatID"] as? String)?.uppercased(), uuid("Chatterbox"))
   XCTAssertEqual(body?["text"] as? String, "Shipped the Next Steps plugin and the new message box.")
-  XCTAssertEqual(deskCounts(app)[4], "Done, 1", "not completed")
+  XCTAssertEqual(deskCounts(app)[3], "Done, 1", "not completed")
  }
  // MARK: Automations (MobileAutomations.swift)
 
@@ -1576,7 +1582,7 @@ final class HomeNavTests: XCTestCase {
    for _ in 0..<4 where !button.isHittable {
     let visible=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","desk-tab-")).allElementsBoundByIndex.first { $0.isHittable }
     guard let visible else { XCTFail("Desk tabs are missing"); return }
-    let window=app.windows.firstMatch, left=["todo","working","needs-you"].contains(id)
+    let window=app.windows.firstMatch, left=["todo","working","on-hold"].contains(id)
     let origin=window.coordinate(withNormalizedOffset:.zero)
     origin.withOffset(CGVector(dx:window.frame.width*(left ? 0.25 : 0.8),dy:visible.frame.midY))
      .press(forDuration:0.05,thenDragTo:origin.withOffset(CGVector(dx:window.frame.width*(left ? 0.8 : 0.25),dy:visible.frame.midY)),withVelocity:.slow,thenHoldForDuration:0.2)
@@ -1644,12 +1650,12 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(held(deskID("banner")).waitForExistence(timeout:8)); capture("desk-on-hold-todo",app)
   resumeHeld(deskID("banner"))
   XCTAssertTrue(app.buttons["desk-start-"+deskID("banner")].waitForExistence(timeout:8),"unstarted task returns to To do")
-  select("needs-you")
+  select("working")
   let question=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
   putOnHold(question)
   XCTAssertTrue(held(questionTask).waitForExistence(timeout:8))
   resumeHeld(questionTask)
-  XCTAssertTrue(question.waitForExistence(timeout:8),"idle question returns to Needs you")
+  XCTAssertTrue(question.waitForExistence(timeout:8),"idle question returns to Working")
   let calls=try await deskCalls()
   // Four by long-press, one by the Review card's On Hold button, each resumed (one by Open).
   XCTAssertEqual(calls.filter { $0["action"] as? String == "hold" }.count,5)
@@ -2035,7 +2041,7 @@ final class HomeNavTests: XCTestCase {
   return phone.exists ? phone : app.buttons.matching(NSPredicate(format:"label == %@","Desk")).firstMatch
  }
  var approve: String { "desk-allow-"+deskID("approval") }
- static let deskColumns=["todo","working","needs-you","ready","done"]
+ static let deskColumns=["todo","working","ready","done"]
  /// The board one column at a time, under tabs (a phone), rather than side by side.
  @MainActor func deskPhone(_ app:XCUIApplication) -> Bool { app.buttons["desk-tab-todo"].exists }
  /// A column's header, side by side (wide).
@@ -2982,8 +2988,8 @@ final class HomeNavTests: XCTestCase {
    if app.buttons["desk-place-option-Geekify"].waitForExistence(timeout:8) { try await uxShot("desk-change-place", app) }
    uxDismiss(app)
   }
-  // A Needs-you card swiped left: Silence (a phone; wide, a sideways drag scrolls the board).
-  deskColumn("needs-you",app)
+  // A card that needs you swiped left: Silence (a phone; wide, a sideways drag scrolls the board).
+  deskColumn("working",app)
   let card=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
   if card.waitForExistence(timeout:5) {
    card.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
