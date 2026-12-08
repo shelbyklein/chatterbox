@@ -627,8 +627,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
    back=[w for w in DESK_SILENCED if match(w)];DESK_SILENCED=[w for w in DESK_SILENCED if not match(w)]
    DESK_WAITING=sorted(DESK_WAITING+back,key=lambda w:0 if w['kind']=='approval' else 1);DESK_REVISION+=1
    return self.reply(desk())
-  if self.path in ('/v1/desk/complete','/v1/desk/reopen'):
-   # Mark complete: from Ready to Done (archived). Reopen: out of Done, ready again.
+  if self.path in ('/v1/desk/complete','/v1/desk/reopen','/v1/desk/dismiss-done'):
+   # Mark complete: from Ready to Done (archived). Reopen: out of Done, ready again. Dismiss: off Done.
    action=self.path.rsplit('/',1)[1];chat=body.get('chatID','').lower()
    DESK_CALLS.append({'action':action,'body':body})
    if action=='complete':
@@ -636,11 +636,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if not item:return self.reply({'error':'That session is gone.'},404)
     DESK_READY=[r for r in DESK_READY if r['id'].lower()!=chat]
     DESK_DONE=[{k:v for k,v in item.items() if k not in ('text','finishedAt')}|{'completedAt':stamp()}]+DESK_DONE
+   elif action=='dismiss-done':
+    item=next((d for d in DESK_DONE if d['id'].lower()==chat),None)
+    if not item:return self.reply({'error':'That completed card is already gone.'},404)
+    DESK_DONE=[d for d in DESK_DONE if d['id'].lower()!=chat]
    else:
     item=next((d for d in DESK_DONE if d['id'].lower()==chat),None)
     if not item:return self.reply({'error':'That session is gone.'},404)
     DESK_DONE=[d for d in DESK_DONE if d['id'].lower()!=chat]
     DESK_READY=[{k:v for k,v in item.items() if k!='completedAt'}|{'text':'Reopened.','finishedAt':stamp()}]+DESK_READY
+   DESK_REVISION+=1;return self.reply(desk())
+  if self.path=='/v1/desk/clear-done':
+   DESK_CALLS.append({'action':'clear-done','body':body})
+   ids={i.lower() for i in (body.get('ids') or [])}
+   DESK_DONE=[d for d in DESK_DONE if d['id'].lower() not in ids] if ids else []
    DESK_REVISION+=1;return self.reply(desk())
   if self.path.startswith('/v1/desk/') and self.path.endswith(('/start','/ignore')):
    id=self.path.split('/')[3].lower();action=self.path.rsplit('/',1)[1]

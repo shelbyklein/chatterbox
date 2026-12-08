@@ -1478,6 +1478,20 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(reopen.waitForNonExistence(timeout:8), "reopened, it leaves Done")
   call=try await deskCalls().last
   XCTAssertEqual(call?["action"] as? String, "reopen"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), crystal)
+  // Dismiss a single Done card, then clear the rest.
+  let dismissBtn=app.buttons["desk-dismiss-"+magnets]
+  XCTAssertTrue(dismissBtn.waitForExistence(timeout:5), "Done card has a Dismiss button")
+  dismissBtn.tap()
+  XCTAssertTrue(dismissBtn.waitForNonExistence(timeout:8), "dismissed, it leaves Done")
+  call=try await deskCalls().last
+  XCTAssertEqual(call?["action"] as? String, "dismiss-done"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), magnets)
+  let clearDone=app.buttons["desk-clear-done"]
+  if clearDone.waitForExistence(timeout:3) {
+   clearDone.tap()
+   XCTAssertTrue(app.staticTexts["desk-empty-done"].waitForExistence(timeout:8), "Clear Done empties the Done column")
+   call=try await deskCalls().last
+   XCTAssertEqual(call?["action"] as? String, "clear-done")
+  }
  }
  /// Long-press a ready card: Open, Mark Complete and Silence (off the board, not archived).
  @MainActor func testDeskReadySilence() async throws {

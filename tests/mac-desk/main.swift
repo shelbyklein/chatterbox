@@ -232,6 +232,16 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
             model.sessions.first { $0.id == chat }?.record.archivedAt = nil
             service.revision += 1
             return try JSON.value(service)
+        case "dismissDone":
+            let target = body["chatID"]?.string.flatMap(UUID.init(uuidString:)) ?? id
+            service.done?.removeAll { $0.id == target }
+            service.revision += 1
+            return try JSON.value(service)
+        case "clearDone":
+            let ids = Set((body["ids"]?.array ?? []).compactMap { $0.string.flatMap(UUID.init(uuidString:)) })
+            if ids.isEmpty { service.done = [] } else { service.done?.removeAll { ids.contains($0.id) } }
+            service.revision += 1
+            return try JSON.value(service)
         case "silence":
             // As the service does: a reply it lists, or an approval in the session, goes to silenced.
             let chat = body["chatID"]?.string.flatMap(UUID.init(uuidString:))
@@ -443,7 +453,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     }
     check(inside("request:\(badge.id)", "todo") && inside("working:\(sdhq.id)", "working") && inside("needs:\(approvalID)", "working")
           && inside("ready:\(proofs.id)", "ready") && inside("done:\(flyers.id)", "done"), "each card in its column")
-    check(["ignore:\(badge.id)", "allow:\(approvalID)", "allowSession:\(approvalID)", "deny:\(approvalID)", "command:\(approvalID)", "open:\(approvalID)", "silence:\(approvalID)", "complete:\(proofs.id)", "readySilence:\(proofs.id)", "reopen:\(flyers.id)"]
+    check(["ignore:\(badge.id)", "allow:\(approvalID)", "allowSession:\(approvalID)", "deny:\(approvalID)", "command:\(approvalID)", "open:\(approvalID)", "silence:\(approvalID)", "complete:\(proofs.id)", "readySilence:\(proofs.id)", "reopen:\(flyers.id)", "dismissDone:\(flyers.id)", "clearDone"]
             .allSatisfy { key in frame(key).map { button in columns.contains { $0.minX <= button.minX && button.maxX <= $0.maxX } } ?? false },
           "every card's buttons stay inside its column")
     if let deskEntry = MacHomeDebug.entries["desk"], let pinned = MacHomeDebug.entries["pinned"] {
@@ -584,6 +594,11 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     try await click("reopen:\(proofs.id)")
     check(sent.last == ["action": "reopen", "chatID": .string(proofs.id.uuidString)], "Reopen sends reopen with the session")
     check(!desk.sections(in: model).done.contains { $0.id == proofs.id } && proofs.record.archivedAt == nil, "a reopened session leaves Done")
+    // Dismiss a Done card: {action: dismissDone, id}; leaves Done while its session stays archived.
+    try await click("dismissDone:\(flyers.id)")
+    check(sent.last == ["action": "dismissDone", "id": .string(flyers.id.uuidString)], "Dismiss sends dismissDone with the card id")
+    check(!desk.sections(in: model).done.contains { $0.id == flyers.id } && flyers.record.archivedAt != nil,
+          "a dismissed Done card leaves Done without unarchiving its session")
     // Silence a ready session: its id and what it said; off Ready until something new happens.
     try await click("readySilence:\(lid.id)")
     check(sent.last == ["action": "silence", "chatID": .string(lid.id.uuidString), "id": .string(lid.id.uuidString),

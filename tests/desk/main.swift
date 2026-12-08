@@ -1475,6 +1475,45 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "desk list --mine filters inventory strictly to the Assistant's scope")
     desk.autoStartOverride = autoBeforeTrack
 
+    // Dismissing individual Done cards and clearing the Done column (keeps archived sessions and source dedup).
+    let dismissTaskA = try desk.add(.init(text: "Dismissable ClickUp card", origin: "clickup:dismiss_abc123"), source: "you")
+    let dismissTaskB = try desk.add(.init(text: "Second completed card"), source: "you")
+    let dismissTaskC = try desk.add(.init(text: "Third completed card"), source: "you")
+    try desk.markDone(dismissTaskA.id)
+    try desk.markDone(dismissTaskB.id)
+    try desk.markDone(dismissTaskC.id)
+    let doneBeforeDismiss = desk.snapshot().done ?? []
+    try check(doneBeforeDismiss.contains { $0.id == dismissTaskA.id } && doneBeforeDismiss.contains { $0.id == dismissTaskB.id } && doneBeforeDismiss.contains { $0.id == dismissTaskC.id },
+              "completed tasks appear in Done before dismissal")
+    let afterDismissA = try deskOf(call("POST", "/v1/desk/dismiss-done", try encode(Companion.DeskSessionRequest(chatID: dismissTaskA.id))))
+    try check(!(afterDismissA.done ?? []).contains { $0.id == dismissTaskA.id } && (afterDismissA.done ?? []).contains { $0.id == dismissTaskB.id },
+              "POST /v1/desk/dismiss-done hides only the dismissed card from Done")
+    try check(call("POST", "/v1/desk/dismiss-done", try encode(Companion.DeskSessionRequest(chatID: dismissTaskA.id))).status == 404,
+              "dismissing an already-dismissed card returns 404")
+    // Source dedup still prevents re-importing the dismissed ClickUp task during the 7-day window.
+    let reimported = try desk.add(.init(text: "Dismissable ClickUp card", origin: "clickup:dismiss_abc123"), source: "claude")
+    try check(reimported.id == dismissTaskA.id && !desk.snapshot().incoming.contains { $0.id == dismissTaskA.id } && !(desk.snapshot().done ?? []).contains { $0.id == dismissTaskA.id },
+              "dismissed source-linked card is not re-imported to To do or Done")
+    // Filtered clear-done dismisses only the specified IDs; unfiltered clear-done clears the rest.
+    let afterFilteredClear = try deskOf(call("POST", "/v1/desk/clear-done", try encode(Companion.DeskClearDoneRequest(ids: [dismissTaskB.id]))))
+    try check(!(afterFilteredClear.done ?? []).contains { $0.id == dismissTaskB.id } && (afterFilteredClear.done ?? []).contains { $0.id == dismissTaskC.id },
+              "POST /v1/desk/clear-done with ids dismisses only the matching Done cards")
+    let afterClearAll = try deskOf(call("POST", "/v1/desk/clear-done", Data("{}".utf8)))
+    try check((afterClearAll.done ?? []).isEmpty, "POST /v1/desk/clear-done clears all remaining Done cards")
+    // Socket dismissDone on an archived session keeps the session archived; unarchiving clears dismissedAt.
+    let dismissChatTask = try desk.add(.init(text: "Archived session dismiss test"), source: "you")
+    let dismissChat = try desk.start(dismissChatTask.id, .init(place: DeskStore.loose))
+    dismissChat.isRunning = false
+    try desk.complete(dismissChat.id)
+    try check((desk.snapshot().done ?? []).contains { $0.id == dismissChat.id }, "completed session enters Done")
+    let sockDismissed = try desk.operation(["action": "dismissDone", "id": .string(dismissChat.id.uuidString)], agent: false).decode(Companion.Desk.self)
+    try check(!(sockDismissed.done ?? []).contains { $0.id == dismissChat.id } && dismissChat.record.archivedAt != nil,
+              "socket dismissDone hides the card while leaving its session archived")
+    dismissChat.setArchived(false)
+    _ = desk.snapshot()
+    try check(desk.tasks.first { $0.id == dismissChatTask.id }?.dismissedAt == nil,
+              "unarchiving a dismissed task's session clears dismissedAt")
+
     partialCLI.isRunning = false
     sourceRun.isRunning = false
     invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false
