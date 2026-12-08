@@ -252,7 +252,8 @@ import CoreFoundation
                 }
                 let start = r.body["limit"]?.int.map { max(0, end - max(40,min(500,$0))) } ?? 0
                 record.items = Array(s.items[start..<end])
-                result=try .value(RuntimeChatState(record:record,running:s.isRunning,revision:runtime.state.revisions[s.id.uuidString] ?? 0,draft:RuntimeDraft(text:s.draft,attachments:s.draftAttachments),totalCount:s.items.count,pendingItems:s.pendingRequests,queuedItems:s.queuedItems,summary:runtime.navigationSnapshot(s).summary,historyStart:start))
+                let turns = RuntimeTurnSummary.turns(in: s.items)
+                result=try .value(RuntimeChatState(record:record,running:s.isRunning,revision:runtime.state.revisions[s.id.uuidString] ?? 0,draft:RuntimeDraft(text:s.draft,attachments:s.draftAttachments),totalCount:s.items.count,pendingItems:s.pendingRequests,queuedItems:s.queuedItems,summary:runtime.navigationSnapshot(s).summary,historyStart:start,turns:turns))
             case "restartThread":
                 let s = try chat(r.body)
                 if s.awaitingHostResume { try await runtime.waitForHostResume(s) }

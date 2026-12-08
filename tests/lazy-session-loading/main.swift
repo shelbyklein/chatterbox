@@ -117,7 +117,12 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
     _ = try await RuntimeClient.shared.request("send", body: ["chatID": .string(backgroundID.uuidString), "text": "hold"])
     try await wait("background working status arrives without loading messages") { background.isRunning && background.items.isEmpty }
     _ = try await RuntimeClient.shared.request("stop", body: ["chatID": .string(backgroundID.uuidString)])
-    try await wait("completion updates unread Activity without loading messages") { !background.isRunning && background.items.isEmpty && Attention.shared.unread.contains(backgroundID) }
+    try await wait("stopping clears working status without marking unread or loading messages") { !background.isRunning && background.items.isEmpty && !Attention.shared.unread.contains(backgroundID) }
+    _ = try await RuntimeClient.shared.request("send", body: ["chatID": .string(backgroundID.uuidString), "text": "approval"])
+    try await wait("background approval arrives without loading messages") { background.isRunning && background.items.isEmpty && !background.pendingRequests.isEmpty }
+    let approvalID = background.pendingRequests.first!.id
+    _ = try await RuntimeClient.shared.request("approve", body: ["chatID": .string(backgroundID.uuidString), "itemID": .string(approvalID.uuidString), "decision": "approved"])
+    try await wait("natural completion updates unread Activity without loading messages") { !background.isRunning && background.items.isEmpty && Attention.shared.unread.contains(backgroundID) }
 
     model.retainTranscript(background)
     try await wait("another visible window can hydrate its chat") { background.transcriptLoaded }
@@ -194,15 +199,17 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
         }
         try await Task.sleep(for: .milliseconds(350))
     }
+    try check(visible.allTurns.count == 448, "turn index lists every turn before earlier history is loaded")
     let initialHeight = scroll.documentView!.frame.height
     scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
     try await Task.sleep(for: .seconds(1))
     try check(visible.items.count == 40 && abs(scroll.documentView!.frame.height - initialHeight) < 1,
         "reaching the top neither fetches nor reveals older history")
-    for _ in 0..<3 {
+    // 40 held items = 20 turns; initial window shows 6 turns (12 rows), leaving 14 held turns before fetching more.
+    for _ in 0..<14 {
         try await pressHistory()
     }
-    try check(visible.items.count == 40, "explicit clicks reveal already held rows before fetching more")
+    try check(visible.items.count == 40, "explicit clicks reveal already held turns one prompt/response at a time before fetching more")
     try await pressHistory()
     try await wait("explicit click fetches just one forty-item chunk") { visible.items.count == 80 && !visible.transcriptLoading }
     try check(visible.transcriptStart == 820, "UI history request preserves the recent tail")
