@@ -153,6 +153,8 @@ automations_reset()
 SENT={}
 # Which of a chat's sent messages asked to be queued (index into SENT[id]): shown as queued.
 QUEUED={}
+# /test/tall-question: Tracker Trapper asks three questions at once (the question card's height).
+TALL_QUESTION=False
 RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
 PRESSURE=None
 def pressure(level):
@@ -222,6 +224,8 @@ def reset():
  global PINNED
  PINNED[:]=['Loose chat','SDHQ']
  SENT.clear();QUEUED.clear()
+ global TALL_QUESTION
+ TALL_QUESTION=False
  global RUNNING,REMOVED,ACTIVITY,READS,STARTED,FAIL,MUTATIONS,RENAMES,PROMOTIONS,BRIEFS,LIST_DELAY
  RUNNING=['Galley','Coach Archie'];REMOVED=set();ACTIVITY=[];READS=0
  STARTED=datetime.datetime.now(datetime.timezone.utc).isoformat();FAIL=False;MUTATIONS=[];RENAMES={};PROMOTIONS={};BRIEFS={};LIST_DELAY=0
@@ -301,6 +305,13 @@ def detail(id):
   {'id':cid('magnet-proof'),'name':'Magnet proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PROOF)},
   {'id':cid('magnet-photo'),'name':'magnet-photo.png','mediaType':'image/png','isImage':True,'revision':'1'},
   {'id':cid('magnet-photo-2'),'name':'magnet-photo-2.png','mediaType':'image/png','isImage':True,'revision':'1'}],'isQueued':False})
+ if TALL_QUESTION and s['title']=='Tracker Trapper':
+  def q(qid,header,question,labels):
+   return {'id':qid,'header':header,'question':question,'options':[{'label':l,'detail':'Why you might pick '+l.lower()+': a sentence long enough to wrap onto a second line.'} for l in labels],'multiSelect':False,'isSecret':False}
+  items.append({'id':cid('tall-question'),'kind':'questions','text':'Three questions','isStreaming':False,'isCommentary':False,'isPending':True,'attachments':[],'isQueued':False,
+   'questions':[q('style','Style','Which progress style for the menu bar?',['Ring','Bar','Dots']),
+                q('color','Color','Which color should it use while working?',['Accent','Green','Orange','Gray']),
+                q('motion','Motion','How should it move when a reply finishes?',['Pulse once','Fade','Nothing'])]})
  # A reply with a 3D model (an STL) to preview.
  if s['title']=='Crystal concept':items.append({'id':cid('model-reply'),'kind':'assistant','text':'The crystal stand is ready.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[{'id':cid('model-file'),'name':'stand.stl','mediaType':'application/octet-stream','isImage':False}],'isQueued':False})
  if RICH and s['title'] in RICH_ITEMS:
@@ -477,6 +488,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    subprocess.run(['xcrun','simctl','ui',sim,'appearance',body.get('value','dark')],check=True)
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
+  if self.path=='/test/tall-question':
+   global TALL_QUESTION
+   TALL_QUESTION=True;return self.reply({'ok':True})
   if self.path=='/test/tasks':tasks_reset(True);DESK_REVISION+=1;return self.reply({'ok':True})
   global DESK_LINKED,DESK_HOLD_ENABLED,DESK_HELD,DESK_HELD_RECORDS
   if self.path=='/test/desk-hold':

@@ -2409,6 +2409,29 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.press(forDuration:1)
   XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout:5), "saved pins survive replacing the tab")
  }
+ /// A question waiting on you takes the message box's place, as tall as its questions need
+ /// (Shelby, 2026-12-08: it was capped at about half the screen and cut off).
+ @MainActor func testQuestionCardHeight() async throws {
+  try await fixture("reset"); try await fixture("tall-question")
+  let app=deskApp(); app.launch()
+  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
+  deskColumn("working",app)
+  let open=app.buttons["desk-open-"+deskID("questions")]
+  XCTAssertTrue(open.waitForExistence(timeout:8)); reveal(open, app); open.tap()
+  let card=app.descendants(matching:.any)["active-question-composer"]
+  XCTAssertTrue(card.waitForExistence(timeout:10), "the question takes the message box's place")
+  try await Task.sleep(for:.milliseconds(800))
+  capture("question-card-tall", app)
+  // Three questions are taller than the screen: the card takes nearly all of it (it was capped
+  // at about half) and scrolls inside to the last option.
+  let window=app.windows.firstMatch.frame
+  XCTAssertGreaterThan(card.frame.height, window.height * 0.7, "the room its questions need (\(card.frame.height) of \(window.height))")
+  XCTAssertLessThanOrEqual(card.frame.maxY, window.maxY + 1, "on screen")
+  let last=card.buttons.matching(NSPredicate(format:"label BEGINSWITH %@","Nothing")).firstMatch
+  for _ in 0..<6 where !(last.exists && last.isHittable) { card.swipeUp() }
+  XCTAssertTrue(last.isHittable, "the last option, scrolled to inside the card")
+  capture("question-card-scrolled", app)
+ }
  /// One queued prompt: the card's header has no ⋯ (Shelby, 2026-12-08); expanded, the ⋯ sits
  /// beside the prompt, as every queued row's does.
  @MainActor func testQueuedSinglePrompt() async throws {
