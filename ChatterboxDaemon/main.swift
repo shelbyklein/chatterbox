@@ -75,6 +75,7 @@ Task { @MainActor in
         RuntimeHooks.sourceCheckComplete={DeskStore.shared.sourceCheckResult($0)?.complete == true}
         RuntimeHooks.clearSourceCheck={DeskStore.shared.clearSourceCheck($0)}
         RuntimeHooks.assistantRunEnded={DeskStore.shared.recordAssistantRunEnded(assistantID:$0,runSessionID:$1,summary:$2)}
+        RuntimeHooks.assistantTell={try DeskStore.shared.prepareAssistantDelegation(assistantID:$0,to:$1)}
         RuntimeHooks.turnEnded={session in
             NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands);session.automaticTurn=false
             // A sidequest's answer goes back once the turn has settled.

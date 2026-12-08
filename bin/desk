@@ -354,6 +354,8 @@ def main():
             print(json.dumps(desk, ensure_ascii=False))
             return
         inventory = desk.get("tasks", desk.get("incoming", []))
+        threads = desk.get("threads") or []
+        thread_by_id = {t.get("id"): t for t in threads if t.get("id")}
         if not inventory:
             print("No tasks on the Desk.")
         for r in inventory:
@@ -363,15 +365,40 @@ def main():
             origin = r.get("origin")
             if origin:
                 note += f" (source {origin.get('kind')}:{origin.get('id')}" + (f", {origin['status']}" if origin.get("status") else "") + ")"
+            chat_ref = r.get("chatID")
+            thread_info = thread_by_id.get(chat_ref) if chat_ref else None
             if r.get("completedAt"):
                 state = "done"
             elif r.get("heldAt"):
                 state = "waiting for response" if r.get("heldReason") == "response" else "on hold"
-            elif r.get("chatID"):
-                state = "linked to thread"
+            elif chat_ref:
+                if thread_info:
+                    state = f'linked to thread "{thread_info.get("title")}" ({chat_ref})'
+                else:
+                    state = f"linked to thread {chat_ref}"
             else:
                 state = "to do"
             print(f"- {r.get('text')} [{state}; {place}; from {r.get('source')}; task {r.get('id')}]{goal}{note}")
+        if threads:
+            active_threads = [t for t in threads if not t.get("archived")]
+            past_threads = [t for t in threads if t.get("archived")]
+            if active_threads:
+                print("\nActive threads in scope:")
+                for t in active_threads:
+                    flags = []
+                    if t.get("running"):
+                        flags.append("working")
+                    if t.get("waitingOnYou"):
+                        flags.append("waiting on Shelby")
+                    if t.get("taskID"):
+                        flags.append(f"task {t['taskID']}")
+                    meta = f" [{'; '.join(flags)}]" if flags else ""
+                    print(f"- {t.get('title')} ({t.get('id')}){meta}")
+            if past_threads:
+                print("\nPast (archived) threads in scope:")
+                for t in past_threads[:20]:
+                    task_note = f" [task {t['taskID']}]" if t.get("taskID") else ""
+                    print(f"- {t.get('title')} ({t.get('id')}){task_note}")
     else:
         for p in service.request("desk", {"action": "places"}) or []:
             detail = f" — {p['detail']}" if p.get("detail") else ""

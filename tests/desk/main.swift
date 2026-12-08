@@ -1438,6 +1438,15 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let archeryMem = DeskMemory.forAssistant(archeryAssistant.id)
     try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("instructions.md").path),
               "creating a Desk Assistant seeds its isolated memory instructions.md")
+    try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("projects.md").path),
+              "creating a Desk Assistant seeds projects.md for current and past projects")
+    try check(archeryMem.promptText().contains("--- projects.md ---") && archeryMem.promptText().contains("## Current Projects") && archeryMem.promptText().contains("## Past Projects"),
+              "DeskMemory.promptText injects projects.md into every Assistant run")
+    let runPrompt = ProjectAutomations.assistantRunInstructions("Check ClickUp and Outlook.", title: "Daily sweep", assistant: archeryAssistant, memory: archeryMem, manual: false)
+    try check(runPrompt.contains("projects.md") && runPrompt.contains("tell \"<CHAT_ID>\""),
+              "Assistant run instructions guide projects.md updates and thread delegation")
+    try check(Prompts.fullInstructions(.neutral, backend: .claude, projectFolder: nil, assistantID: archeryAssistant.id).contains("projects.md"),
+              "Assistant persistent chat system instructions include its projects.md memory folder")
     try check(runtime.sessions.first { $0.id == archeryAssistant.sessionID }?.record.assistantID == archeryAssistant.id,
               "Assistant session carries assistantID for env injection and sidebar tucking")
     // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
@@ -1468,11 +1477,57 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let quietRun = desk.recordAssistantRunEnded(assistantID: playcaseAssistant.id, runSessionID: UUID(), summary: "No changes.")
     try check(!quietRun && desk.assistant(id: playcaseAssistant.id)?.lastSummary == "No changes",
               "recordAssistantRunEnded stays quiet when nothing changed")
-    // --mine scope filter returns only that Assistant's scope.
+    // --mine scope filter returns only that Assistant's scope, plus active & archived threads in scope.
+    let archeryActive = try model.newChat(in: archeryStudio)
+    archeryActive.setTitle("2026 JOAD Handbook")
+    let archeryArchived = try model.newChat(in: archeryStudio)
+    archeryArchived.setTitle("2025 Outdoor Nationals")
+    archeryArchived.setArchived(true)
+    let playcaseActive = try model.newChat(in: playcase)
+    playcaseActive.setTitle("PlayCase Packaging")
     let mineJSON = try desk.operation(["action": "get", "mine": true, "assistantID": .string(archeryAssistant.id.uuidString)], agent: true)
     let mineTasks = (try? mineJSON["tasks"]?.decode([DeskStore.TaskRecord].self)) ?? []
+    let mineThreads = (try? mineJSON["threads"]?.decode([DeskStore.ScopeThread].self)) ?? []
     try check(mineTasks.contains { $0.id == assistantCard.id } && !mineTasks.contains { $0.text == goalTitle },
               "desk list --mine filters inventory strictly to the Assistant's scope")
+    try check(mineThreads.contains { $0.id == archeryActive.id && !$0.archived }
+              && mineThreads.contains { $0.id == archeryArchived.id && $0.archived }
+              && !mineThreads.contains { $0.id == playcaseActive.id }
+              && !mineThreads.contains { $0.id == archeryAssistant.sessionID },
+              "desk list --mine includes active and archived threads in scope and excludes out-of-scope or self sessions")
+    // Assistant delegation via tell: validates scope, attributes sender to the persistent Assistant,
+    // allows >3 delegations per sweep, blocks out-of-scope/archived targets, and records in summary.
+    let prevAssistantTell = RuntimeHooks.assistantTell
+    RuntimeHooks.assistantTell = { try desk.prepareAssistantDelegation(assistantID: $0, to: $1) }
+    defer { RuntimeHooks.assistantTell = prevAssistantTell }
+    let archeryRun = try model.newChat(in: archeryStudio)
+    archeryRun.record.assistantID = archeryAssistant.id
+    archeryRun.record.automationID = UUID()
+    archeryRun.setTitle("Automation · USAA Updates")
+    // Mark target busy so sendAutomatic queues the <session_message> cleanly without spawning Claude.
+    archeryActive.isRunning = true
+    defer { archeryActive.isRunning = false }
+    try archeryRun.tell(archeryActive, "Samantha sent v3 proof feedback for JOAD handbook.")
+    let delegatedMsg = archeryActive.record.pendingAutomaticMessages?.last
+    try check(delegatedMsg?.detail == "From \u{201C}USA Archery Assistant\u{201D}"
+              && delegatedMsg?.text.contains("from=\"USA Archery Assistant\"") == true
+              && delegatedMsg?.text.contains("session=\"\(archeryAssistant.sessionID.uuidString)\"") == true,
+              "delegated message attributes sender to persistent Assistant name and live chat ID")
+    // Out-of-scope delegation is rejected (403).
+    var crossDelegateBlocked = false
+    do { try archeryRun.tell(playcaseActive, "Wrong scope update") } catch { crossDelegateBlocked = true }
+    try check(crossDelegateBlocked, "scoped Assistant cannot delegate messages to threads outside its scope")
+    // Delegating to archived thread is rejected.
+    var archivedDelegateBlocked = false
+    do { try archeryRun.tell(archeryArchived, "Old project update") } catch { archivedDelegateBlocked = true }
+    try check(archivedDelegateBlocked, "Assistant cannot delegate to an archived thread")
+    // Delegating more than 3 times in a single sweep succeeds up to assistantTellLimitPerTurn.
+    try archeryRun.tell(archeryActive, "Second update in same sweep")
+    try archeryRun.tell(archeryActive, "Third update in same sweep")
+    try archeryRun.tell(archeryActive, "Fourth update in same sweep")
+    let hadDelegations = desk.recordAssistantRunEnded(assistantID: archeryAssistant.id, runSessionID: archeryRun.id, summary: "No changes.")
+    try check(hadDelegations && desk.assistant(id: archeryAssistant.id)?.lastSummary == "4 delegated",
+              "recordAssistantRunEnded reports delegation count even when no Desk cards changed")
     desk.autoStartOverride = autoBeforeTrack
 
     // Dismissing individual Done cards and clearing the Done column (keeps archived sessions and source dedup).
