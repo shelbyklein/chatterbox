@@ -182,17 +182,33 @@ struct ChatterboxTabs: View {
     @AppStorage("mobileChatListPage") private var tab = ChatterboxTabs.desk
     /// Chats or All, on the Chats tab.
     @AppStorage("mobileChatsScope") private var chatsScope = Page.chats.rawValue
-    private let pages = Page.allCases.filter { $0 != .all }
-    /// Resolve the removed destination before TabView can reset an unknown selection to Desk.
-    private var selectedTab: String { tab == "pinned" ? Page.activity.rawValue : tab }
+    /// Assistants opens from the Desk's top-right button so the tab bar stays at five (no More tab).
+    @State private var showingAssistants = false
+    private let pages = Page.allCases.filter { $0 != .all && $0 != .assistants }
+    /// Resolve removed destinations before TabView can reset an unknown selection to Desk.
+    private var selectedTab: String {
+        if tab == "pinned" { return Page.activity.rawValue }
+        if tab == Page.assistants.rawValue { return Self.desk }
+        return tab
+    }
 
     var body: some View {
-        TabView(selection: Binding(get: { selectedTab }, set: { tab = $0 })) {
-            MobileDeskView(onOpenAssistants: { tab = Page.assistants.rawValue })
-                .environment(\.railTab, Self.desk)
-                .tabItem { Label("Desk", systemImage: "lamp.desk") }
-                .badge(store.latestDesk.map(MobileDeskView.waiting) ?? 0)
-                .tag(Self.desk)
+        TabView(selection: Binding(get: { selectedTab }, set: { next in
+            if next == Self.desk, selectedTab == Self.desk, showingAssistants { showingAssistants = false }
+            tab = next
+        })) {
+            Group {
+                if showingAssistants {
+                    ChatListView(fixedPage: .assistants, isSelected: selectedTab == Self.desk && showingAssistants,
+                                 onBack: { showingAssistants = false })
+                } else {
+                    MobileDeskView(onOpenAssistants: { showingAssistants = true })
+                }
+            }
+            .environment(\.railTab, Self.desk)
+            .tabItem { Label("Desk", systemImage: "lamp.desk") }
+            .badge(store.latestDesk.map(MobileDeskView.waiting) ?? 0)
+            .tag(Self.desk)
             ForEach(pages) { page in
                 Group {
                     if page == .chats {
@@ -246,17 +262,23 @@ struct ChatterboxTabs: View {
                     || group?.chats.first(where: { $0.id == id })?.assistantID != nil
                     || store.latestDesk?.assistants?.contains(where: { $0.sessionID == id }) == true
                 if tab == Page.activity.rawValue || (!isAssistant && tab == Page.chats.rawValue && chatsScope == Page.all.rawValue) { return }
-                let page: Page = isAssistant ? .assistants : Page.home(for: group?.kind)
-                if page == .chats { chatsScope = Page.chats.rawValue }
-                tab = page.rawValue
+                if isAssistant {
+                    showingAssistants = true
+                    tab = Self.desk
+                } else {
+                    let page = Page.home(for: group?.kind)
+                    if page == .chats { chatsScope = Page.chats.rawValue }
+                    tab = page.rawValue
+                }
             }
         }
     }
 
-    /// Pinned is now Activity. The older All tab is Chats showing All.
+    /// Pinned is now Activity. The older All tab is Chats showing All. Assistants opens from the Desk.
     private func settleTab() {
         if tab == "pinned" { tab = Page.activity.rawValue }
         else if tab == Page.all.rawValue { chatsScope = Page.all.rawValue; tab = Page.chats.rawValue }
+        else if tab == Page.assistants.rawValue { tab = Self.desk; showingAssistants = true }
         else if tab != Self.desk, Page(rawValue: tab) == nil { tab = Self.desk }
         // The Desk is new: open on it once after updating, then the last tab as before.
         // Tests that launch on a set tab (-mobileChatListPage) keep it.
