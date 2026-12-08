@@ -428,8 +428,9 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     check(frame("auto:\(proofs.id)") != nil && frame("auto:\(lid.id)") == nil, "an auto-started card says Started automatically")
     // The accordion: a click on the title closes the card to its title and actions, another opens it.
     try await click("readyToggle:\(lid.id)")
-    if let complete = frame("complete:\(lid.id)"), let open = frame("readyOpen:\(lid.id)") {
-        check(complete.minX > open.maxX + 40, "Complete sits at the right end of a Review card, apart from Open")
+    if let complete = frame("complete:\(lid.id)"), let card = frame("ready:\(lid.id)"), let session = frame("readyOpen:\(lid.id)") {
+        check(complete.maxX > card.maxX - 40 && (complete.minY > session.maxY || complete.minX > session.maxX + 40),
+              "Complete sits at the right end of a Review card, apart from its session (its card, or Open)")
     }
     check(frame("readySilence:\(lid.id)") == nil && frame("complete:\(lid.id)") != nil && frame("readyOpen:\(lid.id)") != nil,
           "a closed Review card: its title and actions only")

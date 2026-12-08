@@ -1360,7 +1360,9 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["desk-tab-working"].isSelected, "the column stays where it was")
   calls=try await deskCalls()
   XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("questions"))
-  // The silenced list: Unsilence puts it back.
+  // The silenced list: Unsilence puts it back. (After the Undo notice goes: it floats over the
+  // foot of the column, where the row is.)
+  _ = app.buttons["desk-undo-silence"].waitForNonExistence(timeout:10)
   let row=app.buttons["desk-silenced-row"]
   XCTAssertTrue(row.waitForExistence(timeout:5)); reveal(row, app); row.tap()
   let unsilence=app.buttons["desk-unsilence-"+deskID("questions")]
@@ -1397,7 +1399,9 @@ final class HomeNavTests: XCTestCase {
   let complete=app.buttons["desk-complete-"+magnets]
   let readyOpen=app.buttons["desk-ready-open-"+magnets]
   if complete.waitForExistence(timeout:8), readyOpen.exists {
-   XCTAssertGreaterThan(complete.frame.minX, readyOpen.frame.maxX + 30, "Complete is a check at the right end of the card")
+   // The session's own card replaced Open (Shelby, 2026-12-08): Complete sits below it, at the right.
+   XCTAssertGreaterThan(complete.frame.maxX, readyOpen.frame.maxX - 40, "Complete is a check at the right end of the card")
+   XCTAssertGreaterThan(complete.frame.minY, readyOpen.frame.maxY - 1, "below the session's card")
    XCTAssertLessThan(complete.frame.width, 60, "just a check icon")
   }
   XCTAssertTrue(complete.waitForExistence(timeout:5)); complete.tap()
@@ -1620,7 +1624,10 @@ final class HomeNavTests: XCTestCase {
   capture("desk-on-hold-review",app)
   // Open on a held card: off hold, and into its conversation (Shelby, 2026-11-23).
   XCTAssertFalse(held(reviewTask).buttons["Resume"].exists, "one button, Open, not Resume and Open")
-  held(reviewTask).buttons["Open"].tap()
+  // The session's own card is that button now (Shelby, 2026-12-08).
+  let heldSession=app.buttons["desk-resume-"+reviewTask]
+  XCTAssertTrue(heldSession.waitForExistence(timeout:5), "the held task's session as its card")
+  heldSession.tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10),"Open opens the prepared conversation")
   let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
   XCTAssertTrue(back.waitForExistence(timeout:5)); back.tap(); deskTab(app).tap()
