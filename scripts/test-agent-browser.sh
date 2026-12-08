@@ -211,6 +211,27 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  // Session-only cookie (no Max-Age/Expires) endpoint — mimics Dropbox/SSO session cookies.
+  if (url.pathname === '/session-login') {
+    res.writeHead(200, {
+      'Set-Cookie': ['sjar=session-only-secret-token; Path=/; HttpOnly', 'sid_flag=1; Path=/'],
+      'Content-Type': 'text/html',
+    });
+    res.end('<!doctype html><html><head><title>Session Logged In</title></head><body><h1>Session cookie set</h1></body></html>');
+    return;
+  }
+
+  if (url.pathname === '/session-check') {
+    if (cookies.sjar === 'session-only-secret-token' && cookies.sid_flag === '1') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      res.end('<!doctype html><html><head><title>Session Still Alive</title></head><body><h1 id="sess-ok">SESSION_COOKIE_SURVIVED</h1></body></html>');
+    } else {
+      res.writeHead(401, { 'Content-Type': 'text/html' });
+      res.end('<!doctype html><html><head><title>Session Lost</title></head><body><h1>SESSION_COOKIE_LOST</h1></body></html>');
+    }
+    return;
+  }
+
   res.writeHead(404); res.end('Not found');
 });
 
@@ -383,6 +404,13 @@ if (!gb || gb.tabIDs.length !== 0 || gb.savedTabs.length !== 1) {
   process.exit(2);
 }
 ' || { echo "FAIL: on-demand restore assertions failed: $TABS_RESTORED" >&2; exit 1; }
+
+echo "12. Testing session-only cookie preservation across Chrome stop/restart (e.g. visible -> headless)..."
+bin/agent-browser open "$BASE_URL/session-login" >/dev/null
+bin/agent-browser stop >/dev/null
+SESS_OUT=$(bin/agent-browser open "$BASE_URL/session-check")
+echo "$SESS_OUT" | grep -q 'Session Still Alive' || { echo "FAIL: session-only cookie did not survive restart: $SESS_OUT" >&2; exit 1; }
+[[ ! -e "$CHATTERBOX_BROWSER_DIR/session-cookies.json" ]] || { echo "FAIL: temporary session-cookies.json was not cleaned up after restore" >&2; exit 1; }
 
 kill "$SERVER_PID" 2>/dev/null || true
 echo "PASS: all agent-browser end-to-end checks passed."

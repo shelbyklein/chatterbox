@@ -59,6 +59,7 @@ const SITES_FILE = path.join(BROWSER_ROOT, 'sites.json');
 const STATE_FILE = path.join(BROWSER_ROOT, 'state.json');
 const SESSION_TABS_FILE = path.join(BROWSER_ROOT, 'session-tabs.json');
 const TAB_GROUPS_FILE = path.join(BROWSER_ROOT, 'tab-groups.json');
+const SESSION_COOKIES_FILE = path.join(BROWSER_ROOT, 'session-cookies.json');
 const GROUP_PALETTE = ['blue', 'purple', 'teal', 'orange', 'pink', 'green', 'amber', 'indigo'];
 const CDP_HOST = '127.0.0.1';
 const CDP_PORT = Number(process.env.CHATTERBOX_BROWSER_PORT) || (IS_DEV ? 47450 : 47350);
@@ -424,6 +425,123 @@ class CDPClient {
 }
 
 // ---------------------------------------------------------------------------
+// Session-Cookie Preservation across Chrome Restarts / Mode Switches
+// ---------------------------------------------------------------------------
+
+function isSessionCookie(c) {
+  return Boolean(c && (c.session === true || !(c.expires > 0)));
+}
+
+function toSetCookieParam(c) {
+  const param = {
+    name: c.name,
+    value: c.value,
+    path: c.path || '/',
+    secure: Boolean(c.secure),
+    httpOnly: Boolean(c.httpOnly),
+  };
+  if (c.sameSite && (c.sameSite !== 'None' || param.secure)) {
+    param.sameSite = c.sameSite;
+  }
+  if (c.priority) param.priority = c.priority;
+  if (c.sameParty !== undefined) param.sameParty = Boolean(c.sameParty);
+  if (c.sourceScheme && c.sourceScheme !== 'Unset') param.sourceScheme = c.sourceScheme;
+  if (typeof c.sourcePort === 'number' && c.sourcePort > 0) param.sourcePort = c.sourcePort;
+  if (c.partitionKey) param.partitionKey = c.partitionKey;
+
+  const isHostPrefixed = String(c.name || '').startsWith('__Host-');
+  const rawDomain = String(c.domain || '');
+  const host = rawDomain.replace(/^\./, '');
+  const scheme = param.secure ? 'https' : 'http';
+  if (isHostPrefixed) {
+    // RFC 6265bis: __Host- cookies must be host-only (no domain attr), secure, path "/".
+    param.url = `${scheme}://${host}/`;
+    param.path = '/';
+    param.secure = true;
+  } else if (rawDomain.startsWith('.')) {
+    param.domain = rawDomain;
+    param.url = `${scheme}://${host}${param.path}`;
+  } else if (host) {
+    // Host-only cookie: omit `domain` and supply `url` so Chrome keeps it host-only.
+    param.url = `${scheme}://${host}${param.path}`;
+  }
+  return param;
+}
+
+async function captureSessionCookies(browserCdp) {
+  let allCookies = null;
+  try {
+    const res = await browserCdp.send('Storage.getCookies', {}, 4000);
+    if (Array.isArray(res?.cookies)) allCookies = res.cookies;
+  } catch {
+    // Fall back to page-level Network.getAllCookies below.
+  }
+  if (!allCookies) {
+    try {
+      const liveTabs = await listTabs();
+      const firstWs = liveTabs.find((t) => t.webSocketDebuggerUrl)?.webSocketDebuggerUrl;
+      if (firstWs) {
+        const pageCdp = await new CDPClient(firstWs).connect(3000);
+        try {
+          const res = await pageCdp.send('Network.getAllCookies', {}, 4000);
+          if (Array.isArray(res?.cookies)) allCookies = res.cookies;
+        } finally {
+          await pageCdp.close();
+        }
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+  if (!Array.isArray(allCookies)) return [];
+  const sessionCookies = allCookies.filter(isSessionCookie);
+  if (sessionCookies.length > 0) {
+    try {
+      writeJsonAtomic(SESSION_COOKIES_FILE, { savedAt: Date.now(), cookies: sessionCookies }, 0o600);
+    } catch {
+      // non-fatal
+    }
+  } else {
+    try { fs.unlinkSync(SESSION_COOKIES_FILE); } catch {}
+  }
+  return sessionCookies;
+}
+
+async function restoreSessionCookies(browserCdp, cookiesOverride = null) {
+  let cookies = Array.isArray(cookiesOverride) ? cookiesOverride : null;
+  if (!cookies) {
+    const saved = readJsonSafe(SESSION_COOKIES_FILE, null);
+    if (Array.isArray(saved?.cookies)) cookies = saved.cookies;
+  }
+  if (!cookies || cookies.length === 0) {
+    try { fs.unlinkSync(SESSION_COOKIES_FILE); } catch {}
+    return 0;
+  }
+  const params = cookies
+    .filter((c) => c && typeof c.name === 'string' && typeof c.value === 'string' && c.domain)
+    .map(toSetCookieParam);
+  let restored = 0;
+  if (params.length > 0) {
+    try {
+      await browserCdp.send('Storage.setCookies', { cookies: params }, 8000);
+      restored = params.length;
+    } catch {
+      // If any single cookie fails validation, set the rest individually so valid auth cookies survive.
+      for (const param of params) {
+        try {
+          await browserCdp.send('Storage.setCookies', { cookies: [param] }, 2000);
+          restored += 1;
+        } catch {
+          // skip invalid cookie
+        }
+      }
+    }
+  }
+  try { fs.unlinkSync(SESSION_COOKIES_FILE); } catch {}
+  return restored;
+}
+
+// ---------------------------------------------------------------------------
 // Chrome Process Lifecycle
 // ---------------------------------------------------------------------------
 
@@ -433,6 +551,7 @@ async function stopBrowser() {
   const pids = new Set();
   if (state.pid) pids.add(state.pid);
   for (const p of findRunningChromeForProfile(PROFILE_DIR)) pids.add(p);
+  let capturedSessionCookies = [];
 
   if (version?.webSocketDebuggerUrl) {
     // Snapshot live tab URLs into tab-groups.json before shutting Chrome down so session groups
@@ -450,6 +569,11 @@ async function stopBrowser() {
     } catch {}
     try {
       const cdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
+      try {
+        // Capture session-only cookies (e.g. Dropbox / SSO auth cookies without Expires) BEFORE
+        // Browser.close, because Chrome discards session cookies on shutdown without restore_on_startup.
+        capturedSessionCookies = await captureSessionCookies(cdp);
+      } catch {}
       try {
         await cdp.send('Browser.close', {}, 3000);
       } catch {
@@ -469,27 +593,38 @@ async function stopBrowser() {
     await sleep(150);
   }
 
+  let sentTerm = false;
   for (const pid of pids) {
     if (isPidAlive(pid)) {
-      try { process.kill(pid, 'SIGTERM'); } catch {}
+      try { process.kill(pid, 'SIGTERM'); sentTerm = true; } catch {}
     }
   }
-  await sleep(300);
+  if (sentTerm) {
+    const termDeadline = Date.now() + 3000;
+    while (Date.now() < termDeadline && [...pids].some(isPidAlive)) {
+      await sleep(100);
+    }
+  } else {
+    await sleep(150);
+  }
   try { fs.unlinkSync(STATE_FILE); } catch {}
   try { fs.unlinkSync(SESSION_TABS_FILE); } catch {}
-  return { stopped: true, profileDir: PROFILE_DIR };
+  return { stopped: true, profileDir: PROFILE_DIR, sessionCookies: capturedSessionCookies };
 }
 
 async function ensureBrowser({ visible = false, forceMode = false, initialUrl = null } = {}) {
   const existing = await getBrowserVersion();
   const state = readJsonSafe(STATE_FILE, {});
+  let carriedSessionCookies = null;
 
   if (existing) {
     const currentMode = state.mode || (existing['User-Agent']?.includes('Headless') ? 'headless' : 'visible');
     if (visible && currentMode === 'headless') {
-      await stopBrowser();
+      const stopped = await stopBrowser();
+      carriedSessionCookies = stopped.sessionCookies;
     } else if (!visible && forceMode && currentMode === 'visible') {
-      await stopBrowser();
+      const stopped = await stopBrowser();
+      carriedSessionCookies = stopped.sessionCookies;
     } else {
       return {
         alreadyRunning: true,
@@ -520,6 +655,10 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
     }
   }
 
+  const hasSessionCookiesToRestore =
+    (Array.isArray(carriedSessionCookies) && carriedSessionCookies.length > 0) ||
+    fs.existsSync(SESSION_COOKIES_FILE);
+
   const chromeBin = findChromeBinary();
   const args = [
     `--user-data-dir=${PROFILE_DIR}`,
@@ -536,7 +675,10 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
   if (!visible) {
     args.push('--headless=new');
   }
-  args.push(initialUrl || 'about:blank');
+  // If session cookies are waiting to be restored, open about:blank first so cookies are injected
+  // BEFORE the first request to initialUrl fires.
+  const deferInitialNav = Boolean(hasSessionCookiesToRestore && initialUrl && initialUrl !== 'about:blank');
+  args.push(deferInitialNav ? 'about:blank' : (initialUrl || 'about:blank'));
 
   const child = spawn(chromeBin, args, {
     detached: true,
@@ -563,7 +705,7 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
     startedAt: new Date().toISOString(),
   });
 
-  // Set default download directory for the browser
+  // Set default download directory and restore any carried-over session-only cookies
   try {
     const bcdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
     try {
@@ -572,11 +714,31 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
         downloadPath: DOWNLOADS_DIR,
         eventsEnabled: false,
       });
+      if (hasSessionCookiesToRestore) {
+        await restoreSessionCookies(bcdp, carriedSessionCookies);
+      }
     } finally {
       await bcdp.close();
     }
   } catch {
     // non-fatal
+  }
+
+  if (deferInitialNav) {
+    try {
+      const tabs = await listTabs();
+      const firstWs = tabs[0]?.webSocketDebuggerUrl;
+      if (firstWs) {
+        const pcdp = await new CDPClient(firstWs).connect(3000);
+        try {
+          await pcdp.send('Page.navigate', { url: initialUrl });
+        } finally {
+          await pcdp.close();
+        }
+      }
+    } catch {
+      // non-fatal
+    }
   }
 
   return {
