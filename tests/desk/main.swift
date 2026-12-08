@@ -1448,7 +1448,22 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(Prompts.fullInstructions(.neutral, backend: .claude, projectFolder: nil, assistantID: archeryAssistant.id).contains("projects.md"),
               "Assistant persistent chat system instructions include its projects.md memory folder")
     try check(runtime.sessions.first { $0.id == archeryAssistant.sessionID }?.record.assistantID == archeryAssistant.id,
-              "Assistant session carries assistantID for env injection and sidebar tucking")
+              "Assistant session carries assistantID for env injection and Assistants category")
+    // Assistants are their own top-level category: never in Projects, Studios, or Chats.
+    let assistantChatIDs: Set<UUID> = [archeryAssistant.sessionID, playcaseAssistant.sessionID]
+    try check(!model.sidebarProjects.contains { assistantChatIDs.contains($0.id) },
+              "Assistant sessions do not appear in sidebarProjects")
+    try check(!model.chats(in: archeryStudio).contains { assistantChatIDs.contains($0.id) } && !model.chats(in: playcase).contains { assistantChatIDs.contains($0.id) },
+              "Studio-scoped Assistant sessions do not appear in their Studio's session list")
+    try check(!model.sidebarChats.contains { assistantChatIDs.contains($0.id) },
+              "Assistant sessions do not appear in sidebarChats")
+    try check(assistantChatIDs.isSubset(of: Set(model.sidebarAssistants.map(\.id))),
+              "Assistant sessions appear in sidebarAssistants")
+    let chatList = CompanionMapper.chatList(model)
+    try check(!chatList.groups.filter { $0.kind != .assistants }.flatMap(\.chats).contains { assistantChatIDs.contains($0.id) },
+              "CompanionMapper.chatList excludes Assistant sessions from Projects, Studios, and Chats groups")
+    try check(chatList.groups.filter { $0.kind == .assistants }.flatMap(\.chats).contains { $0.id == archeryAssistant.sessionID },
+              "CompanionMapper.chatList puts Assistant sessions in the dedicated .assistants group")
     // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
     desk.autoStartOverride = true
     let assistantCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", assistantID: archeryAssistant.id), source: "claude")

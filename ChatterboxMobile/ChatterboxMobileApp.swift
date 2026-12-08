@@ -188,7 +188,7 @@ struct ChatterboxTabs: View {
 
     var body: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { tab = $0 })) {
-            MobileDeskView()
+            MobileDeskView(onOpenAssistants: { tab = Page.assistants.rawValue })
                 .environment(\.railTab, Self.desk)
                 .tabItem { Label("Desk", systemImage: "lamp.desk") }
                 .badge(store.latestDesk.map(MobileDeskView.waiting) ?? 0)
@@ -240,9 +240,13 @@ struct ChatterboxTabs: View {
                 // The tab comes from the chat list; a new session may not be in it yet.
                 if store.chatList?.groups.contains(where: { $0.chats.contains { $0.id == id } }) != true { await store.loadChats() }
                 guard MobilePushNotifications.shared.pendingChat == id else { return }
-                // All lists every chat already; otherwise go to the chat's own tab.
-                if tab == Page.activity.rawValue || (tab == Page.chats.rawValue && chatsScope == Page.all.rawValue) { return }
-                let page = Page.home(for: store.chatList?.groups.first { $0.chats.contains { $0.id == id } }?.kind)
+                // Activity lists everything active; All lists non-Assistant chats; otherwise go to the chat's own tab.
+                let group = store.chatList?.groups.first { $0.chats.contains { $0.id == id } }
+                let isAssistant = group?.kind == .assistants
+                    || group?.chats.first(where: { $0.id == id })?.assistantID != nil
+                    || store.latestDesk?.assistants?.contains(where: { $0.sessionID == id }) == true
+                if tab == Page.activity.rawValue || (!isAssistant && tab == Page.chats.rawValue && chatsScope == Page.all.rawValue) { return }
+                let page: Page = isAssistant ? .assistants : Page.home(for: group?.kind)
                 if page == .chats { chatsScope = Page.chats.rawValue }
                 tab = page.rawValue
             }

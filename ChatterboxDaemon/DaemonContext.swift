@@ -11,8 +11,9 @@ typealias AppModel=DaemonContext
     var activeSessions:[ChatSession]{sessions.filter{$0.record.archivedAt==nil}}
     var companionListRevision:Int{runtime.state.sequence}
     func companionRevision(of id:UUID)->Int{runtime.state.revisions[id.uuidString] ?? 0}
-    var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
-    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
+    var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.assistantID==nil && $0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
+    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.assistantID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
+    var sidebarAssistants:[ChatSession]{activeSessions.filter{$0.record.assistantID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
     func chats(in studio:Studio)->[ChatSession]{
@@ -20,7 +21,7 @@ typealias AppModel=DaemonContext
         let parents=Set(active.map(\.id)),converted=Set(active.compactMap{$0.record.convertedProjectFolder})
         return active.filter { chat in
             let r=chat.record
-            return r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
+            return r.assistantID == nil && r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
         }
     }
     func worktrees(of project:ChatSession)->[ChatSession]{(project.record.projectFolder ?? project.record.convertedProjectFolder).flatMap{family().worktrees[$0]} ?? []}

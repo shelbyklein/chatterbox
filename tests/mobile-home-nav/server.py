@@ -87,7 +87,10 @@ def desk_reset(empty=False):
 def desk():
  working=[{'id':cid(n),'title':n,'place':'USA Archery' if n=='Coach Archie' else n,'since':stamp(6),
   'activity':'Editing Sources/Typography/Engine.swift' if n=='Galley' else 'Thinking\u2026'} for n in RUNNING]
- d={'revision':DESK_REVISION,'needsYou':DESK_WAITING,'incoming':DESK_INCOMING,'working':working,'silenced':DESK_SILENCED,'ready':DESK_READY,'done':DESK_DONE}
+ d={'revision':DESK_REVISION,'needsYou':DESK_WAITING,'incoming':DESK_INCOMING,'working':working,'silenced':DESK_SILENCED,'ready':DESK_READY,'done':DESK_DONE,
+    'assistants':[{'id':cid('usaa-assistant'),'name':'USA Archery Assistant','scopeKind':'studio','scopeID':cid('studio'),'scopeLabel':'USA Archery',
+                   'sessionID':cid('USA Archery Assistant'),'enabled':True,'createdAt':stamp(120),'lastCheckedAt':stamp(15),
+                   'lastSummary':'Tracked 2 ClickUp updates and delegated banner proof note.','isRunning':False,'automationCount':2}]}
  if DESK_SOURCE_PULL is not None:d["sourcePull"]=DESK_SOURCE_PULL
  if DESK_WATCH is not None:d["watch"]=DESK_WATCH
  if DESK_HOLD_ENABLED:d["onHold"]=DESK_HELD
@@ -264,7 +267,8 @@ def chats():
  groups=[{'id':'projects','kind':'projects','title':'Projects','chats':[summary(*p) for p in PROJECTS]+[quest]},
   {'id':'studio-1','kind':'studio','title':'USA Archery','chats':[summary('Coach Archie','Full USA flags on both sleeves.'),summary('No image','Text-only session.'),{**summary('Sidequest · Sleeve mockups','Saved four mockups.'),'project':None,'backend':'codex','sidechatOf':cid('Coach Archie'),'sidequestOf':cid('Coach Archie'),'sidequestTask':'Sleeve mockups','sidequestReturned':True}],'studioID':cid('studio')},
   {'id':'chats','kind':'chats','title':'Chats','chats':[summary('Loose chat','An ordinary chat.')]},
-  {'id':'studio-2','kind':'studio','title':'Geekify','chats':[summary('Crystal concept','Purple faceted crystal.')],'studioID':cid('studio2')}]
+  {'id':'studio-2','kind':'studio','title':'Geekify','chats':[summary('Crystal concept','Purple faceted crystal.')],'studioID':cid('studio2')},
+  {'id':'assistants','kind':'assistants','title':'Assistants','chats':[{**summary('USA Archery Assistant','Tracked 2 ClickUp updates.'),'project':None,'assistantID':cid('usaa-assistant')}]}]
  for name,p in PROMOTIONS.items():
   source=next(c for g in groups for c in g['chats'] if c['id']==cid(name))
   for g in groups:g['chats']=[c for c in g['chats'] if c['id']!=cid(name)]

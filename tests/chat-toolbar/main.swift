@@ -196,11 +196,11 @@ func run() async throws {
     check(!hidden("terminal") && window.title == a.title && items() == first, "back from Home: chat items, title and same items")
     model.showingHome = true
     if let group = item("views") as? NSToolbarItemGroup, let action = group.action {
-        check(group.subitems.count == 5 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Command Center"], "five navigation views share the group, in order")
+        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Assistants", "Command Center"], "six navigation views share the group, in order")
         if let automations = item("automations"), let open = automations.action {
             NSApp.sendAction(open, to: automations.target, from: automations)
         } else { check(false, "Automations has its own button") }
-        check(model.showingAutomations && !(0..<5).contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\((0..<5).map(group.isSelected(at:))))")
+        check(model.showingAutomations && !(0..<6).contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\((0..<6).map(group.isSelected(at:))))")
         try await Task.sleep(for: .milliseconds(600))
         checkGlobalBar("Automations")
         check(item("terminal")?.isEnabled == false, "Automations Terminal is disabled")
@@ -236,6 +236,11 @@ func run() async throws {
         check(item("terminal")?.isEnabled == true, "Activity keeps Terminal enabled for the open session")
         save(window, "11-activity", out)
         group.selectedIndex = 4
+        NSApp.sendAction(group.action!, to: group.target, from: group)
+        try await Task.sleep(for: .milliseconds(600))
+        check(model.showingAssistantsSidebar && !model.showingChatsSidebar && !model.showingActivity && group.isSelected(at: 4), "Assistants tab opens dedicated Assistants sidebar (assistants=\(model.showingAssistantsSidebar) chats=\(model.showingChatsSidebar) selected=\(group.isSelected(at: 4)))")
+        save(window, "12-assistants", out)
+        group.selectedIndex = 5
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(800))
         checkGlobalBar("Command Center")

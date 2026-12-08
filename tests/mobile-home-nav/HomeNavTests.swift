@@ -872,7 +872,7 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let desk=deskTab(app)
   XCTAssertTrue(desk.waitForExistence(timeout:20))
-  for name in ["Activity","Projects","Studios","Chats"] {
+  for name in ["Activity","Projects","Studios","Chats","Assistants"] {
    XCTAssertTrue(tab(name,app).exists, "\(name) is still a tab")
    // Across the bar, or down it (a closed iPhone Duo's bar runs down the side).
    let other=tab(name,app).frame
@@ -882,6 +882,8 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.tabBars.buttons["More"].exists, "every tab fits the bar")
   XCTAssertFalse(app.tabBars.buttons["All"].exists)
   if app.tabBars.buttons["Desk"].exists { XCTAssertTrue(desk.isSelected, "a fresh install opens on the Desk") }
+  // Assistants is its own top-level tab; tapping it opens Assistants and hides them from Projects, Studios, and Chats.
+  XCTAssertFalse(app.buttons["desk-assistants"].exists, "redundant Assistants toolbar button removed from Desk")
   XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:10), "what needs you shows first, leading Working")
   XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "every column, with its count, left to right; Working counts what needs you")
   XCTAssertTrue(app.buttons[approve].exists && app.buttons["desk-allow-session-"+deskID("approval")].exists && app.buttons["desk-deny-"+deskID("approval")].exists, "an approval: Allow, Allow for Session and Deny in place")
@@ -950,6 +952,27 @@ final class HomeNavTests: XCTestCase {
    XCTAssertLessThan(agent.frame.minX - stop.frame.maxX, 16, "beside it")
   }
   capture("session-header-stop", app)
+ }
+ /// Assistants have their own top-level tab and never appear in Projects, Studios, or Chats.
+ @MainActor func testAssistantsTopLevelTab() async throws {
+  try await fixture("reset")
+  let app=deskApp(); app.launch()
+  let assistantsTab=tab("Assistants",app)
+  XCTAssertTrue(assistantsTab.waitForExistence(timeout:20), "Assistants is a top-level tab")
+  // Not in Projects or Chats.
+  tab("Projects",app).tap()
+  XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout:8))
+  XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Projects")
+  tab("Chats",app).tap()
+  XCTAssertTrue(app.staticTexts["Loose chat"].waitForExistence(timeout:8))
+  XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Chats")
+  // Dedicated Assistants tab shows the scoped Assistant card and opens its live chat on tap.
+  assistantsTab.tap()
+  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:10), "Assistants tab lists the scoped Assistant")
+  XCTAssertTrue(app.staticTexts["Tracked 2 ClickUp updates and delegated banner proof note."].exists, "Assistant card shows its status summary")
+  capture("assistants-tab", app)
+  app.staticTexts["USA Archery Assistant"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is USA Archery Assistant."].waitForExistence(timeout:10), "tapping an Assistant opens its live chat")
  }
  /// Wide (an iPad, an open iPhone Duo): the columns side by side, a fixed width each, the
  /// board shown at Working when something there needs you; it scrolls sideways to the rest.
