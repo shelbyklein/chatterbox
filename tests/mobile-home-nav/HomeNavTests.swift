@@ -576,13 +576,13 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.buttons["chat-"+"112F7A2C-3667-557E-9BB7-EEB0E47BE869"].exists, "not a card of its own")
   XCTAssertLessThan(studioQuest.frame.width, 60)
   capture("studio-card-thumbnails",app)
-  let search = app.searchFields.firstMatch
-  XCTAssertTrue(search.exists)
+  let search = app.textFields["list-search"].firstMatch
+  XCTAssertTrue(search.waitForExistence(timeout:5))
   search.tap()
   search.typeText("Crystal")
   XCTAssertTrue(app.staticTexts["Crystal concept"].waitForExistence(timeout:5), "Search spans Studios")
   capture("studio-search",app)
-  search.buttons["Clear text"].tap()
+  app.buttons["Clear text"].firstMatch.tap()
   if app.buttons["Close"].exists { app.buttons["Close"].tap() }
   else if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
   XCTAssertTrue(app.buttons["Studio options"].waitForExistence(timeout:5))
@@ -972,6 +972,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.staticTexts["Tracked 2 ClickUp updates and delegated banner proof note."].exists, "Assistant card shows its status summary")
   let memBtn=app.buttons["Memory"].firstMatch
   XCTAssertTrue(memBtn.exists, "Assistant card has a Memory button")
+  let searchBar=app.descendants(matching:.any).matching(identifier:"list-search-bar").firstMatch
+  let card=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-card-")).firstMatch
+  XCTAssertTrue(searchBar.exists && card.exists, "search bar and assistant card exist")
+  XCTAssertEqual(searchBar.frame.minX, card.frame.minX, accuracy: 2, "search bar aligns with card left edge")
+  XCTAssertEqual(searchBar.frame.maxX, card.frame.maxX, accuracy: 2, "search bar aligns with card right edge")
   capture("assistants-tab", app)
   memBtn.tap()
   XCTAssertTrue(app.staticTexts["Club of the Year Banner — print file ready"].waitForExistence(timeout:8), "tapping Memory shows projects.md")
@@ -2461,7 +2466,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10)); back()
   // Search applies to Recent as well as current Activity.
   for _ in 0..<4 { app.swipeDown() }
-  let search=app.searchFields.firstMatch
+  let search=app.textFields["list-search"].firstMatch
   if !search.isHittable { app.swipeDown() }
   XCTAssertTrue(search.waitForExistence(timeout:5)); search.tap(); search.typeText("Loose")
   XCTAssertTrue(recent("Loose chat").waitForExistence(timeout:5))
