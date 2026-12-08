@@ -8,6 +8,7 @@ cd "$(dirname "$0")/.."
 source "$(dirname "$0")/lib/test-hygiene.sh"
 
 TMP=$(mktemp -d /tmp/chatterbox-agent-browser.XXXXXX)
+unset CHATTERBOX_CHAT_ID
 export CHATTERBOX_BROWSER_DIR="$TMP/AgentBrowser"
 export CHATTERBOX_BROWSER_PORT=$(free_port)
 SERVER_PORT=$(free_port)
@@ -57,6 +58,7 @@ function validTotp(code) {
 
 let activeTokens = new Set();
 let active2faTokens = new Set();
+let strictSessions = new Map();
 let loginCount = 0;
 
 function parseCookies(req) {
@@ -229,6 +231,48 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(401, { 'Content-Type': 'text/html' });
       res.end('<!doctype html><html><head><title>Session Lost</title></head><body><h1>SESSION_COOKIE_LOST</h1></body></html>');
     }
+    return;
+  }
+
+  // Strict UA-bound session-only cookie + sessionStorage endpoint — mimics Apple / Cloudflare /
+  // Dropbox / MSAL services that reject HeadlessChrome UA changes or wiped sessionStorage.
+  if (url.pathname === '/strict-login') {
+    const ua = String(req.headers['user-agent'] || '');
+    const tok = 'strict-' + crypto.randomBytes(8).toString('hex');
+    strictSessions.set(tok, ua);
+    res.writeHead(200, {
+      'Set-Cookie': [`strict_sess=${tok}; Path=/; HttpOnly`],
+      'Content-Type': 'text/html',
+    });
+    res.end(`<!doctype html><html><head><title>Strict Login</title></head><body>
+      <script>sessionStorage.setItem('strict_ss_token', 'ss-secret-42');</script>
+      <h1>Strict Login OK</h1>
+    </body></html>`);
+    return;
+  }
+
+  if (url.pathname === '/strict-check') {
+    const ua = String(req.headers['user-agent'] || '');
+    const expectedUa = strictSessions.get(cookies.strict_sess);
+    const uaMatches = Boolean(expectedUa && expectedUa === ua && !ua.includes('HeadlessChrome'));
+    if (!uaMatches) {
+      res.writeHead(401, { 'Content-Type': 'text/html' });
+      res.end(`<!doctype html><html><head><title>Strict Auth Rejected</title></head><body>
+        <h1>STRICT_AUTH_REJECTED</h1>
+        <pre id="reason">${JSON.stringify({ hasCookie: Boolean(cookies.strict_sess), expectedUa, gotUa: ua })}</pre>
+      </body></html>`);
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(`<!doctype html><html><head><title>Strict Auth Alive</title></head><body>
+      <h1>STRICT_AUTH_OK</h1>
+      <div id="ss-val"></div>
+      <div id="nav-ua"></div>
+      <script>
+        document.getElementById('ss-val').textContent = sessionStorage.getItem('strict_ss_token') || 'MISSING';
+        document.getElementById('nav-ua').textContent = navigator.userAgent;
+      </script>
+    </body></html>`);
     return;
   }
 
@@ -411,6 +455,22 @@ bin/agent-browser stop >/dev/null
 SESS_OUT=$(bin/agent-browser open "$BASE_URL/session-check")
 echo "$SESS_OUT" | grep -q 'Session Still Alive' || { echo "FAIL: session-only cookie did not survive restart: $SESS_OUT" >&2; exit 1; }
 [[ ! -e "$CHATTERBOX_BROWSER_DIR/session-cookies.json" ]] || { echo "FAIL: temporary session-cookies.json was not cleaned up after restore" >&2; exit 1; }
+
+echo "13. Testing visible -> headless switch preserves UA-bound session cookies, sessionStorage, and active URL..."
+bin/agent-browser show "$BASE_URL/strict-login" >/dev/null
+HL_OUT=$(bin/agent-browser headless "$BASE_URL/strict-check")
+echo "$HL_OUT" | grep -q 'Strict Auth Alive' || { echo "FAIL: UA-bound auth did not survive visible -> headless switch: $HL_OUT" >&2; exit 1; }
+SS_VAL=$(bin/agent-browser eval "document.getElementById('ss-val').textContent")
+echo "$SS_VAL" | grep -q 'ss-secret-42' || { echo "FAIL: sessionStorage did not survive visible -> headless switch: $SS_VAL" >&2; exit 1; }
+NAV_UA=$(bin/agent-browser eval "document.getElementById('nav-ua').textContent")
+if echo "$NAV_UA" | grep -q 'HeadlessChrome'; then
+  echo "FAIL: headless navigator.userAgent still exposes HeadlessChrome: $NAV_UA" >&2; exit 1
+fi
+[[ ! -e "$CHATTERBOX_BROWSER_DIR/session-cookies.json" ]] || { echo "FAIL: temporary session-cookies.json was not cleaned up" >&2; exit 1; }
+[[ ! -e "$CHATTERBOX_BROWSER_DIR/session-storage.json" ]] || { echo "FAIL: temporary session-storage.json was not cleaned up" >&2; exit 1; }
+rm -f "$CHATTERBOX_BROWSER_DIR/state.json"
+STATUS_NO_STATE=$(bin/agent-browser status)
+echo "$STATUS_NO_STATE" | grep -q '"mode": "headless"' || { echo "FAIL: mode detection without state.json did not detect headless: $STATUS_NO_STATE" >&2; exit 1; }
 
 kill "$SERVER_PID" 2>/dev/null || true
 echo "PASS: all agent-browser end-to-end checks passed."

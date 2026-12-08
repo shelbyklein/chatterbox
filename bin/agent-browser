@@ -60,6 +60,8 @@ const STATE_FILE = path.join(BROWSER_ROOT, 'state.json');
 const SESSION_TABS_FILE = path.join(BROWSER_ROOT, 'session-tabs.json');
 const TAB_GROUPS_FILE = path.join(BROWSER_ROOT, 'tab-groups.json');
 const SESSION_COOKIES_FILE = path.join(BROWSER_ROOT, 'session-cookies.json');
+const SESSION_STORAGE_FILE = path.join(BROWSER_ROOT, 'session-storage.json');
+const SESSION_STORAGE_TTL_MS = 24 * 60 * 60 * 1000;
 const GROUP_PALETTE = ['blue', 'purple', 'teal', 'orange', 'pink', 'green', 'amber', 'indigo'];
 const CDP_HOST = '127.0.0.1';
 const CDP_PORT = Number(process.env.CHATTERBOX_BROWSER_PORT) || (IS_DEV ? 47450 : 47350);
@@ -136,7 +138,7 @@ function isPidAlive(pid) {
 
 function findRunningChromeForProfile(profileDir) {
   try {
-    const out = execFileSync('pgrep', ['-f', `--user-data-dir=${profileDir}`], {
+    const out = execFileSync('pgrep', ['-f', '--', `--user-data-dir=${profileDir}`], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     });
@@ -148,6 +150,48 @@ function findRunningChromeForProfile(profileDir) {
   } catch {
     return [];
   }
+}
+
+let cachedDesktopChromeUA = null;
+
+function getDesktopChromeUserAgent(chromeBin) {
+  if (cachedDesktopChromeUA) return cachedDesktopChromeUA;
+  let major = '136';
+  try {
+    const out = execFileSync(chromeBin, ['--version'], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000,
+    }).trim();
+    const match = out.match(/(\d+)\.\d+\.\d+/);
+    if (match?.[1]) major = match[1];
+  } catch {
+    // fall back to default major
+  }
+  cachedDesktopChromeUA = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
+  return cachedDesktopChromeUA;
+}
+
+function isProfileRunningHeadless(profileDir) {
+  const pids = findRunningChromeForProfile(profileDir);
+  if (pids.length === 0) return false;
+  try {
+    const out = execFileSync('ps', ['-ww', '-o', 'command=', '-p', pids.join(',')], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      timeout: 2000,
+    });
+    return out.includes('--headless');
+  } catch {
+    return false;
+  }
+}
+
+function detectCurrentMode(version, state) {
+  if (state?.mode === 'headless' || state?.mode === 'visible') return state.mode;
+  if (version?.['User-Agent']?.includes('Headless')) return 'headless';
+  if (isProfileRunningHeadless(PROFILE_DIR)) return 'headless';
+  return 'visible';
 }
 
 function base32Decode(input) {
@@ -425,7 +469,7 @@ class CDPClient {
 }
 
 // ---------------------------------------------------------------------------
-// Session-Cookie Preservation across Chrome Restarts / Mode Switches
+// Session-Cookie & sessionStorage Preservation across Chrome Mode Switches
 // ---------------------------------------------------------------------------
 
 function isSessionCookie(c) {
@@ -440,6 +484,9 @@ function toSetCookieParam(c) {
     secure: Boolean(c.secure),
     httpOnly: Boolean(c.httpOnly),
   };
+  if (!isSessionCookie(c) && typeof c.expires === 'number' && c.expires > 0) {
+    param.expires = c.expires;
+  }
   if (c.sameSite && (c.sameSite !== 'None' || param.secure)) {
     param.sameSite = c.sameSite;
   }
@@ -452,10 +499,10 @@ function toSetCookieParam(c) {
   const isHostPrefixed = String(c.name || '').startsWith('__Host-');
   const rawDomain = String(c.domain || '');
   const host = rawDomain.replace(/^\./, '');
-  const scheme = param.secure ? 'https' : 'http';
+  const scheme = (param.secure || c.sourceScheme === 'Secure') ? 'https' : 'http';
   if (isHostPrefixed) {
     // RFC 6265bis: __Host- cookies must be host-only (no domain attr), secure, path "/".
-    param.url = `${scheme}://${host}/`;
+    param.url = `https://${host}/`;
     param.path = '/';
     param.secure = true;
   } else if (rawDomain.startsWith('.')) {
@@ -466,6 +513,18 @@ function toSetCookieParam(c) {
     param.url = `${scheme}://${host}${param.path}`;
   }
   return param;
+}
+
+function persistCookiesSnapshot(cookies) {
+  if (Array.isArray(cookies) && cookies.length > 0) {
+    try {
+      writeJsonAtomic(SESSION_COOKIES_FILE, { savedAt: Date.now(), cookies }, 0o600);
+    } catch {
+      // non-fatal
+    }
+  } else {
+    try { fs.unlinkSync(SESSION_COOKIES_FILE); } catch {}
+  }
 }
 
 async function captureSessionCookies(browserCdp) {
@@ -493,18 +552,10 @@ async function captureSessionCookies(browserCdp) {
       // non-fatal
     }
   }
-  if (!Array.isArray(allCookies)) return [];
+  if (!Array.isArray(allCookies)) return { sessionCookies: [], allCookies: [] };
   const sessionCookies = allCookies.filter(isSessionCookie);
-  if (sessionCookies.length > 0) {
-    try {
-      writeJsonAtomic(SESSION_COOKIES_FILE, { savedAt: Date.now(), cookies: sessionCookies }, 0o600);
-    } catch {
-      // non-fatal
-    }
-  } else {
-    try { fs.unlinkSync(SESSION_COOKIES_FILE); } catch {}
-  }
-  return sessionCookies;
+  persistCookiesSnapshot(sessionCookies);
+  return { sessionCookies, allCookies };
 }
 
 async function restoreSessionCookies(browserCdp, cookiesOverride = null) {
@@ -541,6 +592,128 @@ async function restoreSessionCookies(browserCdp, cookiesOverride = null) {
   return restored;
 }
 
+function getOriginSafe(urlStr) {
+  try {
+    const parsed = new URL(String(urlStr || ''));
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+function loadSessionStorageMap() {
+  const raw = readJsonSafe(SESSION_STORAGE_FILE, null);
+  const origins = raw?.origins && typeof raw.origins === 'object' ? raw.origins : {};
+  const now = Date.now();
+  const clean = {};
+  for (const [origin, entry] of Object.entries(origins)) {
+    if (!entry || typeof entry !== 'object' || !entry.items || typeof entry.items !== 'object') continue;
+    if (typeof entry.savedAt === 'number' && now - entry.savedAt > SESSION_STORAGE_TTL_MS) continue;
+    if (Object.keys(entry.items).length === 0) continue;
+    clean[origin] = entry;
+  }
+  return clean;
+}
+
+function saveSessionStorageMap(originsMap) {
+  if (originsMap && Object.keys(originsMap).length > 0) {
+    try {
+      writeJsonAtomic(SESSION_STORAGE_FILE, { savedAt: Date.now(), origins: originsMap }, 0o600);
+    } catch {
+      // non-fatal
+    }
+  } else {
+    try { fs.unlinkSync(SESSION_STORAGE_FILE); } catch {}
+  }
+}
+
+function hasPendingSessionStorageFor(urlStr) {
+  const origin = getOriginSafe(urlStr);
+  if (!origin) return false;
+  const map = loadSessionStorageMap();
+  return Boolean(map[origin] && Object.keys(map[origin].items || {}).length > 0);
+}
+
+async function captureSessionStorage(liveTabs) {
+  const existing = loadSessionStorageMap();
+  const now = Date.now();
+  for (const tab of liveTabs || []) {
+    if (!tab?.webSocketDebuggerUrl || !getOriginSafe(tab.url)) continue;
+    let pcdp = null;
+    try {
+      pcdp = await new CDPClient(tab.webSocketDebuggerUrl).connect(1500);
+      const res = await pcdp.send(
+        'Runtime.evaluate',
+        {
+          expression: `(() => {
+            try {
+              const items = {};
+              for (let i = 0; i < sessionStorage.length; i += 1) {
+                const k = sessionStorage.key(i);
+                if (k !== null) items[k] = sessionStorage.getItem(k);
+              }
+              return { origin: location.origin, items };
+            } catch {
+              return null;
+            }
+          })()`,
+          returnByValue: true,
+        },
+        1500
+      );
+      const data = res?.result?.value;
+      if (data?.origin && data.items && typeof data.items === 'object' && Object.keys(data.items).length > 0) {
+        existing[data.origin] = { savedAt: now, items: data.items };
+      }
+    } catch {
+      // non-fatal per tab
+    } finally {
+      if (pcdp) {
+        try { await pcdp.close(); } catch {}
+      }
+    }
+  }
+  saveSessionStorageMap(existing);
+  return existing;
+}
+
+async function seedSessionStorageBeforeNavigate(pageCdp, targetUrl) {
+  const origin = getOriginSafe(targetUrl);
+  if (!origin) return null;
+  const map = loadSessionStorageMap();
+  const entry = map[origin];
+  if (!entry?.items || Object.keys(entry.items).length === 0) return null;
+  const source = `(() => {
+    try {
+      if (location.origin !== ${JSON.stringify(origin)} || window.__cbSessionStorageRestored) return;
+      window.__cbSessionStorageRestored = true;
+      const items = ${JSON.stringify(entry.items)};
+      for (const [k, v] of Object.entries(items)) {
+        if (sessionStorage.getItem(k) === null) sessionStorage.setItem(k, String(v));
+      }
+    } catch {}
+  })();`;
+  try {
+    await pageCdp.send('Page.enable', {}, 3000);
+    const { identifier } = await pageCdp.send('Page.addScriptToEvaluateOnNewDocument', { source }, 3000);
+    delete map[origin];
+    saveSessionStorageMap(map);
+    return identifier || null;
+  } catch {
+    return null;
+  }
+}
+
+async function clearSeededSessionStorageScript(pageCdp, identifier) {
+  if (!identifier) return;
+  try {
+    await pageCdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier }, 2000);
+  } catch {
+    // non-fatal
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Chrome Process Lifecycle
 // ---------------------------------------------------------------------------
@@ -552,13 +725,17 @@ async function stopBrowser() {
   if (state.pid) pids.add(state.pid);
   for (const p of findRunningChromeForProfile(PROFILE_DIR)) pids.add(p);
   let capturedSessionCookies = [];
+  let capturedAllCookies = [];
 
   if (version?.webSocketDebuggerUrl) {
-    // Snapshot live tab URLs into tab-groups.json before shutting Chrome down so session groups
-    // can restore their tabs on demand after restart.
+    // Snapshot live tab URLs into tab-groups.json and capture tab sessionStorage before shutting
+    // Chrome down so session groups and SPA/OAuth auth state survive mode switches and restarts.
     try {
       const liveTabs = await listTabs();
       if (liveTabs.length > 0) {
+        try {
+          await captureSessionStorage(liveTabs);
+        } catch {}
         const groups = reconcileTabGroups(liveTabs);
         for (const g of groups) {
           g.tabIDs = [];
@@ -570,9 +747,11 @@ async function stopBrowser() {
     try {
       const cdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
       try {
-        // Capture session-only cookies (e.g. Dropbox / SSO auth cookies without Expires) BEFORE
-        // Browser.close, because Chrome discards session cookies on shutdown without restore_on_startup.
-        capturedSessionCookies = await captureSessionCookies(cdp);
+        // Capture session-only cookies (e.g. Dropbox / Apple / SSO auth cookies without Expires)
+        // BEFORE Browser.close, because Chrome discards session cookies on shutdown.
+        const captured = await captureSessionCookies(cdp);
+        capturedSessionCookies = captured.sessionCookies;
+        capturedAllCookies = captured.allCookies;
       } catch {}
       try {
         await cdp.send('Browser.close', {}, 3000);
@@ -600,6 +779,12 @@ async function stopBrowser() {
     }
   }
   if (sentTerm) {
+    // If Chrome needed SIGTERM, SQLite may not have flushed recently-set persistent cookies;
+    // preserve all captured cookies (with original expires) so none are dropped.
+    if (capturedAllCookies.length > capturedSessionCookies.length) {
+      capturedSessionCookies = capturedAllCookies;
+      persistCookiesSnapshot(capturedAllCookies);
+    }
     const termDeadline = Date.now() + 3000;
     while (Date.now() < termDeadline && [...pids].some(isPidAlive)) {
       await sleep(100);
@@ -618,7 +803,7 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
   let carriedSessionCookies = null;
 
   if (existing) {
-    const currentMode = state.mode || (existing['User-Agent']?.includes('Headless') ? 'headless' : 'visible');
+    const currentMode = detectCurrentMode(existing, state);
     if (visible && currentMode === 'headless') {
       const stopped = await stopBrowser();
       carriedSessionCookies = stopped.sessionCookies;
@@ -673,11 +858,18 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
     '--window-size=1440,960',
   ];
   if (!visible) {
+    // Match visible Chrome's desktop User-Agent so switching between visible and headless does not
+    // swap Chrome/<ver> for HeadlessChrome/<ver> and invalidate UA-bound auth/clearance sessions.
+    args.push(`--user-agent=${getDesktopChromeUserAgent(chromeBin)}`);
     args.push('--headless=new');
   }
-  // If session cookies are waiting to be restored, open about:blank first so cookies are injected
-  // BEFORE the first request to initialUrl fires.
-  const deferInitialNav = Boolean(hasSessionCookiesToRestore && initialUrl && initialUrl !== 'about:blank');
+  // If session cookies or sessionStorage are waiting to be restored, open about:blank first so
+  // both are injected BEFORE the first request to initialUrl fires.
+  const deferInitialNav = Boolean(
+    (hasSessionCookiesToRestore || hasPendingSessionStorageFor(initialUrl)) &&
+    initialUrl &&
+    initialUrl !== 'about:blank'
+  );
   args.push(deferInitialNav ? 'about:blank' : (initialUrl || 'about:blank'));
 
   const child = spawn(chromeBin, args, {
@@ -709,11 +901,15 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
   try {
     const bcdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
     try {
-      await bcdp.send('Browser.setDownloadBehavior', {
-        behavior: 'allow',
-        downloadPath: DOWNLOADS_DIR,
-        eventsEnabled: false,
-      });
+      try {
+        await bcdp.send('Browser.setDownloadBehavior', {
+          behavior: 'allow',
+          downloadPath: DOWNLOADS_DIR,
+          eventsEnabled: false,
+        });
+      } catch {
+        // non-fatal; never block session cookie restoration
+      }
       if (hasSessionCookiesToRestore) {
         await restoreSessionCookies(bcdp, carriedSessionCookies);
       }
@@ -731,7 +927,12 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
       if (firstWs) {
         const pcdp = await new CDPClient(firstWs).connect(3000);
         try {
+          const seedId = await seedSessionStorageBeforeNavigate(pcdp, initialUrl);
           await pcdp.send('Page.navigate', { url: initialUrl });
+          if (seedId) {
+            await waitForPageReady(pcdp, 10000, 150);
+            await clearSeededSessionStorageScript(pcdp, seedId);
+          }
         } finally {
           await pcdp.close();
         }
@@ -985,7 +1186,12 @@ async function restoreGroupSavedTabs(group, liveTabs) {
       try {
         const cdp = await new CDPClient(reusableBlank.webSocketDebuggerUrl).connect(5000);
         try {
+          const seedId = await seedSessionStorageBeforeNavigate(cdp, item.url);
           await cdp.send('Page.navigate', { url: item.url });
+          if (seedId) {
+            await waitForPageReady(cdp, 10000, 150);
+            await clearSeededSessionStorageScript(cdp, seedId);
+          }
         } finally {
           await cdp.close();
         }
@@ -993,6 +1199,28 @@ async function restoreGroupSavedTabs(group, liveTabs) {
         continue;
       } catch {
         // Fall through to creating a fresh tab
+      }
+    }
+    if (hasPendingSessionStorageFor(item.url)) {
+      const blank = await createTab('about:blank');
+      if (blank?.id && blank.webSocketDebuggerUrl) {
+        try {
+          const cdp = await new CDPClient(blank.webSocketDebuggerUrl).connect(5000);
+          try {
+            const seedId = await seedSessionStorageBeforeNavigate(cdp, item.url);
+            await cdp.send('Page.navigate', { url: item.url });
+            if (seedId) {
+              await waitForPageReady(cdp, 10000, 150);
+              await clearSeededSessionStorageScript(cdp, seedId);
+            }
+          } finally {
+            await cdp.close();
+          }
+          createdIds.push(blank.id);
+          continue;
+        } catch {
+          // fall back
+        }
       }
     }
     const created = await createTab(item.url);
@@ -1211,7 +1439,7 @@ async function cmdStatus() {
   const sid = getCurrentSessionId();
   return {
     running: Boolean(version),
-    mode: version ? (state.mode || (version['User-Agent']?.includes('Headless') ? 'headless' : 'visible')) : 'stopped',
+    mode: version ? detectCurrentMode(version, state) : 'stopped',
     pid: version ? (state.pid || null) : null,
     port: CDP_PORT,
     profileDir: PROFILE_DIR,
@@ -1244,8 +1472,10 @@ async function cmdOpen({ url, site, tab, visible = false, autoLogin = true, newT
   return await withPage(
     tab,
     async (cdp, tabInfo) => {
+      const seedId = await seedSessionStorageBeforeNavigate(cdp, targetUrl);
       await cdp.send('Page.navigate', { url: targetUrl });
       await waitForPageReady(cdp);
+      await clearSeededSessionStorageScript(cdp, seedId);
       const info = await evalInPage(cdp, '({ url: location.href, title: document.title })');
       try {
         const live = await listTabs();
@@ -1263,8 +1493,10 @@ async function cmdShow({ url, tab } = {}) {
     const res = await withPage(
       tab,
       async (cdp, tabInfo) => {
+        const seedId = await seedSessionStorageBeforeNavigate(cdp, url);
         await cdp.send('Page.navigate', { url });
         await waitForPageReady(cdp, 15000, 250);
+        await clearSeededSessionStorageScript(cdp, seedId);
         const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
         return { tabId: tabInfo.id, ...page };
       },
@@ -1286,13 +1518,66 @@ async function cmdShow({ url, tab } = {}) {
   };
 }
 
-async function cmdHeadless() {
-  const info = await ensureBrowser({ visible: false, forceMode: true });
+async function cmdHeadless({ url, tab } = {}) {
+  const cleanUrl = url && !isBlankUrl(url) ? String(url) : null;
+  const info = await ensureBrowser({ visible: false, forceMode: true, initialUrl: cleanUrl });
+  if (cleanUrl) {
+    if (info.alreadyRunning) {
+      const res = await withPage(
+        tab,
+        async (cdp, tabInfo) => {
+          const seedId = await seedSessionStorageBeforeNavigate(cdp, cleanUrl);
+          await cdp.send('Page.navigate', { url: cleanUrl });
+          await waitForPageReady(cdp, 15000, 250);
+          await clearSeededSessionStorageScript(cdp, seedId);
+          const page = await evalInPage(cdp, '({ url: location.href, title: document.title })');
+          return { tabId: tabInfo.id, ...page };
+        },
+        { visible: false }
+      );
+      return {
+        mode: info.mode,
+        port: info.port,
+        profileDir: info.profileDir,
+        ...res,
+        note: 'Switched persistent Agent Browser back to headless mode (cookies and session storage preserved).',
+      };
+    }
+    try {
+      const tabs = await listTabs();
+      const first = tabs[0];
+      if (first?.webSocketDebuggerUrl) {
+        const sid = getCurrentSessionId();
+        if (sid) {
+          saveSessionTabBinding(sid, first.id, tabs, { append: true });
+        }
+        const pcdp = await new CDPClient(first.webSocketDebuggerUrl).connect(5000);
+        try {
+          await pcdp.send('Page.enable');
+          await pcdp.send('Runtime.enable');
+          await waitForPageReady(pcdp, 15000, 250);
+          const page = await evalInPage(pcdp, '({ url: location.href, title: document.title })');
+          return {
+            mode: info.mode,
+            port: info.port,
+            profileDir: info.profileDir,
+            tabId: first.id,
+            ...page,
+            note: 'Switched persistent Agent Browser back to headless mode (cookies and session storage preserved).',
+          };
+        } finally {
+          await pcdp.close();
+        }
+      }
+    } catch {
+      // fall through to basic status
+    }
+  }
   return {
     mode: info.mode,
     port: info.port,
     profileDir: info.profileDir,
-    note: 'Switched persistent Agent Browser back to headless mode (cookies preserved).',
+    note: 'Switched persistent Agent Browser back to headless mode (cookies and session storage preserved).',
   };
 }
 
@@ -2091,8 +2376,14 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_switch_headless',
-    description: 'Gracefully switch the persistent Agent Browser from visible mode back to background headless mode while preserving all cookies.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'Gracefully switch the persistent Agent Browser from visible mode back to background headless mode while preserving cookies, sessionStorage, and desktop User-Agent.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'Optional URL to reopen once switched back to headless.' },
+        tab: { type: 'string', description: 'Optional tab selector.' },
+      },
+    },
   },
   {
     name: 'browser_tabs',
@@ -2252,7 +2543,7 @@ async function executeMcpTool(name, args = {}) {
     case 'browser_open_visible':
       return await cmdShow(args);
     case 'browser_switch_headless':
-      return await cmdHeadless();
+      return await cmdHeadless(args);
     case 'browser_tabs':
       return await cmdTabs();
     case 'browser_snapshot':
@@ -2518,7 +2809,7 @@ async function main() {
       result = await cmdShow({ url: positionals[1] || flags.url, tab: flags.tab });
       break;
     case 'headless':
-      result = await cmdHeadless();
+      result = await cmdHeadless({ url: positionals[1] || flags.url, tab: flags.tab });
       break;
     case 'stop':
       result = await stopBrowser();
