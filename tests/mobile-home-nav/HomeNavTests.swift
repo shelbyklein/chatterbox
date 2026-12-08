@@ -882,8 +882,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.tabBars.buttons["More"].exists, "every tab fits the bar")
   XCTAssertFalse(app.tabBars.buttons["All"].exists)
   if app.tabBars.buttons["Desk"].exists { XCTAssertTrue(desk.isSelected, "a fresh install opens on the Desk") }
-  // Assistants is its own top-level tab; tapping it opens Assistants and hides them from Projects, Studios, and Chats.
-  XCTAssertFalse(app.buttons["desk-assistants"].exists, "redundant Assistants toolbar button removed from Desk")
+  // Desk toolbar holds the Assistants view button (Agent Browser and Automations removed from Desk toolbar).
+  XCTAssertTrue(app.buttons["desk-assistants"].exists, "Assistants view button is on the Desk toolbar")
+  XCTAssertFalse(app.buttons["desk-browser"].exists, "Agent Browser removed from Desk toolbar")
+  XCTAssertFalse(app.buttons["desk-automations"].exists, "Automations replaced by Assistants on Desk toolbar")
   XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:10), "what needs you shows first, leading Working")
   XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "every column, with its count, left to right; Working counts what needs you")
   XCTAssertTrue(app.buttons[approve].exists && app.buttons["desk-allow-session-"+deskID("approval")].exists && app.buttons["desk-deny-"+deskID("approval")].exists, "an approval: Allow, Allow for Session and Deny in place")
@@ -959,6 +961,12 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(); app.launch()
   let assistantsTab=tab("Assistants",app)
   XCTAssertTrue(assistantsTab.waitForExistence(timeout:20), "Assistants is a top-level tab")
+  // Tapping the Assistants button on the Desk toolbar jumps straight to the Assistants view.
+  let deskAssistants=app.buttons["desk-assistants"]
+  XCTAssertTrue(deskAssistants.waitForExistence(timeout:10), "Desk toolbar has Assistants button")
+  deskAssistants.tap()
+  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:10), "Desk Assistants button opens Assistants view")
+  tab("Desk",app).tap()
   // Not in Projects or Chats.
   tab("Projects",app).tap()
   XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout:8))
