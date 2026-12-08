@@ -147,7 +147,7 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
     let skillUses = ThreadSkillUse.collect(galley.items)
     check(skillUses.map(\.name) == ["imagegen", "dev-plan"] && skillUses.last?.count == 2,
           "Skills used: each skill once, newest first, with its count (\(skillUses.map { "\($0.name)×\($0.count)" }))")
-    check(seen["threadSidebar:start"] != nil, "Task & work has the start actions (work thread, sidequest, sidechat, PC, presets)")
+    check(seen["threadSidebar:start"] != nil, "Task & work has the start actions (work thread, sidequest, sidechat, presets)")
     check(seen["threadSidebar:model"] != nil, "Status has the model row")
     check(seen["threadSidebar:context"] != nil, "Status shows context: the session knows it")
     let outputs = ThreadOutputs.collect(galley)
