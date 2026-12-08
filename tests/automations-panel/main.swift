@@ -50,6 +50,15 @@ app.setActivationPolicy(.accessory)
     let gv=generalWindow.contentView!;gv.layoutSubtreeIfNeeded()
     let grep=gv.bitmapImageRepForCachingDisplay(in:gv.bounds)!;gv.cacheDisplay(in:gv.bounds,to:grep)
     try grep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:root).appendingPathComponent("general-editor.png"))
+    // The list, nothing open: each row has a trash button to delete it (Shelby, 2026-12-08).
+    let listWindow=NSWindow(contentRect:NSRect(x:80,y:80,width:700,height:640),styleMask:[.titled],backing:.buffered,defer:false)
+    listWindow.appearance=NSAppearance(named:.darkAqua)
+    listWindow.contentView=NSHostingView(rootView:AutomationsSheet(projectFolder:nil,projectName:"General").environment(model).environment(\.colorScheme,.dark))
+    listWindow.orderFrontRegardless()
+    try await Task.sleep(for:.seconds(1.5))
+    let lview=listWindow.contentView!;lview.layoutSubtreeIfNeeded()
+    let lrep=lview.bitmapImageRepForCachingDisplay(in:lview.bounds)!;lview.cacheDisplay(in:lview.bounds,to:lrep)
+    try lrep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:root).appendingPathComponent("general-list.png"))
     guard ProjectAutomations.routines(in: ProjectAutomations.load()).count == 2,
           ProjectAutomations.routineScheduleText(general[0]).hasPrefix("Every day at") else { throw NSError(domain:"GeneralUI",code:1) }
     print("PASS General editor renders without a project; the app-wide page groups seven weekdays into one daily routine.")
