@@ -2402,6 +2402,29 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.press(forDuration:1)
   XCTAssertTrue(app.buttons["Unpin"].waitForExistence(timeout:5), "saved pins survive replacing the tab")
  }
+ /// One queued prompt: the card's header has no ⋯ (Shelby, 2026-12-08); expanded, the ⋯ sits
+ /// beside the prompt, as every queued row's does.
+ @MainActor func testQueuedSinglePrompt() async throws {
+  try await fixture("reset")
+  let app=deskApp(); app.launch()
+  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
+  deskColumn("working",app)
+  let galley=app.buttons["desk-working-"+deskID("Galley")]
+  XCTAssertTrue(galley.waitForExistence(timeout:8)); galley.tap()
+  let box=field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:10)); box.tap(); box.typeText("Check the banner sizes")
+  let queue=app.buttons["queueComposerMessage"]
+  XCTAssertTrue(queue.waitForExistence(timeout:5), "a running session queues"); queue.tap()
+  XCTAssertTrue(app.descendants(matching:.any)["queued-messages-tray"].waitForExistence(timeout:8), "the prompt is queued")
+  capture("queued-single-minimized", app)
+  XCTAssertFalse(app.buttons["queued-item-more"].exists, "minimized, one prompt: no ⋯ in the header")
+  app.buttons["queued-toggle"].tap()
+  let more=app.buttons["queued-item-more"], prompt=app.staticTexts["Check the banner sizes"]
+  XCTAssertTrue(more.waitForExistence(timeout:5) && prompt.exists, "expanded: the prompt and its ⋯")
+  XCTAssertEqual(more.frame.midY, prompt.frame.midY, accuracy:24, "the ⋯ on the prompt's row, not the header")
+  XCTAssertGreaterThan(more.frame.minX, prompt.frame.maxX - 1, "to the prompt's right")
+  capture("queued-single-expanded", app)
+ }
  /// Usage replaced Report a Problem in the top bar; Settings customizes the ⋯ menu;
  /// Screenshot to Chatterbox opens Mark Up and places the screenshot into the Chatterbox composer.
  @MainActor func testFeedback() async throws {

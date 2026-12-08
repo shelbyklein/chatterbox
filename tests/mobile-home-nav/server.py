@@ -151,6 +151,8 @@ def automation(id):
  return next((a for a in AUTOMATIONS if id.lower() in [i.lower() for i in a['ids']]),None)
 automations_reset()
 SENT={}
+# Which of a chat's sent messages asked to be queued (index into SENT[id]): shown as queued.
+QUEUED={}
 RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
 PRESSURE=None
 def pressure(level):
@@ -219,7 +221,7 @@ def reset():
  automations_reset()
  global PINNED
  PINNED[:]=['Loose chat','SDHQ']
- SENT.clear()
+ SENT.clear();QUEUED.clear()
  global RUNNING,REMOVED,ACTIVITY,READS,STARTED,FAIL,MUTATIONS,RENAMES,PROMOTIONS,BRIEFS,LIST_DELAY
  RUNNING=['Galley','Coach Archie'];REMOVED=set();ACTIVITY=[];READS=0
  STARTED=datetime.datetime.now(datetime.timezone.utc).isoformat();FAIL=False;MUTATIONS=[];RENAMES={};PROMOTIONS={};BRIEFS={};LIST_DELAY=0
@@ -293,7 +295,7 @@ def detail(id):
  if s['title']=='Loose chat':
   items.append({'id':cid('actions-reply'),'kind':'assistant','text':"Installed to Chatterbox Dev. Try it there; when it's right:\n\n```actions\nShip to the real app | ship\nStart the next part | start the next part\n```",'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
  for n,text in enumerate(SENT.get(id.lower(),[])):
-  items.append({'id':cid(id+'sent%d'%n),'kind':'user','text':text,'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
+  items.append({'id':cid(id+'sent%d'%n),'kind':'user','text':text,'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':n in QUEUED.get(id.lower(),set())})
  # A reply with a PDF proof and a photo, to comment on.
  if s['title']=='PlayCase Magnets':items.append({'id':cid('proof-reply'),'kind':'assistant','text':'The proof and a product photo are ready.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[
   {'id':cid('magnet-proof'),'name':'Magnet proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PROOF)},
@@ -669,6 +671,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/v1/pair':return self.reply({'token':'fixture','macName':'Regression Mac','addresses':['127.0.0.1']})
   if self.path.startswith('/v1/chats/') and self.path.endswith('/messages'):
    id=self.path.split('/')[3].lower();SENT.setdefault(id,[]).append(body.get('text',''))
+   if body.get('queue'):QUEUED.setdefault(id,set()).add(len(SENT[id])-1)
    return self.reply(detail(id))
   if self.path=='/v1/chats':
    if WIDGET_NEW:
