@@ -12,10 +12,11 @@ final class ScrollTests: XCTestCase {
   request.httpBody = try JSONSerialization.data(withJSONObject: body)
   _ = try await URLSession.shared.data(for: request)
  }
- @MainActor func openChat() -> XCUIApplication {
+ @MainActor func openChat(replyButtonIdle: String? = nil) -> XCUIApplication {
   let app = XCUIApplication()
   app.launchArguments = ["-mobileChatListPage", "projects", "-drafts", "{}"]
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST": "127.0.0.1", "CHATTERBOX_TEST_CODE": "123456", "CHATTERBOX_TEST_PORT": fixturePort]
+  if let replyButtonIdle { app.launchEnvironment["CHATTERBOX_TEST_REPLY_BUTTON_IDLE"] = replyButtonIdle }
   app.launch()
   let row = app.buttons[chat]
   XCTAssertTrue(row.waitForExistence(timeout: 15)); row.tap()
@@ -257,7 +258,8 @@ final class ScrollTests: XCTestCase {
  }
  @MainActor func testScrollButtonsDismissKeyboard() async throws {
   try await control("reset")
-  let app = openChat()
+  // ↑ fades 2 s after scrolling stops; opening the keyboard first takes longer than that here.
+  let app = openChat(replyButtonIdle: "10")
   let box = composer(app)
   XCTAssertTrue(box.waitForExistence(timeout: 5))
   let hideKeyboard = app.buttons["dismiss-keyboard"]
@@ -293,6 +295,22 @@ final class ScrollTests: XCTestCase {
   down.tap()
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-down should dismiss the keyboard")
+ }
+ /// ↑ (start of reply) is hidden until the session scrolls, then slides out 2 s after it stops
+ /// (Shelby, 2026-12-08).
+ @MainActor func testReplyStartHidesAfterIdle() async throws {
+  try await control("reset")
+  let app = openChat()
+  let up = app.buttons["scroll-reply-start"]
+  XCTAssertFalse(up.exists, "hidden until the session scrolls")
+  app.scrollViews["chatTranscript"].swipeDown()
+  XCTAssertTrue(up.exists, "shown as soon as the session scrolls")
+  capture("09c-reply-start-shown-on-scroll", app)
+  let start = Date()
+  let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: up)
+  await fulfillment(of: [hidden], timeout: 6)
+  XCTAssertLessThan(Date().timeIntervalSince(start), 4.5, "gone about 2 s after scrolling stops")
+  capture("09d-reply-start-hidden-after-idle", app)
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
