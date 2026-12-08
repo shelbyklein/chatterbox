@@ -30,10 +30,10 @@ app.setActivationPolicy(.accessory)
     let settings = args[args.firstIndex(of:"--settings")! + 1]
     let decoded = try JSONSerialization.jsonObject(with:Data(settings.utf8)) as! [String:Bool]
     precondition(decoded["fastMode"] == true)
-    precondition(PreviewDestination.allCases.count == 6)
+    precondition(PreviewDestination.allCases.count == 4)
     precondition(PreviewDestination.chrome.bundleID == "com.google.Chrome" && PreviewDestination.chromium.bundleID == "org.chromium.Chromium" && PreviewDestination.safari.bundleID == "com.apple.Safari")
     let url = URL(fileURLWithPath:"/tmp/chatterbox-preview/medieval-parallax-cape.html")
-    let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:420,height:490),styleMask:[.titled,.nonactivatingPanel],backing:.buffered,defer:false)
+    let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:420,height:340),styleMask:[.titled,.nonactivatingPanel],backing:.buffered,defer:false)
     panel.appearance = NSAppearance(named:.darkAqua)
     var selected:PreviewDestination?
     let view = NSHostingView(rootView:PreviewDestinationChooser(url:url) { selected = $0 })
@@ -50,9 +50,9 @@ app.setActivationPolicy(.accessory)
     }
     let buttons = targets(view).sorted { view.convert($0.bounds, from:$0).minY < view.convert($1.bounds, from:$1).minY }
     print("Native row targets", buttons.map { view.convert($0.bounds, from:$0) }, "flipped", view.isFlipped)
-    precondition(buttons.count == 6, "Couldn't locate six native button targets")
+    precondition(buttons.count == 4, "Couldn't locate four native button targets")
     for (index, option) in PreviewDestination.allCases.enumerated() where option.available {
-        let row = buttons[view.isFlipped ? index : 5-index]
+        let row = buttons[view.isFlipped ? index : 3 - index]
         let point = row.convert(NSPoint(x:row.bounds.midX,y:row.bounds.midY), to:nil)
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = NSEvent.mouseEvent(with:type, location:point, modifierFlags:[], timestamp:ProcessInfo.processInfo.systemUptime,
@@ -71,7 +71,7 @@ app.setActivationPolicy(.accessory)
     let fastImage = windowImage(fastPanel)
     try NSBitmapImageRep(cgImage:fastImage).representation(using:.png,properties:[:])!.write(to:root.appendingPathComponent("claude-fast.png"))
     fastPanel.close()
-    print("PASS six lazy destinations (zero WKWebViews before choice); native mouse button selections; browser application IDs; Claude model support, persistence, mobile settings mapping and session CLI arguments. No paid request or external browser launch.")
+    print("PASS four lazy destinations (zero WKWebViews before choice); native mouse button selections; browser application IDs; Claude model support, persistence, mobile settings mapping and session CLI arguments. No paid request or external browser launch.")
 }
 Task {do{try await run();exit(0)}catch{print("FAIL",error);exit(1)}}
 app.run()
