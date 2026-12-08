@@ -2540,8 +2540,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(last.isHittable, "the last option, scrolled to inside the card")
   capture("question-card-scrolled", app)
  }
- /// One queued prompt: the card's header has no ⋯ (Shelby, 2026-12-08); expanded, the ⋯ sits
- /// beside the prompt, as every queued row's does.
+ /// Queued tray (Shelby, 2026-12-08):
+ /// - One queued prompt shows directly with no header (and its ⋯ beside the prompt).
+ /// - Two+ queued prompts show a header with Auto-resume on the far left; tapping anywhere on
+ ///   the header bar expands and collapses it.
  @MainActor func testQueuedSinglePrompt() async throws {
   try await fixture("reset")
   let app=deskApp(); app.launch()
@@ -2553,19 +2555,41 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(box.waitForExistence(timeout:10)); box.tap(); box.typeText("Check the banner sizes")
   let queue=app.buttons["queueComposerMessage"]
   XCTAssertTrue(queue.waitForExistence(timeout:5), "a running session queues"); queue.tap()
-  XCTAssertTrue(app.descendants(matching:.any)["queued-messages-tray"].waitForExistence(timeout:8), "the prompt is queued")
-  capture("queued-single-minimized", app)
-  XCTAssertFalse(app.buttons["queued-item-more"].exists, "minimized, one prompt: no ⋯ in the header")
-  // The header: the count, Auto-resume and Send All; nothing for one prompt (Shelby, 2026-12-08).
-  XCTAssertTrue(app.buttons["queued-auto-resume-toggle"].exists && app.buttons["queued-send-all"].exists, "Auto-resume and Send All in the header")
-  XCTAssertFalse(app.buttons["queued-send-next"].exists || app.buttons["queued-remove"].exists || app.buttons["queued-clear-all"].exists,
-                 "no Send Next or remove in the header")
-  app.buttons["queued-toggle"].tap()
-  let more=app.buttons["queued-item-more"], prompt=app.staticTexts["Check the banner sizes"]
-  XCTAssertTrue(more.waitForExistence(timeout:5) && prompt.exists, "expanded: the prompt and its ⋯")
-  XCTAssertEqual(more.frame.midY, prompt.frame.midY, accuracy:24, "the ⋯ on the prompt's row, not the header")
-  XCTAssertGreaterThan(more.frame.minX, prompt.frame.maxX - 1, "to the prompt's right")
-  capture("queued-single-expanded", app)
+  let tray=app.descendants(matching:.any)["queued-messages-tray"]
+  XCTAssertTrue(tray.waitForExistence(timeout:8), "the prompt is queued")
+  // Single queued prompt: shown directly with no header bar.
+  let more=app.buttons["queued-item-more"], prompt1=app.staticTexts["Check the banner sizes"]
+  XCTAssertTrue(more.waitForExistence(timeout:5) && prompt1.exists, "single item shows its prompt and ⋯ directly")
+  XCTAssertFalse(app.buttons["queued-toggle"].exists, "no header toggle when only 1 item is queued")
+  XCTAssertFalse(app.buttons["queued-auto-resume-toggle"].exists || app.buttons["queued-send-all"].exists,
+                 "no header buttons when only 1 item is queued")
+  XCTAssertEqual(more.frame.midY, prompt1.frame.midY, accuracy:24, "the ⋯ on the prompt's row")
+  XCTAssertGreaterThan(more.frame.minX, prompt1.frame.maxX - 1, "to the prompt's right")
+  capture("queued-single-direct", app)
+
+  // Queue a second prompt: header appears with Auto-resume on the far left; tapping header bar expands & collapses.
+  box.tap(); box.typeText("And the footer links")
+  XCTAssertTrue(queue.waitForExistence(timeout:5)); queue.tap()
+  let toggle=app.buttons["queued-toggle"]
+  let autoBtn=app.buttons["queued-auto-resume-toggle"]
+  let sendAll=app.buttons["queued-send-all"]
+  XCTAssertTrue(toggle.waitForExistence(timeout:8), "header appears for 2 queued items")
+  XCTAssertTrue(autoBtn.exists && sendAll.exists, "Auto-resume and Send All in the header")
+  XCTAssertLessThan(autoBtn.frame.minX - tray.frame.minX, 24, "Auto-resume is on the far left of the header")
+  XCTAssertLessThan(autoBtn.frame.maxX, sendAll.frame.minX, "Auto-resume sits left of Send All")
+  XCTAssertGreaterThan(toggle.frame.width, tray.frame.width * 0.8, "the header toggle spans the header bar")
+  XCTAssertFalse(prompt1.exists, "collapsed initially when 2 items are queued")
+  capture("queued-multi-collapsed", app)
+
+  // Tap the middle of the header bar to expand.
+  toggle.tap()
+  let prompt2=app.staticTexts["And the footer links"]
+  XCTAssertTrue(prompt1.waitForExistence(timeout:5) && prompt2.exists, "tapping header bar expands both prompts")
+  capture("queued-multi-expanded", app)
+
+  // Tap the header bar again to collapse.
+  toggle.tap()
+  XCTAssertTrue(prompt2.waitForNonExistence(timeout: 4), "tapping header bar again collapses the queue")
  }
  /// Usage replaced Report a Problem in the top bar; Settings customizes the ⋯ menu;
  /// Screenshot to Chatterbox opens Mark Up and places the screenshot into the Chatterbox composer.

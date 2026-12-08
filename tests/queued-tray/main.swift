@@ -39,22 +39,21 @@ func png(_ url: URL) throws {
     defer { try? FileManager.default.removeItem(at: shot) }
     var one = DisplayItem(kind: .user, text: "add an icon to delete an automation from here")
     one.attachments = [Attachment(name: "Automations.png", path: shot.path, mediaType: "image/png", kind: .image)]
-    func tray(_ items: [DisplayItem], running: Bool) -> QueuedMessagesTray {
+    func tray(_ items: [DisplayItem], running: Bool, expanded: Bool = true) -> QueuedMessagesTray {
         QueuedMessagesTray(items: items, isRunning: running, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 900,
                            onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
-                           onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, expanded: true)
+                           onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, expanded: expanded)
     }
-    let single = try render(tray([one], running: true), width: 900, to: folder + "/queued-single.png")
-    check(single.height > 120 && single.height < 900, "one prompt with an image: a compact card, the image small (\(single.width)x\(single.height))")
+    // Single item shows directly with no "1 queued" header even when expanded == false.
+    let single = try render(tray([one], running: true, expanded: false), width: 900, to: folder + "/queued-single.png")
+    check(single.height > 120 && single.height < 900, "one prompt with an image: shown directly with no header (\(single.width)x\(single.height))")
     var two = DisplayItem(kind: .user, text: "Then check the banner sizes"); two.sendNext = true
     let three = DisplayItem(kind: .user, text: "And the footer links")
-    let several = try render(tray([one, two, three], running: true), width: 900, to: folder + "/queued-several.png")
-    check(several.height > single.height, "several prompts: a row each (\(several.width)x\(several.height))")
-    let collapsed = QueuedMessagesTray(items: [one], isRunning: true, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 900,
-                                       onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
-                                       onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {})
+    let several = try render(tray([one, two, three], running: true, expanded: true), width: 900, to: folder + "/queued-several.png")
+    check(several.height > single.height, "several prompts: header (auto-resume on far left) + a row each (\(several.width)x\(several.height))")
+    let collapsed = tray([one, two, three], running: true, expanded: false)
     let header = try render(collapsed, width: 900, to: folder + "/queued-collapsed.png")
-    check(header.height < 220, "minimized: just the header (\(header.height))")
+    check(header.height < 220, "minimized (3 queued): just the header (\(header.height))")
     print(failures == 0 ? "All queued tray checks passed: \(folder)" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }
