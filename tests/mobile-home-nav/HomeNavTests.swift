@@ -2448,6 +2448,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.descendants(matching:.any)["queued-messages-tray"].waitForExistence(timeout:8), "the prompt is queued")
   capture("queued-single-minimized", app)
   XCTAssertFalse(app.buttons["queued-item-more"].exists, "minimized, one prompt: no ⋯ in the header")
+  // The header: the count, Auto-resume and Send All; nothing for one prompt (Shelby, 2026-12-08).
+  XCTAssertTrue(app.buttons["queued-auto-resume-toggle"].exists && app.buttons["queued-send-all"].exists, "Auto-resume and Send All in the header")
+  XCTAssertFalse(app.buttons["queued-send-next"].exists || app.buttons["queued-remove"].exists || app.buttons["queued-clear-all"].exists,
+                 "no Send Next or remove in the header")
   app.buttons["queued-toggle"].tap()
   let more=app.buttons["queued-item-more"], prompt=app.staticTexts["Check the banner sizes"]
   XCTAssertTrue(more.waitForExistence(timeout:5) && prompt.exists, "expanded: the prompt and its ⋯")

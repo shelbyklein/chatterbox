@@ -1,0 +1,61 @@
+import AppKit
+import SwiftUI
+
+// The Mac's queued card (Shelby, 2026-12-08): the header holds only the count, Auto-resume and
+// Send All; each prompt has its own Send Next (return.right, white when off), Send, Edit and
+// Remove, with its images as a small column beside its text. Renders it and saves pictures.
+
+var failures = 0
+func check(_ ok: Bool, _ what: String) { print((ok ? "PASS: " : "FAIL: ") + what); if !ok { failures += 1 } }
+
+func png(_ url: URL) throws {
+    let image = NSImage(size: NSSize(width: 1200, height: 800)); image.lockFocus()
+    NSColor.systemTeal.setFill(); NSRect(x: 0, y: 0, width: 1200, height: 800).fill()
+    NSColor.white.setFill(); NSRect(x: 100, y: 100, width: 500, height: 300).fill()
+    image.unlockFocus()
+    try NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: url)
+}
+
+@MainActor func render(_ view: some View, width: CGFloat, to path: String) throws -> CGImage {
+    // In a real window, so the card can measure its rows and size to them.
+    let host = NSHostingView(rootView: AnyView(view.padding(16).frame(width: width).background(Color(nsColor: .windowBackgroundColor))))
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 1000), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = host
+    for _ in 0..<6 { host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.15)) }
+    let size = host.fittingSize
+    host.frame = NSRect(origin: .zero, size: NSSize(width: width, height: size.height))
+    host.layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+    guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw NSError(domain: "render", code: 1) }
+    host.cacheDisplay(in: host.bounds, to: rep)
+    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    return rep.cgImage!
+}
+
+@MainActor func run() throws {
+    let folder = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
+    let shot = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("queued-shot-\(UUID().uuidString).png")
+    try png(shot)
+    defer { try? FileManager.default.removeItem(at: shot) }
+    var one = DisplayItem(kind: .user, text: "add an icon to delete an automation from here")
+    one.attachments = [Attachment(name: "Automations.png", path: shot.path, mediaType: "image/png", kind: .image)]
+    func tray(_ items: [DisplayItem], running: Bool) -> QueuedMessagesTray {
+        QueuedMessagesTray(items: items, isRunning: running, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 900,
+                           onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
+                           onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, expanded: true)
+    }
+    let single = try render(tray([one], running: true), width: 900, to: folder + "/queued-single.png")
+    check(single.height > 120 && single.height < 900, "one prompt with an image: a compact card, the image small (\(single.width)x\(single.height))")
+    var two = DisplayItem(kind: .user, text: "Then check the banner sizes"); two.sendNext = true
+    let three = DisplayItem(kind: .user, text: "And the footer links")
+    let several = try render(tray([one, two, three], running: true), width: 900, to: folder + "/queued-several.png")
+    check(several.height > single.height, "several prompts: a row each (\(several.width)x\(several.height))")
+    let collapsed = QueuedMessagesTray(items: [one], isRunning: true, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 900,
+                                       onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
+                                       onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {})
+    let header = try render(collapsed, width: 900, to: folder + "/queued-collapsed.png")
+    check(header.height < 220, "minimized: just the header (\(header.height))")
+    print(failures == 0 ? "All queued tray checks passed: \(folder)" : "\(failures) failed")
+    exit(failures == 0 ? 0 : 1)
+}
+do { try MainActor.assumeIsolated { try run() } } catch { print("FAIL \(error)"); exit(1) }
