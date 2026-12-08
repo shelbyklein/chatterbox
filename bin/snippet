@@ -11,7 +11,8 @@ Addresses mirror where the file lives:
   ~/Chatterbox/Studios/<Studio>/a/b.html  ->  /studio/<studio>/a/b.html
   <git repo>/a/b.html                     ->  /project/<repo>/a/b.html
   anywhere else /…/<folder>/b.html        ->  /chat/<folder>/b.html
---private puts it under /private/…, which only Shelby can open once Cloudflare Access is set up.
+--private puts it under /private/…, which only Shelby can open: Cloudflare Access ("snippets private",
+policy "Only Me", an emailed one-time code) guards it, and the server serves only what Access let through.
 
 An HTML page is published with the local files it references (images, CSS, scripts, fonts),
 and nothing else from its folder. Publishing reaches the Beelink over the home network.
@@ -189,7 +190,7 @@ def publish(args):
     if outside:
         print(f"  not included (outside {os.path.basename(root)}): {', '.join(sorted(set(outside))[:5])}")
     if args.private:
-        print("  note: private snippets open only once Cloudflare Access protects /private")
+        print("  private: only you can open it (Cloudflare Access asks for the code it emails you)")
 
 
 def show_url(args):
