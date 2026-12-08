@@ -966,11 +966,22 @@ final class HomeNavTests: XCTestCase {
   tab("Chats",app).tap()
   XCTAssertTrue(app.staticTexts["Loose chat"].waitForExistence(timeout:8))
   XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Chats")
-  // Dedicated Assistants tab shows the scoped Assistant card and opens its live chat on tap.
+  // Dedicated Assistants tab shows the scoped Assistant card, its Memory viewer, and opens its live chat on tap.
   assistantsTab.tap()
   XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:10), "Assistants tab lists the scoped Assistant")
   XCTAssertTrue(app.staticTexts["Tracked 2 ClickUp updates and delegated banner proof note."].exists, "Assistant card shows its status summary")
+  let memBtn=app.buttons["Memory"].firstMatch
+  XCTAssertTrue(memBtn.exists, "Assistant card has a Memory button")
   capture("assistants-tab", app)
+  memBtn.tap()
+  XCTAssertTrue(app.staticTexts["Club of the Year Banner — print file ready"].waitForExistence(timeout:8), "tapping Memory shows projects.md")
+  let instructionsTab=app.buttons["assistant-memory-tab-instructions.md"]
+  XCTAssertTrue(instructionsTab.exists, "memory file tabs (Projects, Instructions) are visible")
+  capture("assistant-memory", app)
+  instructionsTab.tap()
+  XCTAssertTrue(app.staticTexts["Keep projects.md current."].waitForExistence(timeout:5), "tapping Instructions tab switches to instructions.md")
+  app.buttons["Done"].tap()
+  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:8))
   app.staticTexts["USA Archery Assistant"].tap()
   XCTAssertTrue(app.staticTexts["Hi! This is USA Archery Assistant."].waitForExistence(timeout:10), "tapping an Assistant opens its live chat")
  }
@@ -2546,17 +2557,20 @@ final class HomeNavTests: XCTestCase {
                            "CHATTERBOX_PREFERENCES_SUITE":"feedback-menu-"+UUID().uuidString]
   app.launch()
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Studios",app).tap()
-  // 1. Usage button is in the top bar (replacing Feedback) and opens Usage.
-  let usageBtn = app.buttons["toolbar-usage"].firstMatch
-  XCTAssertTrue(usageBtn.waitForExistence(timeout:5), "Usage in the top bar")
-  usageBtn.tap()
-  XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout:5), "top-bar Usage button opens Usage")
-  app.buttons["Done"].tap()
-  // 2. Customize ⋯ menu in Settings: hide Usage, enable Screenshot to Chatterbox.
+  // 1. Usage button is no longer in the top bar / rail; it lives in the ⋯ menu instead.
+  XCTAssertFalse(app.buttons["toolbar-usage"].exists, "Usage removed from top bar / rail")
+  // 2. Customize ⋯ menu in Settings: verify Usage opens from ⋯, then hide Usage and enable Screenshot to Chatterbox.
   let menuBtn = app.buttons["Studio options"].firstMatch
   XCTAssertTrue(menuBtn.waitForExistence(timeout:5), "⋯ menu exists")
   menuBtn.tap()
-  XCTAssertTrue(app.buttons["menu-usage"].waitForExistence(timeout:5), "Usage is in ⋯ menu by default")
+  let menuUsage = app.buttons["menu-usage"]
+  XCTAssertTrue(menuUsage.waitForExistence(timeout:5), "Usage is in ⋯ menu by default")
+  menuUsage.tap()
+  XCTAssertTrue(app.navigationBars["Usage"].waitForExistence(timeout:5), "⋯ menu Usage opens Usage")
+  app.buttons["Done"].tap()
+  XCTAssertTrue(menuBtn.waitForExistence(timeout:5))
+  menuBtn.tap()
+  XCTAssertTrue(app.buttons["menu-usage"].waitForExistence(timeout:5))
   app.buttons["Settings"].tap()
   let menuSettings = app.buttons["settings-menu-items"].firstMatch
   XCTAssertTrue(menuSettings.waitForExistence(timeout:5), "⋯ Menu Items setting exists")

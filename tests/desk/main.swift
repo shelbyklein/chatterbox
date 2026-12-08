@@ -1464,6 +1464,17 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "CompanionMapper.chatList excludes Assistant sessions from Projects, Studios, and Chats groups")
     try check(chatList.groups.filter { $0.kind == .assistants }.flatMap(\.chats).contains { $0.id == archeryAssistant.sessionID },
               "CompanionMapper.chatList puts Assistant sessions in the dedicated .assistants group")
+    // Assistant memory read/write & path traversal protection.
+    let memInitial = try desk.assistantMemory(archeryAssistant.id)
+    try check(memInitial.files.map(\.path).prefix(2) == ["projects.md", "instructions.md"],
+              "assistantMemory returns core memory files starting with projects.md and instructions.md")
+    let memUpdated = try desk.writeAssistantMemory(archeryAssistant.id, path: "projects.md", content: "# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner\n")
+    try check(memUpdated.files.first(where: { $0.path == "projects.md" })?.content.contains("Club of the Year Banner") == true,
+              "writeAssistantMemory persists updated projects.md content")
+    var traversalBlocked = false
+    do { _ = try desk.writeAssistantMemory(archeryAssistant.id, path: "../escape.md", content: "nope") }
+    catch { traversalBlocked = true }
+    try check(traversalBlocked, "writeAssistantMemory blocks path traversal outside the Assistant memory directory")
     // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
     desk.autoStartOverride = true
     let assistantCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", assistantID: archeryAssistant.id), source: "claude")

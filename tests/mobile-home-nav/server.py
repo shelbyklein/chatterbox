@@ -741,6 +741,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/automation-calls':return self.reply(AUTOMATION_CALLS)
   if self.path=='/v1/automations':return self.reply(AUTOMATIONS)
   if self.path=='/v1/desk':return self.reply(desk())
+  if self.path.startswith('/v1/desk/assistants/') and self.path.endswith('/memory'):
+   aid=self.path.split('/')[4]
+   return self.reply({'assistantID':aid,'directory':'/tmp/assistant-memory','files':[
+    {'path':'projects.md','content':'# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner — print file ready\n\n## Past Projects\n- 2025 JOAD Handbook\n','updatedAt':stamp(10)},
+    {'path':'instructions.md','content':'# USA Archery Assistant\n\n- Keep projects.md current.\n','updatedAt':stamp(60)}]})
   if self.path=='/test/issue-calls':return self.reply(ISSUE_CALLS)
   if self.path.startswith('/v1/issues?'):return self.reply(issue_board())
   if self.path=='/v1/desk/places':return self.reply(PLACES)
