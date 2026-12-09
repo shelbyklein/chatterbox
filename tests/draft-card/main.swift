@@ -69,7 +69,9 @@ app.setActivationPolicy(.accessory)
  """
  let editedSecond=DraftCard.replacingDraft(at:1,in:multi,with:"Subject: Revised\n\nUpdated body")!
  precondition(editedSecond.contains("let x = 1") && editedSecond.contains("First draft") && editedSecond.contains("Subject: Revised\n\nUpdated body") && !editedSecond.contains("Body two"),"only target draft block replaced")
- // Session item text persistence check
+ // Session item text persistence + pendingDraftEdits -> <app_note> injection checks
+ let extractedMulti=Prompts.extractDraftBlocks(in:multi)
+ precondition(extractedMulti.count==2 && extractedMulti[0]=="First draft" && extractedMulti[1].contains("Body two"),"extractDraftBlocks finds draft and email blocks only")
  let model=AppModel()
  var rec=ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
  let item=DisplayItem(kind:.assistant,text:reply,phase:.final)
@@ -77,7 +79,37 @@ app.setActivationPolicy(.accessory)
  let session=model.insertSession(rec)
  session.updateItemText(item.id,text:editedReply)
  precondition(session.items.first?.text==editedReply,"session item updated in place")
- print("PASS subject apart, plain and formatted copies, mail link, inline edit replacement and session update")
+ precondition(session.record.pendingDraftEdits?.count==1,"editing a draft records pendingDraftEdits")
+ precondition(session.record.pendingDraftEdits?.first?.text==composed,"pendingDraftEdits stores exact edited draft text")
+ // Editing the same draft card twice overwrites instead of duplicating.
+ let secondEdit=DraftCard.compose(subject:"Updated Subject",body:"Line A\n\nI'm free today so call me.")
+ let editedTwice=DraftCard.replacingDraft(at:0,in:editedReply,with:secondEdit)!
+ session.updateItemText(item.id,text:editedTwice)
+ precondition(session.record.pendingDraftEdits?.count==1,"re-editing the same draft card replaces its pending edit")
+ precondition(session.record.pendingDraftEdits?.first?.text==secondEdit,"pendingDraftEdits holds the latest edit")
+ // Backward-compatible Codable persistence + metadata stripping.
+ let encoded=try JSONEncoder().encode(session.record)
+ let decoded=try JSONDecoder().decode(ConversationRecord.self,from:encoded)
+ precondition(decoded.pendingDraftEdits==session.record.pendingDraftEdits,"pendingDraftEdits survives ConversationRecord Codable round-trip")
+ precondition(session.record.navigationMetadata().pendingDraftEdits==nil,"navigationMetadata strips pendingDraftEdits")
+ precondition(session.record.indexMetadata().pendingDraftEdits==nil,"indexMetadata strips pendingDraftEdits")
+ // Pending draft edit injects an <app_note> into Gemini's prompt builder and clears once taken.
+ let geminiBlocks=session.geminiContent(for:UserMessage(text:"Send the email",attachments:[]))
+ let geminiTexts=geminiBlocks.compactMap { $0["text"]?.string }
+ precondition(geminiTexts.contains(where:{ $0.contains("<app_note>") && $0.contains("I'm free today so call me.") }),"geminiContent injects <app_note> with edited draft text")
+ precondition(geminiTexts.last=="Send the email","user message follows the <app_note>")
+ precondition(session.record.pendingDraftEdits==nil,"pendingDraftEdits cleared after injection")
+ precondition(session.takeDraftEditsUpdate()==nil,"second takeDraftEditsUpdate returns nil")
+ // ActiveDraftEditors auto-commits registered editors synchronously before send.
+ var committed=false
+ let editorID=UUID()
+ ActiveDraftEditors.register(editorID) { committed=true }
+ ActiveDraftEditors.commitAll()
+ precondition(committed,"ActiveDraftEditors.commitAll commits open draft editor")
+ committed=false
+ ActiveDraftEditors.commitAll()
+ precondition(!committed,"ActiveDraftEditors.commitAll clears registry after commit")
+ print("PASS subject apart, plain and formatted copies, mail link, inline edit replacement, pendingDraftEdits <app_note> injection, and auto-commit")
  let panel=NSPanel(contentRect:NSRect(x:40,y:80,width:640,height:520),styleMask:[.titled],backing:.buffered,defer:false)
  panel.appearance=NSAppearance(named:.darkAqua)
  panel.contentView=NSHostingView(rootView:MarkdownText(text:reply).environment(\.onEditDraft,{_,_ in}).padding(20).frame(width:640,alignment:.topLeading).background(Color(white:0.1)).environment(\.colorScheme,.dark))
