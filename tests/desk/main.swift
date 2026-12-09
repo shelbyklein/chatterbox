@@ -1429,92 +1429,117 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && Prompts.agentInstructions(.neutral, workThreads: false).contains("--goal"),
               "Studio and loose sessions receive Desk tracking and combined goal instructions")
 
-    // Desk Assistants (plans/desk-assistants.md): scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
+    // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
     let archeryStudio = Studio(name: "USA Archery", folder: try folder("usa-archery"))
     try runtime.updateStudios(runtime.studios + [archeryStudio])
-    let archeryAssistant = try desk.createAssistant(.init(name: "USA Archery Assistant", scopeKind: "studio", scopeID: archeryStudio.id.uuidString, scopeLabel: "USA Archery"))
-    let playcaseAssistant = try desk.createAssistant(.init(name: "PlayCase Assistant", scopeKind: "studio", scopeID: playcase.id.uuidString, scopeLabel: "PlayCase Arcade"))
-    try check(desk.snapshot().assistants?.count == 2, "both scoped Desk Assistants appear in Desk snapshot")
-    let archeryMem = DeskMemory.forAssistant(archeryAssistant.id)
+    let archeryAgent = try desk.createAgent(.init(name: "USA Archery Agent", scopeKind: "studio", scopeID: archeryStudio.id.uuidString, scopeLabel: "USA Archery"))
+    let playcaseAgent = try desk.createAgent(.init(name: "PlayCase Agent", scopeKind: "studio", scopeID: playcase.id.uuidString, scopeLabel: "PlayCase Arcade"))
+    try check(desk.snapshot().agents?.count == 2, "both scoped Desk Agents appear in Desk snapshot")
+    let archeryMem = DeskMemory.forAgent(archeryAgent.id)
     try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("instructions.md").path),
-              "creating a Desk Assistant seeds its isolated memory instructions.md")
+              "creating a Desk Agent seeds its isolated memory instructions.md")
     try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("projects.md").path),
-              "creating a Desk Assistant seeds projects.md for current and past projects")
+              "creating a Desk Agent seeds projects.md for current and past projects")
     try check(archeryMem.promptText().contains("--- projects.md ---") && archeryMem.promptText().contains("## Current Projects") && archeryMem.promptText().contains("## Past Projects"),
-              "DeskMemory.promptText injects projects.md into every Assistant run")
-    let runPrompt = ProjectAutomations.assistantRunInstructions("Check ClickUp and Outlook.", title: "Daily sweep", assistant: archeryAssistant, memory: archeryMem, manual: false)
+              "DeskMemory.promptText injects projects.md into every Agent run")
+    let runPrompt = ProjectAutomations.agentRunInstructions("Check ClickUp and Outlook.", title: "Daily sweep", agent: archeryAgent, memory: archeryMem, manual: false)
     try check(runPrompt.contains("projects.md") && runPrompt.contains("tell \"<CHAT_ID>\""),
-              "Assistant run instructions guide projects.md updates and thread delegation")
-    try check(Prompts.fullInstructions(.neutral, backend: .claude, projectFolder: nil, assistantID: archeryAssistant.id).contains("projects.md"),
-              "Assistant persistent chat system instructions include its projects.md memory folder")
-    try check(runtime.sessions.first { $0.id == archeryAssistant.sessionID }?.record.assistantID == archeryAssistant.id,
-              "Assistant session carries assistantID for env injection and Assistants category")
-    // Assistants are their own top-level category: never in Projects, Studios, or Chats.
-    let assistantChatIDs: Set<UUID> = [archeryAssistant.sessionID, playcaseAssistant.sessionID]
-    try check(!model.sidebarProjects.contains { assistantChatIDs.contains($0.id) },
-              "Assistant sessions do not appear in sidebarProjects")
-    try check(!model.chats(in: archeryStudio).contains { assistantChatIDs.contains($0.id) } && !model.chats(in: playcase).contains { assistantChatIDs.contains($0.id) },
-              "Studio-scoped Assistant sessions do not appear in their Studio's session list")
-    try check(!model.sidebarChats.contains { assistantChatIDs.contains($0.id) },
-              "Assistant sessions do not appear in sidebarChats")
-    try check(assistantChatIDs.isSubset(of: Set(model.sidebarAssistants.map(\.id))),
-              "Assistant sessions appear in sidebarAssistants")
+              "Agent run instructions guide projects.md updates and thread delegation")
+    try check(Prompts.fullInstructions(.neutral, backend: .claude, projectFolder: nil, agentID: archeryAgent.id).contains("projects.md"),
+              "Agent persistent chat system instructions include its projects.md memory folder")
+    try check(runtime.sessions.first { $0.id == archeryAgent.sessionID }?.record.agentID == archeryAgent.id,
+              "Agent session carries agentID for env injection and Agents category")
+    // Agents are their own top-level category: never in Projects, Studios, or Chats.
+    let agentChatIDs: Set<UUID> = [archeryAgent.sessionID, playcaseAgent.sessionID]
+    try check(!model.sidebarProjects.contains { agentChatIDs.contains($0.id) },
+              "Agent sessions do not appear in sidebarProjects")
+    try check(!model.chats(in: archeryStudio).contains { agentChatIDs.contains($0.id) } && !model.chats(in: playcase).contains { agentChatIDs.contains($0.id) },
+              "Studio-scoped Agent sessions do not appear in their Studio's session list")
+    try check(!model.sidebarChats.contains { agentChatIDs.contains($0.id) },
+              "Agent sessions do not appear in sidebarChats")
+    try check(agentChatIDs.isSubset(of: Set(model.sidebarAgents.map(\.id))),
+              "Agent sessions appear in sidebarAgents")
     let chatList = CompanionMapper.chatList(model)
-    try check(!chatList.groups.filter { $0.kind != .assistants }.flatMap(\.chats).contains { assistantChatIDs.contains($0.id) },
-              "CompanionMapper.chatList excludes Assistant sessions from Projects, Studios, and Chats groups")
-    try check(chatList.groups.filter { $0.kind == .assistants }.flatMap(\.chats).contains { $0.id == archeryAssistant.sessionID },
-              "CompanionMapper.chatList puts Assistant sessions in the dedicated .assistants group")
-    // Assistant memory read/write & path traversal protection.
-    let memInitial = try desk.assistantMemory(archeryAssistant.id)
+    try check(!chatList.groups.filter { $0.kind != .agents }.flatMap(\.chats).contains { agentChatIDs.contains($0.id) },
+              "CompanionMapper.chatList excludes Agent sessions from Projects, Studios, and Chats groups")
+    try check(chatList.groups.filter { $0.kind == .agents }.flatMap(\.chats).contains { $0.id == archeryAgent.sessionID },
+              "CompanionMapper.chatList puts Agent sessions in the dedicated .agents group")
+    // Agent memory read/write & path traversal protection.
+    let memInitial = try desk.agentMemory(archeryAgent.id)
     try check(memInitial.files.map(\.path).prefix(2) == ["projects.md", "instructions.md"],
-              "assistantMemory returns core memory files starting with projects.md and instructions.md")
-    let memUpdated = try desk.writeAssistantMemory(archeryAssistant.id, path: "projects.md", content: "# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner\n")
+              "agentMemory returns core memory files starting with projects.md and instructions.md")
+    let memUpdated = try desk.writeAgentMemory(archeryAgent.id, path: "projects.md", content: "# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner\n")
     try check(memUpdated.files.first(where: { $0.path == "projects.md" })?.content.contains("Club of the Year Banner") == true,
-              "writeAssistantMemory persists updated projects.md content")
+              "writeAgentMemory persists updated projects.md content")
     var traversalBlocked = false
-    do { _ = try desk.writeAssistantMemory(archeryAssistant.id, path: "../escape.md", content: "nope") }
+    do { _ = try desk.writeAgentMemory(archeryAgent.id, path: "../escape.md", content: "nope") }
     catch { traversalBlocked = true }
-    try check(traversalBlocked, "writeAssistantMemory blocks path traversal outside the Assistant memory directory")
-    // Assistant profile picture: set, snapshot timestamp, read, and delete.
+    try check(traversalBlocked, "writeAgentMemory blocks path traversal outside the Agent memory directory")
+    // Backward compatibility: legacy Desk/Assistants/<id>, legacy desk.json, legacy ProjectAutomation, legacy ConversationRecord.
+    let legacyAgentID = UUID()
+    let legacyDir = RuntimePaths.data.appendingPathComponent("Desk/Assistants/\(legacyAgentID.uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: legacyDir, withIntermediateDirectories: true)
+    try Data("# Legacy memory\n".utf8).write(to: legacyDir.appendingPathComponent("projects.md"))
+    try check(DeskMemory.forAgent(legacyAgentID).directory.path == legacyDir.path && DeskMemory.forAgent(legacyAgentID).read("projects.md").contains("Legacy memory"),
+              "DeskMemory.forAgent transparently reads existing Desk/Assistants/<id> directories")
+    let legacyDeskFile = RuntimePaths.data.appendingPathComponent("legacy-desk.json")
+    let legacyDeskJSON = """
+    {"revision":3,"requests":[],"tasks":[{"id":"\(UUID().uuidString)","text":"Legacy card","source":"claude","createdAt":"2026-12-08T12:00:00Z","assistantID":"\(legacyAgentID.uuidString)","lastAssistantNote":"Legacy note"}],"assistants":[{"id":"\(legacyAgentID.uuidString)","name":"Archie","scopeKind":"studio","scopeLabel":"USA Archery","sessionID":"\(UUID().uuidString)","enabled":true,"createdAt":"2026-12-08T12:00:00Z"}]}
+    """
+    try Data(legacyDeskJSON.utf8).write(to: legacyDeskFile)
+    let loadedLegacyDesk = DeskStore(file: legacyDeskFile)
+    try check(loadedLegacyDesk.agents.first?.id == legacyAgentID && loadedLegacyDesk.tasks.first?.agentID == legacyAgentID && loadedLegacyDesk.tasks.first?.lastAgentNote == "Legacy note",
+              "DeskStore decodes legacy desk.json assistants and task assistantID fields")
+    let legacyAutoJSON = Data("""
+    {"id":"\(UUID().uuidString)","reportSessionID":"\(UUID().uuidString)","assistantID":"\(legacyAgentID.uuidString)","title":"USAA Updates","template":"custom","instructions":"Check."}
+    """.utf8)
+    let decodedAuto = try JSONDecoder().decode(ProjectAutomation.self, from: legacyAutoJSON)
+    try check(decodedAuto.agentID == legacyAgentID, "ProjectAutomation decodes legacy assistantID key")
+    let legacyGroupJSON = Data("""
+    {"id":"assistants","kind":"assistants","title":"Assistants","chats":[]}
+    """.utf8)
+    let decodedGroup = try Companion.decoder.decode(Companion.ChatGroup.self, from: legacyGroupJSON)
+    try check(decodedGroup.kind == .agents, "Companion.ChatGroup.Kind decodes legacy assistants kind as .agents")
+    // Agent profile picture: set, snapshot timestamp, read, and delete.
     let tinyPNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
-    try desk.setAssistantAvatar(archeryAssistant.id, data: tinyPNG)
-    try check(desk.snapshot().assistants?.first { $0.id == archeryAssistant.id }?.avatarUpdatedAt != nil,
-              "setAssistantAvatar stamps avatarUpdatedAt in Desk snapshot")
-    try check((try desk.assistantAvatar(archeryAssistant.id))?.isEmpty == false,
-              "assistantAvatar returns saved image bytes")
-    try desk.deleteAssistantAvatar(archeryAssistant.id)
-    try check(desk.snapshot().assistants?.first { $0.id == archeryAssistant.id }?.avatarUpdatedAt == nil
-              && (try desk.assistantAvatar(archeryAssistant.id)) == nil,
-              "deleteAssistantAvatar clears avatar file and snapshot timestamp")
-    // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
+    try desk.setAgentAvatar(archeryAgent.id, data: tinyPNG)
+    try check(desk.snapshot().agents?.first { $0.id == archeryAgent.id }?.avatarUpdatedAt != nil,
+              "setAgentAvatar stamps avatarUpdatedAt in Desk snapshot")
+    try check((try desk.agentAvatar(archeryAgent.id))?.isEmpty == false,
+              "agentAvatar returns saved image bytes")
+    try desk.deleteAgentAvatar(archeryAgent.id)
+    try check(desk.snapshot().agents?.first { $0.id == archeryAgent.id }?.avatarUpdatedAt == nil
+              && (try desk.agentAvatar(archeryAgent.id)) == nil,
+              "deleteAgentAvatar clears avatar file and snapshot timestamp")
+    // Card added by an Agent auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
     desk.autoStartOverride = true
-    let assistantCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", assistantID: archeryAssistant.id), source: "claude")
-    try check(assistantCard.proposed?.name == "USA Archery" && assistantCard.suggested == true && assistantCard.assistantName == "USA Archery Assistant",
-              "Assistant-added card auto-tags its Studio, marks suggested, and stamps provenance")
-    try check(desk.tasks.first { $0.id == assistantCard.id }?.chatID == nil,
-              "Assistant-added card stays in To do and never auto-starts")
-    // Scope isolation: PlayCase Assistant cannot mutate USA Archery's card.
+    let agentCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", agentID: archeryAgent.id), source: "claude")
+    try check(agentCard.proposed?.name == "USA Archery" && agentCard.suggested == true && agentCard.agentName == "USA Archery Agent",
+              "Agent-added card auto-tags its Studio, marks suggested, and stamps provenance")
+    try check(desk.tasks.first { $0.id == agentCard.id }?.chatID == nil,
+              "Agent-added card stays in To do and never auto-starts")
+    // Scope isolation: PlayCase Agent cannot mutate USA Archery's card.
     var crossScopeBlocked = false
     do {
-        try desk.updateTask(assistantCard.id, .init(appendNote: "Wrong scope edit", assistantID: playcaseAssistant.id))
+        try desk.updateTask(agentCard.id, .init(appendNote: "Wrong scope edit", agentID: playcaseAgent.id))
     } catch { crossScopeBlocked = true }
-    try check(crossScopeBlocked, "cross-scope Assistant updateTask is rejected (403)")
+    try check(crossScopeBlocked, "cross-scope Agent updateTask is rejected (403)")
     // Same-scope update & suggest-done succeed without duplicating cards.
-    try desk.updateTask(assistantCard.id, .init(appendNote: "Due Friday", hold: true, holdReason: "response", assistantID: archeryAssistant.id))
-    try check(desk.snapshot().onHold?.contains { $0.id == assistantCard.id && $0.assistantName == "USA Archery Assistant" } == true,
-              "Assistant updateTask updates note and holds card in scope")
-    try desk.suggestDone(assistantCard.id, reason: "ClickUp task marked complete", assistantID: archeryAssistant.id)
-    let afterSuggest = desk.snapshot().incoming.first { $0.id == assistantCard.id }
+    try desk.updateTask(agentCard.id, .init(appendNote: "Due Friday", hold: true, holdReason: "response", agentID: archeryAgent.id))
+    try check(desk.snapshot().onHold?.contains { $0.id == agentCard.id && $0.agentName == "USA Archery Agent" } == true,
+              "Agent updateTask updates note and holds card in scope")
+    try desk.suggestDone(agentCard.id, reason: "ClickUp task marked complete", agentID: archeryAgent.id)
+    let afterSuggest = desk.snapshot().incoming.first { $0.id == agentCard.id }
     try check(afterSuggest?.suggestedDoneReason == "ClickUp task marked complete",
               "suggestDone flags card with reason and brings it back from On hold for one-tap Mark Done")
     // Quiet no-op run vs changed run reporting.
-    let hadChanges = desk.recordAssistantRunEnded(assistantID: archeryAssistant.id, runSessionID: UUID(), summary: "Updated 1 card")
-    try check(hadChanges && desk.assistant(id: archeryAssistant.id)?.lastSummary?.contains("update") == true,
-              "recordAssistantRunEnded reports updates when cards changed")
-    let quietRun = desk.recordAssistantRunEnded(assistantID: playcaseAssistant.id, runSessionID: UUID(), summary: "No changes.")
-    try check(!quietRun && desk.assistant(id: playcaseAssistant.id)?.lastSummary == "No changes",
-              "recordAssistantRunEnded stays quiet when nothing changed")
-    // --mine scope filter returns only that Assistant's scope, plus active & archived threads in scope.
+    let hadChanges = desk.recordAgentRunEnded(agentID: archeryAgent.id, runSessionID: UUID(), summary: "Updated 1 card")
+    try check(hadChanges && desk.agent(id: archeryAgent.id)?.lastSummary?.contains("update") == true,
+              "recordAgentRunEnded reports updates when cards changed")
+    let quietRun = desk.recordAgentRunEnded(agentID: playcaseAgent.id, runSessionID: UUID(), summary: "No changes.")
+    try check(!quietRun && desk.agent(id: playcaseAgent.id)?.lastSummary == "No changes",
+              "recordAgentRunEnded stays quiet when nothing changed")
+    // --mine scope filter returns only that Agent's scope, plus active & archived threads in scope.
     let archeryActive = try model.newChat(in: archeryStudio)
     archeryActive.setTitle("2026 JOAD Handbook")
     let archeryArchived = try model.newChat(in: archeryStudio)
@@ -1522,23 +1547,23 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     archeryArchived.setArchived(true)
     let playcaseActive = try model.newChat(in: playcase)
     playcaseActive.setTitle("PlayCase Packaging")
-    let mineJSON = try desk.operation(["action": "get", "mine": true, "assistantID": .string(archeryAssistant.id.uuidString)], agent: true)
+    let mineJSON = try desk.operation(["action": "get", "mine": true, "agentID": .string(archeryAgent.id.uuidString)], agent: true)
     let mineTasks = (try? mineJSON["tasks"]?.decode([DeskStore.TaskRecord].self)) ?? []
     let mineThreads = (try? mineJSON["threads"]?.decode([DeskStore.ScopeThread].self)) ?? []
-    try check(mineTasks.contains { $0.id == assistantCard.id } && !mineTasks.contains { $0.text == goalTitle },
-              "desk list --mine filters inventory strictly to the Assistant's scope")
+    try check(mineTasks.contains { $0.id == agentCard.id } && !mineTasks.contains { $0.text == goalTitle },
+              "desk list --mine filters inventory strictly to the Agent's scope")
     try check(mineThreads.contains { $0.id == archeryActive.id && !$0.archived }
               && mineThreads.contains { $0.id == archeryArchived.id && $0.archived }
               && !mineThreads.contains { $0.id == playcaseActive.id }
-              && !mineThreads.contains { $0.id == archeryAssistant.sessionID },
+              && !mineThreads.contains { $0.id == archeryAgent.sessionID },
               "desk list --mine includes active and archived threads in scope and excludes out-of-scope or self sessions")
-    // Assistant delegation via tell: validates scope, attributes sender to the persistent Assistant,
+    // Agent delegation via tell: validates scope, attributes sender to the persistent Agent,
     // allows >3 delegations per sweep, blocks out-of-scope/archived targets, and records in summary.
-    let prevAssistantTell = RuntimeHooks.assistantTell
-    RuntimeHooks.assistantTell = { try desk.prepareAssistantDelegation(assistantID: $0, to: $1) }
-    defer { RuntimeHooks.assistantTell = prevAssistantTell }
+    let prevAgentTell = RuntimeHooks.agentTell
+    RuntimeHooks.agentTell = { try desk.prepareAgentDelegation(agentID: $0, to: $1) }
+    defer { RuntimeHooks.agentTell = prevAgentTell }
     let archeryRun = try model.newChat(in: archeryStudio)
-    archeryRun.record.assistantID = archeryAssistant.id
+    archeryRun.record.agentID = archeryAgent.id
     archeryRun.record.automationID = UUID()
     archeryRun.setTitle("Automation · USAA Updates")
     // Mark target busy so sendAutomatic queues the <session_message> cleanly without spawning Claude.
@@ -1546,25 +1571,25 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     defer { archeryActive.isRunning = false }
     try archeryRun.tell(archeryActive, "Samantha sent v3 proof feedback for JOAD handbook.")
     let delegatedMsg = archeryActive.record.pendingAutomaticMessages?.last
-    try check(delegatedMsg?.detail == "From \u{201C}USA Archery Assistant\u{201D}"
-              && delegatedMsg?.text.contains("from=\"USA Archery Assistant\"") == true
-              && delegatedMsg?.text.contains("session=\"\(archeryAssistant.sessionID.uuidString)\"") == true,
-              "delegated message attributes sender to persistent Assistant name and live chat ID")
+    try check(delegatedMsg?.detail == "From \u{201C}USA Archery Agent\u{201D}"
+              && delegatedMsg?.text.contains("from=\"USA Archery Agent\"") == true
+              && delegatedMsg?.text.contains("session=\"\(archeryAgent.sessionID.uuidString)\"") == true,
+              "delegated message attributes sender to persistent Agent name and live chat ID")
     // Out-of-scope delegation is rejected (403).
     var crossDelegateBlocked = false
     do { try archeryRun.tell(playcaseActive, "Wrong scope update") } catch { crossDelegateBlocked = true }
-    try check(crossDelegateBlocked, "scoped Assistant cannot delegate messages to threads outside its scope")
+    try check(crossDelegateBlocked, "scoped Agent cannot delegate messages to threads outside its scope")
     // Delegating to archived thread is rejected.
     var archivedDelegateBlocked = false
     do { try archeryRun.tell(archeryArchived, "Old project update") } catch { archivedDelegateBlocked = true }
-    try check(archivedDelegateBlocked, "Assistant cannot delegate to an archived thread")
-    // Delegating more than 3 times in a single sweep succeeds up to assistantTellLimitPerTurn.
+    try check(archivedDelegateBlocked, "Agent cannot delegate to an archived thread")
+    // Delegating more than 3 times in a single sweep succeeds up to agentTellLimitPerTurn.
     try archeryRun.tell(archeryActive, "Second update in same sweep")
     try archeryRun.tell(archeryActive, "Third update in same sweep")
     try archeryRun.tell(archeryActive, "Fourth update in same sweep")
-    let hadDelegations = desk.recordAssistantRunEnded(assistantID: archeryAssistant.id, runSessionID: archeryRun.id, summary: "No changes.")
-    try check(hadDelegations && desk.assistant(id: archeryAssistant.id)?.lastSummary == "4 delegated",
-              "recordAssistantRunEnded reports delegation count even when no Desk cards changed")
+    let hadDelegations = desk.recordAgentRunEnded(agentID: archeryAgent.id, runSessionID: archeryRun.id, summary: "No changes.")
+    try check(hadDelegations && desk.agent(id: archeryAgent.id)?.lastSummary == "4 delegated",
+              "recordAgentRunEnded reports delegation count even when no Desk cards changed")
     desk.autoStartOverride = autoBeforeTrack
 
     // Dismissing individual Done cards and clearing the Done column (keeps archived sessions and source dedup).

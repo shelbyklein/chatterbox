@@ -72,7 +72,7 @@ struct ChatterboxApp: App {
                 .keyboardShortcut("3")
                 Button("Chats") { model.showView(.chats) }
                 .keyboardShortcut("4")
-                Button("Assistants") { model.showView(.assistants) }
+                Button("Agents") { model.showView(.agents) }
                 .keyboardShortcut("5")
                 Button("Command Center") {
                     model.showingSettings = false; model.showingHome = false; model.showingActivity = false; model.showingCommandCenter = true

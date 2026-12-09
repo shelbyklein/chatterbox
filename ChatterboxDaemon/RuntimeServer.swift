@@ -288,38 +288,38 @@ import CoreFoundation
                 let action=r.body["action"]?.string ?? "get"
                 var effectiveBody = r.body
                 let agentCanTrack: Bool
-                let agentCanAssistantAct: Bool
+                let deskAgentCanAct: Bool
                 if role != "ui", action == "makeTask", let s = try? chat(r.body) {
                     agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
-                    agentCanAssistantAct = false
+                    deskAgentCanAct = false
                 } else if role != "ui", action == "setGoal",
                           let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil,
                           let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
                           DeskStore.shared.openTask(for: s.id)?.id == tid {
                     agentCanTrack = true
-                    agentCanAssistantAct = false
+                    deskAgentCanAct = false
                 } else if role != "ui", ["updateTask", "suggestDone"].contains(action),
-                          let aid = r.body["assistantID"]?.string.flatMap(UUID.init(uuidString:)),
-                          DeskStore.shared.assistant(id: aid) != nil {
-                    // If the caller also passed chatID, verify it belongs to the same Assistant.
+                          let aid = (r.body["agentID"]?.string ?? r.body["assistantID"]?.string).flatMap(UUID.init(uuidString:)),
+                          DeskStore.shared.agent(id: aid) != nil {
+                    // If the caller also passed chatID, verify it belongs to the same Desk Agent.
                     if let s = try? chat(r.body) {
-                        agentCanAssistantAct = s.record.assistantID == aid
+                        deskAgentCanAct = s.record.agentID == aid
                     } else {
-                        agentCanAssistantAct = true
+                        deskAgentCanAct = true
                     }
                     agentCanTrack = false
                 } else {
                     agentCanTrack = false
-                    agentCanAssistantAct = false
+                    deskAgentCanAct = false
                 }
-                if role != "ui", let s = try? chat(r.body), let aid = s.record.assistantID,
-                   effectiveBody["assistantID"] == nil, ["add", "get", "updateTask", "suggestDone"].contains(action) {
+                if role != "ui", let s = try? chat(r.body), let aid = s.record.agentID,
+                   effectiveBody["agentID"] == nil, effectiveBody["assistantID"] == nil, ["add", "get", "updateTask", "suggestDone"].contains(action) {
                     if var obj = effectiveBody.object {
-                        obj["assistantID"] = .string(aid.uuidString)
+                        obj["agentID"] = .string(aid.uuidString)
                         effectiveBody = .object(obj)
                     }
                 }
-                guard role=="ui" || ["get","places","threads","options","add","origin","remind","notify"].contains(action) || agentCanTrack || agentCanAssistantAct else{throw RuntimeFailure("permission_denied")}
+                guard role=="ui" || ["get","places","threads","options","add","origin","remind","notify"].contains(action) || agentCanTrack || deskAgentCanAct else{throw RuntimeFailure("permission_denied")}
                 // link and unlink remain the app's; makeTask/setGoal from an agent are limited to its own running session above.
                 if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(effectiveBody,agent:role != "ui");break}
                 let fingerprint=SHA256.hash(data:try effectiveBody.encoded()).map{String(format:"%02x",$0)}.joined()

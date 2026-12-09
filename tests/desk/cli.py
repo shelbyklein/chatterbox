@@ -67,8 +67,10 @@ print("PASS: plain CLI list includes linked tasks and source references")
 import os
 calls.clear()
 main.__globals__["Service"] = Service
-old_aid = os.environ.get("CHATTERBOX_ASSISTANT_ID")
-os.environ["CHATTERBOX_ASSISTANT_ID"] = "11111111-1111-1111-1111-111111111111"
+old_aid = os.environ.get("CHATTERBOX_AGENT_ID")
+old_legacy_aid = os.environ.get("CHATTERBOX_ASSISTANT_ID")
+os.environ["CHATTERBOX_AGENT_ID"] = "11111111-1111-1111-1111-111111111111"
+os.environ.pop("CHATTERBOX_ASSISTANT_ID", None)
 try:
     with contextlib.redirect_stdout(io.StringIO()):
         sys.argv = ["desk", "list", "--json", "--mine"]
@@ -79,10 +81,12 @@ try:
         main()
 finally:
     if old_aid is None:
-        os.environ.pop("CHATTERBOX_ASSISTANT_ID", None)
+        os.environ.pop("CHATTERBOX_AGENT_ID", None)
     else:
-        os.environ["CHATTERBOX_ASSISTANT_ID"] = old_aid
-assert calls[0] == ("desk", {"action": "get", "mine": True, "assistantID": "11111111-1111-1111-1111-111111111111"}), calls[0]
+        os.environ["CHATTERBOX_AGENT_ID"] = old_aid
+    if old_legacy_aid is not None:
+        os.environ["CHATTERBOX_ASSISTANT_ID"] = old_legacy_aid
+assert calls[0] == ("desk", {"action": "get", "mine": True, "agentID": "11111111-1111-1111-1111-111111111111"}), calls[0]
 assert calls[1][0] == "desk" and calls[1][1]["action"] == "updateTask" and calls[1][1]["appendNote"] == "Samantha commented" and calls[1][1]["resume"] is True, calls[1]
 assert calls[2][0] == "desk" and calls[2][1]["action"] == "suggestDone" and calls[2][1]["reason"] == "ClickUp marked complete", calls[2]
-print("PASS: CLI forwards Desk Assistant --mine, update, and suggest-done")
+print("PASS: CLI forwards Desk Agent --mine, update, and suggest-done")

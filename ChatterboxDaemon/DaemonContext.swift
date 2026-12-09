@@ -11,9 +11,9 @@ typealias AppModel=DaemonContext
     var activeSessions:[ChatSession]{sessions.filter{$0.record.archivedAt==nil}}
     var companionListRevision:Int{runtime.state.sequence}
     func companionRevision(of id:UUID)->Int{runtime.state.revisions[id.uuidString] ?? 0}
-    var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.assistantID==nil && $0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
-    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.assistantID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
-    var sidebarAssistants:[ChatSession]{activeSessions.filter{$0.record.assistantID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
+    var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
+    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
+    var sidebarAgents:[ChatSession]{activeSessions.filter{$0.record.agentID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
     func chats(in studio:Studio)->[ChatSession]{
@@ -21,7 +21,7 @@ typealias AppModel=DaemonContext
         let parents=Set(active.map(\.id)),converted=Set(active.compactMap{$0.record.convertedProjectFolder})
         return active.filter { chat in
             let r=chat.record
-            return r.assistantID == nil && r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
+            return r.agentID == nil && r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
         }
     }
     func worktrees(of project:ChatSession)->[ChatSession]{(project.record.projectFolder ?? project.record.convertedProjectFolder).flatMap{family().worktrees[$0]} ?? []}
@@ -64,19 +64,19 @@ typealias AppModel=DaemonContext
     func newAutomationRun(_ automation:ProjectAutomation,of project:ChatSession,manual:Bool) throws ->ChatSession {
         // One thread per automation (Shelby, November 24): each run continues the last one's
         // thread, so it keeps what it learned and the chat doesn't fill with run sidequests.
-        let assistant=automation.assistantID.flatMap(DeskStore.shared.assistant(id:))
+        let deskAgent=automation.agentID.flatMap(DeskStore.shared.agent(id:))
         let title="Automation \u{00B7} "+automation.title
         if let last=sessions.filter({$0.record.sidechatOf==project.id && $0.record.automationID != nil && $0.record.title==title})
             .max(by:{$0.record.updatedAt<$1.record.updatedAt}), !last.isRunning, !last.isWaitingOnYou {
-            let fresh=ChatSession.automationRunRecord(automation,of:project,number:1,manual:manual,assistant:assistant)
-            var task=ProjectAutomations.message(for:automation,manual:manual,assistant:assistant)
+            let fresh=ChatSession.automationRunRecord(automation,of:project,number:1,manual:manual,agent:deskAgent)
+            var task=ProjectAutomations.message(for:automation,manual:manual,agent:deskAgent)
             if automation.deskSourceCheck == true {
                 task+="\n\nFor this check, submit the manifest with `desk ingest FILE --chat \(last.id.uuidString)`. This is the check's run ID, not a task or source ID."
                 RuntimeHooks.clearSourceCheck(last.id)
             }
             last.ensureHistory()
             last.record.automationID=automation.id
-            last.record.assistantID=fresh.assistantID
+            last.record.agentID=fresh.agentID
             last.record.deskSourceCheck=fresh.deskSourceCheck
             last.record.deskSourceCheckIncludeNew=fresh.deskSourceCheckIncludeNew
             last.record.sidequestTask=task
@@ -86,7 +86,7 @@ typealias AppModel=DaemonContext
             return last
         }
         let number=sessions.filter{$0.record.sidechatOf==project.id}.count+1
-        let quest=try runtime.insert(ChatSession.automationRunRecord(automation,of:project,number:number,manual:manual,assistant:assistant))
+        let quest=try runtime.insert(ChatSession.automationRunRecord(automation,of:project,number:number,manual:manual,agent:deskAgent))
         quest.startAutomationRun(automation,from:project)
         return quest
     }

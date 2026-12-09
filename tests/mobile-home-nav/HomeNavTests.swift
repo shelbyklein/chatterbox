@@ -975,61 +975,61 @@ final class HomeNavTests: XCTestCase {
   }
   capture("session-header-stop", app)
  }
- /// Assistants is Tab 1 (primary pathway to the Desk), keeping the tab bar at five so Chats
- /// stays visible; Assistant sessions never appear in Projects, Studios, or Chats.
- @MainActor func testAssistantsTopLevelTab() async throws {
+ /// Agents is Tab 1 (primary pathway to the Desk), keeping the tab bar at five so Chats
+ /// stays visible; Agent sessions never appear in Projects, Studios, or Chats.
+ @MainActor func testAgentsTopLevelTab() async throws {
   try await fixture("reset")
   let app=deskApp(directToDesk: false); app.launch()
-  // Fresh launch lands on Assistants, showing the scoped Assistant card (with Desk button in the title bar).
-  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:20), "fresh launch opens Assistants tab")
-  XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Assistant card shows its scope subtitle")
-  XCTAssertFalse(app.buttons["assistants-desk-banner"].exists, "redundant Desk card removed from Assistants")
-  XCTAssertTrue(app.buttons["assistants-open-desk"].exists, "Desk button sits in the Assistants title bar")
+  // Fresh launch lands on Agents, showing the scoped Agent card (with Desk button in the title bar).
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:20), "fresh launch opens Agents tab")
+  XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Agent card shows its scope subtitle")
+  XCTAssertFalse(app.buttons["agents-desk-banner"].exists, "redundant Desk card removed from Agents")
+  XCTAssertTrue(app.buttons["agents-open-desk"].exists, "Desk button sits in the Agents title bar")
   let searchBar=app.descendants(matching:.any).matching(identifier:"list-search-bar").firstMatch
-  let card=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-card-")).firstMatch
-  XCTAssertTrue(searchBar.exists && card.exists, "search bar and assistant card exist")
+  let card=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","agent-card-")).firstMatch
+  XCTAssertTrue(searchBar.exists && card.exists, "search bar and agent card exist")
   XCTAssertEqual(searchBar.frame.minX, card.frame.minX, accuracy: 2, "search bar aligns with card left edge")
   XCTAssertEqual(searchBar.frame.maxX, card.frame.maxX, accuracy: 2, "search bar aligns with card right edge")
-  capture("assistants-tab", app)
-  // Per-Assistant Desk button opens the Desk pre-filtered to that Assistant's scope (USA Archery).
-  let scopeDeskBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-desk-")).firstMatch
-  XCTAssertTrue(scopeDeskBtn.exists, "Assistant card has a Desk button")
+  capture("agents-tab", app)
+  // Per-Agent Desk button opens the Desk pre-filtered to that Agent's scope (USA Archery).
+  let scopeDeskBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","agent-desk-")).firstMatch
+  XCTAssertTrue(scopeDeskBtn.exists, "Agent card has a Desk button")
   scopeDeskBtn.tap()
-  let backBtn=app.buttons["desk-back-to-assistants"]
-  XCTAssertTrue(backBtn.waitForExistence(timeout:8), "scoped Desk has Back to Assistants button")
+  let backBtn=app.buttons["desk-back-to-agents"]
+  XCTAssertTrue(backBtn.waitForExistence(timeout:8), "scoped Desk has Back to Agents button")
   // Pre-filtered to USA Archery: USA Archery's To do card is shown, untagged printer request is filtered out.
   if deskPhone(app) { app.buttons["desk-tab-todo"].tap() }
   XCTAssertTrue(app.buttons["desk-place-"+deskID("banner")].waitForExistence(timeout:5), "USA Archery To do card appears in filtered Desk")
-  XCTAssertFalse(app.buttons["desk-place-"+deskID("printer")].exists, "other scopes are filtered out when opened from an Assistant card")
-  capture("desk-filtered-from-assistant", app)
+  XCTAssertFalse(app.buttons["desk-place-"+deskID("printer")].exists, "other scopes are filtered out when opened from an Agent card")
+  capture("desk-filtered-from-agent", app)
   backBtn.tap()
-  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:8), "Back returns to Assistants")
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:8), "Back returns to Agents")
   // Not in Projects or Chats.
   tab("Projects",app).tap()
   XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout:8))
-  XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Projects")
+  XCTAssertFalse(app.staticTexts["USA Archery Agent"].exists, "Agent does not appear in Projects")
   tab("Chats",app).tap()
   XCTAssertTrue(app.staticTexts["Loose chat"].waitForExistence(timeout:8))
-  XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Chats")
-  // Back to Assistants tab: check Memory viewer (from the card's More menu) and opening the Assistant's live chat.
-  tab("Assistants",app).tap()
-  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:10), "Assistants tab lists the scoped Assistant")
-  let menuBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-menu-")).firstMatch
-  XCTAssertTrue(menuBtn.exists, "Assistant card has a More actions menu")
+  XCTAssertFalse(app.staticTexts["USA Archery Agent"].exists, "Agent does not appear in Chats")
+  // Back to Agents tab: check Memory viewer (from the card's More menu) and opening the Agent's live chat.
+  tab("Agents",app).tap()
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:10), "Agents tab lists the scoped Agent")
+  let menuBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","agent-menu-")).firstMatch
+  XCTAssertTrue(menuBtn.exists, "Agent card has a More actions menu")
   menuBtn.tap()
   let memBtn=app.buttons["Memory"].firstMatch
   XCTAssertTrue(memBtn.waitForExistence(timeout:5), "More menu lists Memory")
   memBtn.tap()
   XCTAssertTrue(app.staticTexts["Club of the Year Banner — print file ready"].waitForExistence(timeout:8), "tapping Memory shows projects.md")
-  let instructionsTab=app.buttons["assistant-memory-tab-instructions.md"]
+  let instructionsTab=app.buttons["agent-memory-tab-instructions.md"]
   XCTAssertTrue(instructionsTab.exists, "memory file tabs (Projects, Instructions) are visible")
-  capture("assistant-memory", app)
+  capture("agent-memory", app)
   instructionsTab.tap()
   XCTAssertTrue(app.staticTexts["Keep projects.md current."].waitForExistence(timeout:5), "tapping Instructions tab switches to instructions.md")
   app.buttons["Done"].tap()
-  XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:8))
-  app.staticTexts["USA Archery Assistant"].tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is USA Archery Assistant."].waitForExistence(timeout:10), "tapping an Assistant opens its live chat")
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:8))
+  app.staticTexts["USA Archery Agent"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is USA Archery Agent."].waitForExistence(timeout:10), "tapping an Agent opens its live chat")
  }
  /// Wide (an iPad, an open iPhone Duo): the columns side by side, a fixed width each, the
  /// board shown at Working when something there needs you; it scrolls sideways to the rest.
@@ -2193,10 +2193,10 @@ final class HomeNavTests: XCTestCase {
   if directToDesk { app.launchArguments = ["-mobileChatListPage", "desk"] }
   return app
  }
- /// Tab 1 (Assistants, which hosts the Desk): its tab bar button.
+ /// Tab 1 (Agents, which hosts the Desk): its tab bar button.
  @MainActor func deskTab(_ app:XCUIApplication) -> XCUIElement {
-  let phone=app.tabBars.buttons["Assistants"]
-  return phone.exists ? phone : app.buttons.matching(NSPredicate(format:"label == %@","Assistants")).firstMatch
+  let phone=app.tabBars.buttons["Agents"]
+  return phone.exists ? phone : app.buttons.matching(NSPredicate(format:"label == %@","Agents")).firstMatch
  }
  var approve: String { "desk-allow-"+deskID("approval") }
  static let deskColumns=["todo","working","ready","done"]

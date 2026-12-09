@@ -153,7 +153,7 @@ def main():
     src.add_argument("--resume", action="store_true", help="take a resolved On hold card off hold back to Review / To do")
     listing = commands.add_parser("list", help="all stored tasks, including working, review and done")
     listing.add_argument("--json", action="store_true", help="full board including working, review and done source references, for de-duplication")
-    listing.add_argument("--mine", action="store_true", help="filter to this Desk Assistant's scope ($CHATTERBOX_ASSISTANT_ID)")
+    listing.add_argument("--mine", action="store_true", help="filter to this Desk Agent's scope ($CHATTERBOX_AGENT_ID)")
     listing.add_argument("--scope", help="filter to a named Studio, project, or General")
     update_cmd = commands.add_parser("update", help="update an existing Desk card in place (note, goal, title, hold/resume)")
     update_cmd.add_argument("task", help="Desk task ID to update")
@@ -181,7 +181,7 @@ def main():
     notify.add_argument("--urgent", action="store_true", help="needs her now, or due within 48 hours")
     notify.add_argument("--task", help="the Desk task ID it concerns")
     args = parser.parse_args()
-    assistant_id = os.environ.get("CHATTERBOX_ASSISTANT_ID")
+    agent_id = os.environ.get("CHATTERBOX_AGENT_ID") or os.environ.get("CHATTERBOX_ASSISTANT_ID")
     chat_id = os.environ.get("CHATTERBOX_CHAT_ID")
     service = Service()
 
@@ -246,8 +246,8 @@ def main():
         if not text:
             fail("say what needs doing.")
         body = {"action": "add", "text": text}
-        if assistant_id:
-            body["assistantID"] = assistant_id
+        if agent_id:
+            body["agentID"] = agent_id
             if chat_id:
                 body["chatID"] = chat_id
         if args.goal:
@@ -308,8 +308,8 @@ def main():
         print("Shelby will hear now." if args.urgent else "Added to the morning digest.")
     elif args.command == "update":
         body = {"action": "updateTask", "id": args.task}
-        if assistant_id:
-            body["assistantID"] = assistant_id
+        if agent_id:
+            body["agentID"] = agent_id
         if chat_id:
             body["chatID"] = chat_id
         if args.title is not None:
@@ -329,13 +329,13 @@ def main():
         if args.resume:
             body["resume"] = True
         if args.summary:
-            body["assistantNote"] = args.summary
+            body["agentNote"] = args.summary
         service.request("desk", body)
         print(f"Updated task {args.task}.")
     elif args.command == "suggest-done":
         body = {"action": "suggestDone", "id": args.task, "reason": args.reason}
-        if assistant_id:
-            body["assistantID"] = assistant_id
+        if agent_id:
+            body["agentID"] = agent_id
         if chat_id:
             body["chatID"] = chat_id
         service.request("desk", body)
@@ -343,10 +343,10 @@ def main():
     elif args.command == "list":
         body = {"action": "get"}
         if args.mine:
-            if not assistant_id:
-                fail("--mine requires CHATTERBOX_ASSISTANT_ID (only set inside a Desk Assistant session).")
+            if not agent_id:
+                fail("--mine requires CHATTERBOX_AGENT_ID (only set inside a Desk Agent session).")
             body["mine"] = True
-            body["assistantID"] = assistant_id
+            body["agentID"] = agent_id
         elif args.scope:
             body["scope"] = args.scope
         desk = service.request("desk", body) or {}

@@ -196,7 +196,7 @@ func run() async throws {
     check(!hidden("terminal") && window.title == a.title && items() == first, "back from Home: chat items, title and same items")
     model.showingHome = true
     if let group = item("views") as? NSToolbarItemGroup, let action = group.action {
-        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Assistants", "Command Center"], "six navigation views share the group, in order")
+        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Agents", "Command Center"], "six navigation views share the group, in order")
         if let automations = item("automations"), let open = automations.action {
             NSApp.sendAction(open, to: automations.target, from: automations)
         } else { check(false, "Automations has its own button") }
@@ -238,8 +238,8 @@ func run() async throws {
         group.selectedIndex = 4
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(600))
-        check(model.showingAssistantsSidebar && !model.showingChatsSidebar && !model.showingActivity && group.isSelected(at: 4), "Assistants tab opens dedicated Assistants sidebar (assistants=\(model.showingAssistantsSidebar) chats=\(model.showingChatsSidebar) selected=\(group.isSelected(at: 4)))")
-        save(window, "12-assistants", out)
+        check(model.showingAgentsSidebar && !model.showingChatsSidebar && !model.showingActivity && group.isSelected(at: 4), "Agents tab opens dedicated Agents sidebar (agents=\(model.showingAgentsSidebar) chats=\(model.showingChatsSidebar) selected=\(group.isSelected(at: 4)))")
+        save(window, "12-agents", out)
         group.selectedIndex = 5
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(800))
