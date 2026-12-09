@@ -1,8 +1,8 @@
 @testable import ChatterboxTestEngine
 import Foundation
 // Settings → Gemini → Switch Google Account (GeminiAccount): sets agy's Keychain sign-in aside,
-// runs agy so it opens Google's account chooser, and puts the old sign-in back when no new one
-// arrives. Runs against a throwaway Keychain entry and stand-in agy scripts, never the real one.
+// starts agy's sign-in (in Terminal for real; a stand-in launcher here), waits for the new
+// sign-in, and puts the old one back when none arrives or it's cancelled. Runs against a throwaway Keychain entry and stand-in agy scripts, never the real one.
 func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !ok { exit(1) } }
 let dir = CommandLine.arguments[1]
 let service = "chatterbox-test-gemini-\(UUID().uuidString)"
@@ -27,27 +27,37 @@ _ = sh(["add-generic-password", "-s", service, "-a", "antigravity", "-w", old])
 check(stored() == old, "starts signed in to the old account")
 
 let semaphore = DispatchSemaphore(value: 0)
-func run(_ path: String) -> GeminiAccount.Outcome {
+/// The stand-in launcher: starts the script and returns at once, as Terminal does.
+func launcher(_ path: String) -> Bool {
+    let p = Process(); p.executableURL = URL(fileURLWithPath: path)
+    p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+    return (try? p.run()) != nil
+}
+func run(_ path: String, cancelAfter: Double? = nil) -> GeminiAccount.Outcome {
     var result: GeminiAccount.Outcome = .failed("unset")
-    Task { result = await GeminiAccount.switchAccount(agy: path); semaphore.signal() }
+    let task = Task { result = await GeminiAccount.switchAccount(agy: path, launch: launcher); semaphore.signal() }
+    if let cancelAfter { DispatchQueue.global().asyncAfter(deadline: .now() + cancelAfter) { task.cancel() } }
     semaphore.wait(); return result
 }
-// The sign-in sees no account (it was set aside) and the new one is saved.
+// The sign-in sees no account (it was set aside) and the new one is saved a moment later.
 let signIn = agy("agy-signin", """
 /usr/bin/security find-generic-password -s "\(service)" -a antigravity >/dev/null 2>&1 && exit 9
+sleep 1
 /usr/bin/security add-generic-password -U -s "\(service)" -a antigravity -w newtoken
 """)
 check(run(signIn) == .switched && stored() == "newtoken", "a finished sign-in switches the account")
 
-// Cancelled: agy gives up without a sign-in; the previous one comes back exactly.
+// Nothing arrives (tab closed, Terminal quit): the old sign-in comes back exactly after the wait.
 _ = sh(["add-generic-password", "-U", "-s", service, "-a", "antigravity", "-w", old])
-let cancelled = run(agy("agy-cancel", "exit 1"))
-if case .kept = cancelled {} else { check(false, "cancel keeps the old account (\(cancelled))") }
-check(stored() == old, "a cancelled sign-in restores the old sign-in exactly, quotes and all")
-
-// Timed out: the browser tab left open; agy is stopped and the old sign-in is back.
-let timedOut = run(agy("agy-hang", "sleep 30"))
+let timedOut = run(agy("agy-quit", "exit 1"))
 if case .kept(let why) = timedOut { check(why.contains("timed out"), "timeout says so") } else { check(false, "timeout keeps the old account (\(timedOut))") }
-check(stored() == old, "a timed-out sign-in restores the old sign-in")
-print("PASS Switch Google Account: switches, and keeps the old account when cancelled or timed out")
+check(stored() == old, "a sign-in that never finishes restores the old sign-in exactly, quotes and all")
+
+// Cancel in Settings: the old sign-in is back right away.
+let cancelled = run(agy("agy-wait", "sleep 30"), cancelAfter: 1.2)
+if case .kept(let why) = cancelled { check(why.contains("Cancelled"), "cancel says so") } else { check(false, "cancel keeps the old account (\(cancelled))") }
+check(stored() == old, "a cancelled switch restores the old sign-in")
+
+// Terminal's script: agy's path quoted, so a path with spaces or quotes runs as itself.
+print("PASS Switch Google Account: switches, and keeps the old account when cancelled or unfinished")
 exit(0)
