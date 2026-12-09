@@ -80,6 +80,7 @@
 		3453C4E8264324D032F40A73 /* GitHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6AEF5454AAA03F422E2A83 /* GitHub.swift */; };
 		34E187B4E84CA3E7045D7930 /* ChatPromotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAAD27DCABFFA6219C3B56F /* ChatPromotion.swift */; };
 		35161F836B65A58025A4701C /* DeskScopeColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF6C2749F2D5E7C93F1F6E3 /* DeskScopeColor.swift */; };
+		35B5779056C543CC363DB714 /* GeminiAccount.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0CCFB6EEAB5CB718E464691 /* GeminiAccount.swift */; };
 		364899914F538409E78B6801 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5D880F9204CBD1DAFCB11DD /* Secrets.swift */; };
 		3676EB8F6588D30D5BB9A400 /* PathLinks.swift in Sources */ = {isa = PBXBuildFile; fileRef = BACD3896247941A01A6F39FB /* PathLinks.swift */; };
 		36C8961B485B4DB26F4B01B7 /* Cards.swift in Sources */ = {isa = PBXBuildFile; fileRef = 263AB703BFEE4CE044BF0EEE /* Cards.swift */; };
@@ -587,6 +588,7 @@
 		AA6AEF5454AAA03F422E2A83 /* GitHub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GitHub.swift; sourceTree = "<group>"; };
 		AB8FC7B60FBA1DC85B675A6A /* MobileAboutPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileAboutPanel.swift; sourceTree = "<group>"; };
 		ACBFE41230B132284C2FD34B /* IssueBoardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IssueBoardView.swift; sourceTree = "<group>"; };
+		B0CCFB6EEAB5CB718E464691 /* GeminiAccount.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeminiAccount.swift; sourceTree = "<group>"; };
 		B1C78CCD40D63AF4DE7EF42C /* HTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTMLPreview.swift; sourceTree = "<group>"; };
 		B37F8CD28A917B63AD2EF6E1 /* ReviewNotes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewNotes.swift; sourceTree = "<group>"; };
 		B3F39303FD805DEF3103AAB3 /* ChatComputer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatComputer.swift; sourceTree = "<group>"; };
@@ -871,6 +873,7 @@
 				02C67EEBFB2944CA0BF28980 /* DeskWatchers.swift */,
 				D07846B056A3EC031B8C536B /* Diagnostics.swift */,
 				E400ADA33D3BEFF36A9EAE3B /* EasyCLIProxy.swift */,
+				B0CCFB6EEAB5CB718E464691 /* GeminiAccount.swift */,
 				626F43262FE809C8EFEDADB0 /* GeminiACP.swift */,
 				AA6AEF5454AAA03F422E2A83 /* GitHub.swift */,
 				B6E27AB1CACAD956FA3953FA /* GitHubIssues.swift */,
@@ -1380,6 +1383,7 @@
 				29FD428DBD6B91C5C6CDFB27 /* FilePaths.swift in Sources */,
 				623CF2DDA6344351CF403A8A /* Flavor.swift in Sources */,
 				A3FFA84BD8117163D06EAC53 /* GeminiACP.swift in Sources */,
+				35B5779056C543CC363DB714 /* GeminiAccount.swift in Sources */,
 				DC51D10E5DF21CACCBB580FC /* GitHub.swift in Sources */,
 				B0D3B88622199B555C471C0D /* GitHubIssues.swift in Sources */,
 				70E0577C44E42D83B1414BD9 /* HTMLPreview.swift in Sources */,
