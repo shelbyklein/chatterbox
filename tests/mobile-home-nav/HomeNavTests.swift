@@ -2572,6 +2572,9 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(queue.waitForExistence(timeout:5), "a running session queues"); queue.tap()
   let tray=app.descendants(matching:.any)["queued-messages-tray"]
   XCTAssertTrue(tray.waitForExistence(timeout:8), "the prompt is queued")
+  // Stacked composer (Option A): full-width text box on top, controls row underneath.
+  XCTAssertGreaterThan(box.frame.width, tray.frame.width * 0.85, "prompt text box spans full composer width")
+  XCTAssertGreaterThan(queue.frame.minY, box.frame.maxY - 4, "Queue button sits on the bottom row beneath the text box")
   // Single queued prompt: shown directly with no header bar.
   let more=app.buttons["queued-item-more"], prompt1=app.staticTexts["Check the banner sizes"]
   XCTAssertTrue(more.waitForExistence(timeout:5) && prompt1.exists, "single item shows its prompt and ⋯ directly")
