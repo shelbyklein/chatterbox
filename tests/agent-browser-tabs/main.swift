@@ -11,8 +11,8 @@ app.setActivationPolicy(.accessory)
 func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL \(what)"); exit(1) } }
 
 /// Renders `view` in a real window (so SwiftUI lays out twice) and returns what it drew.
-@MainActor func render(_ view: some View, to path: String) async throws -> (NSBitmapImageRep, Void) {
-    let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 232, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
+@MainActor func render(_ view: some View, width: CGFloat = 232, to path: String) async throws -> (NSBitmapImageRep, Void) {
+    let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: width, height: 560), styleMask: [.titled], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
     window.orderFrontRegardless()
@@ -90,7 +90,17 @@ func accentBand(_ rep: NSBitmapImageRep) -> (rows: Int, top: Int) {
     let otherBand = accentBand(otherRep)
     check(otherBand.rows >= 40 && otherBand.rows <= 90, "another chat's showing tab is solid accent (\(otherBand.rows) px rows)")
     check(otherBand.top > mineBand.top + mineBand.rows, "another chat's group opens below this chat's tabs (\(otherBand.top) vs \(mineBand.top))")
-    print("PASS Agent Browser tab list: this chat first and open, others closed, the rest folded, the showing tab in solid accent. Evidence: \(out)")
+
+    // Compact icons-only mode (52pt rail): renders cleanly with one solid accent tile for the selected tab.
+    client.showForTesting(tabs: tabs, groups: groups, selectedTabID: "canva")
+    let (iconsRep, _) = try await render(
+        AgentBrowserTabSidebar(activeSessionID: r3, activeSessionTitle: "R3", compact: true, width: 52),
+        width: 52,
+        to: out + "/browser-tabs-icons.png"
+    )
+    let iconsBand = accentBand(iconsRep)
+    check(iconsBand.rows >= 24 && iconsBand.rows <= 84, "icons-only mode highlights only the active tab tile (\(iconsBand.rows) px rows)")
+    print("PASS Agent Browser tab list (full + icons-only): this chat first and open, others closed, the rest folded, the showing tab in solid accent. Evidence: \(out)")
 }
 Task { @MainActor in
     do { try await run(); exit(0) } catch { print("FAIL \(error)"); exit(1) }
