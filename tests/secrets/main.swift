@@ -190,6 +190,61 @@ import Darwin
     try check(!afterDel.secrets.contains(where: { $0.id == rs!.id }) && vault.value(forVariable: "REVIEWSTUDIO") == nil, "deleted secret is gone from response and vault")
     try check(server.respond(to: req("/v1/secrets/\(rs!.id.uuidString)", "DELETE", Data(), auth)).status == 404, "deleting already-removed secret returns 404")
     print("PASS Companion /v1/secrets API")
+
+    // Agent Browser login capture helper: naming, matching, duplicate suppression, and sites.json upsert.
+    try check(BrowserCredentialHelper.suggestedSiteName(host: "dashboard.stripe.com") == "Stripe", "dashboard.stripe.com suggests Stripe")
+    try check(BrowserCredentialHelper.suggestedSiteName(host: "login.microsoftonline.com") == "Microsoft", "login.microsoftonline.com suggests Microsoft")
+    try check(BrowserCredentialHelper.suggestedSiteName(host: "app.clickup.com") == "ClickUp", "app.clickup.com suggests ClickUp")
+    try check(BrowserCredentialHelper.suggestedSiteName(host: "portal.acme-corp.co.uk") == "Acme Corp", "multi-part TLD host suggests Acme Corp")
+    try check(BrowserCredentialHelper.suggestedVariable(name: "Stripe", existingVariables: ["STRIPE"]) == "STRIPE_2", "colliding variable auto-suffixes")
+
+    let sitesFile = RuntimePaths.data.appendingPathComponent("AgentBrowser/sites.json")
+    try FileManager.default.createDirectory(at: sitesFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+    // Pre-seed a site with a custom totpSecret so we verify upsert preserves extra keys.
+    try Data(#"{"stripe":{"name":"Stripe","url":"https://dashboard.stripe.com","totpSecret":"STRIPE_TOTP"}}"#.utf8).write(to: sitesFile)
+    let stripeSiteID = try BrowserCredentialHelper.upsertSavedSite(
+        name: "Stripe",
+        originURL: "https://dashboard.stripe.com",
+        loginURL: "https://dashboard.stripe.com/login",
+        secretVariable: "STRIPE",
+        sitesFileURL: sitesFile
+    )
+    try check(stripeSiteID == "stripe", "upsert reuses existing matching site ID")
+    let rawSites = try JSONSerialization.jsonObject(with: Data(contentsOf: sitesFile)) as? [String: [String: Any]]
+    try check(rawSites?["stripe"]?["totpSecret"] as? String == "STRIPE_TOTP"
+              && rawSites?["stripe"]?["secret"] as? String == "STRIPE"
+              && rawSites?["stripe"]?["loginUrl"] as? String == "https://dashboard.stripe.com/login",
+              "upsert writes loginUrl & secret while preserving totpSecret")
+
+    let stripeCapture = BrowserCredentialHelper.StagedCapture(
+        host: "dashboard.stripe.com",
+        originURL: "https://dashboard.stripe.com",
+        loginURL: "https://dashboard.stripe.com/login",
+        pageTitle: "Stripe Login",
+        username: "shelby@example.com",
+        password: "initial-stripe-password"
+    )
+    let newPrompt = vault.pendingBrowserLogin(for: stripeCapture, sitesFileURL: sitesFile)
+    try check(newPrompt != nil && newPrompt?.isUpdate == false && newPrompt?.suggestedVariable == "STRIPE",
+              "new login builds save prompt with suggested variable")
+
+    let savedStripe = SecretEntry(name: "Stripe", variable: "STRIPE", note: "Login for https://dashboard.stripe.com", username: "shelby@example.com")
+    try vault.save(savedStripe, value: "initial-stripe-password")
+    try check(vault.pendingBrowserLogin(for: stripeCapture, sitesFileURL: sitesFile) == nil,
+              "identical already-saved password suppresses duplicate prompt")
+
+    var rotatedCapture = stripeCapture
+    rotatedCapture.password = "rotated-stripe-password"
+    let updatePrompt = vault.pendingBrowserLogin(for: rotatedCapture, sitesFileURL: sitesFile)
+    try check(updatePrompt?.isUpdate == true && updatePrompt?.existingSecretID == savedStripe.id,
+              "changed password for same site/user offers update prompt")
+    vault.remove(savedStripe)
+
+    let neverSuite = UserDefaults(suiteName: "chatterbox.browser.never.\(UUID().uuidString)")!
+    try check(!BrowserCredentialHelper.isNeverSaveHost("www.example.com", defaults: neverSuite), "unlisted host is allowed")
+    BrowserCredentialHelper.addNeverSaveHost("www.example.com", defaults: neverSuite)
+    try check(BrowserCredentialHelper.isNeverSaveHost("example.com", defaults: neverSuite), "never-save host normalizes www prefix")
+    print("PASS Agent Browser login capture & Save to Secrets helpers")
 }
 
 Task { @MainActor in

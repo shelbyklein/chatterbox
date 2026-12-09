@@ -100,7 +100,40 @@ func accentBand(_ rep: NSBitmapImageRep) -> (rows: Int, top: Int) {
     )
     let iconsBand = accentBand(iconsRep)
     check(iconsBand.rows >= 24 && iconsBand.rows <= 84, "icons-only mode highlights only the active tab tile (\(iconsBand.rows) px rows)")
-    print("PASS Agent Browser tab list (full + icons-only): this chat first and open, others closed, the rest folded, the showing tab in solid accent. Evidence: \(out)")
+
+    // Save-to-Secrets login popup card renders cleanly and clears its password on dismiss.
+    let stripeCapture = BrowserCredentialHelper.StagedCapture(
+        host: "dashboard.stripe.com",
+        originURL: "https://dashboard.stripe.com",
+        loginURL: "https://dashboard.stripe.com/login",
+        pageTitle: "Stripe Login",
+        username: "shelby@usarchery.org",
+        password: "test-only-password"
+    )
+    client.showPendingLoginForTesting(stripeCapture)
+    check(client.pendingSecretPrompt?.suggestedName == "Stripe", "pending login prompt populates Stripe defaults")
+    if let prompt = client.pendingSecretPrompt {
+        let studioID = UUID()
+        _ = try await render(
+            ZStack(alignment: .topTrailing) {
+                Color(nsColor: NSColor(white: 0.08, alpha: 1))
+                AgentBrowserSaveSecretCard(
+                    prompt: prompt,
+                    client: client,
+                    defaultProjectFolder: nil,
+                    defaultStudioID: studioID,
+                    availableProjects: [(name: "Chatterbox", folder: "/tmp/Chatterbox")],
+                    availableStudios: [(name: "USA Archery", id: studioID)]
+                )
+                .padding(14)
+            },
+            width: 390,
+            to: out + "/browser-save-secret-popup.png"
+        )
+    }
+    client.dismissSecretPrompt()
+    check(client.pendingSecretPrompt == nil && client.pendingPasswordForReveal().isEmpty, "dismissing save-secret popup wipes password from memory")
+    print("PASS Agent Browser tab list (full + icons-only) + Save to Secrets popup. Evidence: \(out)")
 }
 Task { @MainActor in
     do { try await run(); exit(0) } catch { print("FAIL \(error)"); exit(1) }
