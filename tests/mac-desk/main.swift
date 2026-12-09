@@ -411,6 +411,16 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     for y in stride(from: 0, to: agentsRep.pixelsHigh, by: 2) { for x in stride(from: 0, to: agentsRep.pixelsWide, by: 2) {
         if let c = agentsRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.9, c.brightnessComponent > 0.8 { bright += 1 } } }
     check(bright > 200, "Agents sidebar renders its one-row cards (\(bright) text pixels)")
+    // Activity's Agents grid wraps like a flexbox (Shelby, 2026-12-09): 3 columns narrow, 4, then 5
+    // at the widest, each circle filling its column. Evidence: activity-agents-{260,340,440}.png.
+    let grid = { (w: CGFloat) in ActivitySidebar.agentGrid(width: w).columns }
+    check(grid(240) == 3 && grid(280) == 3 && grid(300) == 4 && grid(350) == 4 && grid(370) == 5 && grid(700) == 5,
+          "Agents grid: 3 → 4 → 5 columns as the sidebar widens (\([240, 280, 300, 350, 370, 700].map { grid($0) }))")
+    check(abs(ActivitySidebar.agentGrid(width: 340).cell - 77.5) < 0.01, "circles grow to fill their column")
+    for width in [260.0, 340.0, 440.0] {
+        try await render(AnyView(ActivitySidebar(search: "", cards: true) { _ in AnyView(EmptyView()) }.frame(width: width)
+                                    .background(Color(nsColor: .windowBackgroundColor))), width, 360, "activity-agents-\(Int(width))")
+    }
     service.agents = nil
     desk.load(service)
 
