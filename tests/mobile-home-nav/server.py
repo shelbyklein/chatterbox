@@ -493,6 +493,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
    ABOUT=True;return self.reply({'ok':True})
   if self.path=='/test/offline':
    OFFLINE=True;return self.reply({'ok':True})
+  if self.path=='/test/online':
+   OFFLINE=False;return self.reply({'ok':True})
   if OFFLINE and self.path.startswith('/v1/'):time.sleep(8)
   if self.path=='/test/appearance':
    # The tour's light-mode captures, on the run's own simulator (the script writes its id).

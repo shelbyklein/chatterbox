@@ -2609,6 +2609,35 @@ final class HomeNavTests: XCTestCase {
   toggle.tap()
   XCTAssertTrue(prompt2.waitForNonExistence(timeout: 4), "tapping header bar again collapses the queue")
  }
+ /// Sending while the Mac is unreachable holds the prompt on-device in a Waiting-to-connect card
+ /// and automatically pushes it into the chat's real Queue once the Mac answers again.
+ @MainActor func testOfflineSendQueuesOnReconnect() async throws {
+  try await fixture("reset")
+  let app=deskApp(); app.launch()
+  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
+  tab("Projects", app).tap()
+  let chat=app.staticTexts["Chatterbox"]
+  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let box=field("messageComposer", app)
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  // Go offline, type a prompt, and tap Send.
+  try await fixture("offline")
+  box.tap(); box.typeText("Remember to check the print bleed")
+  let sendBtn=app.buttons["Send"]
+  XCTAssertTrue(sendBtn.waitForExistence(timeout:5)); sendBtn.tap()
+  // Prompt lands safely in the offline waiting card (not lost or stuck unsent in the text box).
+  let offlineTray=app.descendants(matching:.any)["offline-queued-tray"]
+  XCTAssertTrue(offlineTray.waitForExistence(timeout:15), "offline prompt lands in Waiting to connect card")
+  XCTAssertTrue(app.staticTexts["Remember to check the print bleed"].exists, "offline card displays the prompt text")
+  capture("offline-queued-waiting", app)
+  // Come back online: the next poll / reconnect automatically pushes it into the Mac's real Queue.
+  try await fixture("online")
+  let realTray=app.descendants(matching:.any)["queued-messages-tray"]
+  XCTAssertTrue(realTray.waitForExistence(timeout:15), "reconnecting automatically moves offline prompt into the real Queue")
+  XCTAssertTrue(offlineTray.waitForNonExistence(timeout:8), "offline waiting card clears once queued on Mac")
+  XCTAssertTrue(app.staticTexts["Remember to check the print bleed"].exists, "prompt text is preserved inside the real Queue")
+  capture("offline-queued-synced", app)
+ }
  /// Usage replaced Report a Problem in the top bar; Settings customizes the ⋯ menu;
  /// Screenshot to Chatterbox opens Mark Up and places the screenshot into the Chatterbox composer.
  @MainActor func testFeedback() async throws {
