@@ -259,6 +259,18 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(ship.isEnabled && app.buttons["Start the next part"].isEnabled, "and are live")
   XCTAssertFalse(app.staticTexts["```actions"].exists, "no raw fence")
   capture("phone-ship-button",app)
+  // Touch and hold copies the button's prompt into the main composer without sending it.
+  let startNext=app.buttons["Start the next part"]
+  startNext.press(forDuration: 0.7)
+  let box=field("messageComposer", app)
+  XCTAssertTrue(box.waitForExistence(timeout: 5))
+  let copiedText=(box.value as? String) ?? ""
+  XCTAssertTrue(copiedText.contains("start the next part"), "touch and hold copies prompt into composer (\(copiedText))")
+  XCTAssertTrue(ship.isEnabled, "touch and hold did not send or disable the action buttons")
+  capture("phone-ship-button-copied",app)
+  // Dismiss keyboard so Ship is clearly visible, then tap Ship to send once.
+  if app.buttons["dismiss-keyboard"].exists { app.buttons["dismiss-keyboard"].tap() }
+  for _ in 0..<3 where !ship.isHittable { app.swipeUp() }
   ship.tap()
   XCTAssertTrue(app.staticTexts["ship"].waitForExistence(timeout:10), "Ship sends \u{201C}ship\u{201D}, shown as your message")
   let used=expectation(for:NSPredicate(format:"isEnabled == false"),evaluatedWith:app.buttons["Start the next part"])
