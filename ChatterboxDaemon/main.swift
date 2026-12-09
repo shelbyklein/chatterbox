@@ -60,6 +60,12 @@ Task { @MainActor in
         GeminiUsage.shared.start()
         // The always-on Desk: watchers, inbox and short Desk runs, while Settings has it on.
         DeskAgent.shared.start()
+        // Per-Agent watchers (e.g. Archie watching Outlook Web in Agent Browser with smart filtering).
+        AgentWatcherEngine.shared.agentsLookup = { DeskStore.shared.agents }
+        AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
+        AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
+        AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
+        AgentWatcherEngine.shared.start()
         NotificationCenter.default.addObserver(forName:Notification.Name("ChatterboxRuntimeOpenPin"),object:nil,queue:.main){note in
             MainActor.assumeIsolated{if let pin=note.object as? Pin,let payload=try? JSON.value(pin){runtime.publishUIRequest("pin.open",payload:payload)}}
         }
@@ -77,6 +83,7 @@ Task { @MainActor in
         RuntimeHooks.agentRunEnded={DeskStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
         RuntimeHooks.agentTell={try DeskStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
         RuntimeHooks.turnEnded={session in
+            AgentWatcherEngine.shared.handleTurnEnded(session)
             NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands);session.automaticTurn=false
             // A sidequest's answer goes back once the turn has settled.
             if let parent=session.record.sidequestOf {DispatchQueue.main.async{session.sidequestTurnEnded(parent:runtime.session(parent))}}

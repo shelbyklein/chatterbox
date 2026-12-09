@@ -254,6 +254,61 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(message.contains("1. [comment.new] Sierra on \u{201C}Banner\u{201D}") && message.contains("Make it bigger") && message.contains("--- reported.md (newest) ---")
               && message.contains("Shelby's standing rules.") && message.contains("desk notify --urgent") && message.contains("desk ingest FILE"),
               "a run's message carries the events, memory, standing rules and how to report")
+
+    // Per-Agent Watchers: active window, interval, smart filtering, VIP overrides, and NO_ACTION parsing.
+    var archieWatcher = Companion.DeskAgentWatcher.defaultOutlookEmail(name: "USA Archery Email")
+    archieWatcher.intervalMinutes = 5
+    archieWatcher.weekdaysOnly = true
+    archieWatcher.activeStartHour = 8
+    archieWatcher.activeEndHour = 18
+    archieWatcher.vipSenders = ["samantha@usarchery.org"]
+    archieWatcher.ignoreSenders = ["spam@vendor.com"]
+    archieWatcher.filterPrompt = "Always flag staff and print shops; skip vendor promos."
+
+    try check(AgentWatcherFilter.isWithinActiveWindow(archieWatcher, now: at(23, 10), calendar: cal), "weekday 10am is inside 8-18 active window")
+    try check(!AgentWatcherFilter.isWithinActiveWindow(archieWatcher, now: at(23, 20), calendar: cal), "weekday 8pm is outside 8-18 active window")
+    try check(!AgentWatcherFilter.isWithinActiveWindow(archieWatcher, now: at(28, 10), calendar: cal), "Saturday 10am is outside weekdays-only window")
+
+    let watcherState = AgentWatcherCheckpoints.WatcherState(seeded: true, lastCheckedAt: at(23, 10, 0))
+    try check(!AgentWatcherFilter.isDue(archieWatcher, state: watcherState, now: at(23, 10, 3), calendar: cal), "not due 3m after last check (5m interval)")
+    try check(AgentWatcherFilter.isDue(archieWatcher, state: watcherState, now: at(23, 10, 5), calendar: cal), "due 5m after last check")
+
+    let realEmail = AgentWatchedItem(id: "m1", source: "email", sender: "Samantha", senderEmail: "samantha@usarchery.org",
+                                     subject: "JOAD Handbook notes", preview: "Can we update page 4 by Thursday?", timestamp: "10:02 AM", unread: true)
+    let noreplyEmail = AgentWatchedItem(id: "m2", source: "email", sender: "ClickUp", senderEmail: "noreply@clickup.com",
+                                        subject: "Weekly digest", preview: "Here is your summary", timestamp: "10:01 AM", unread: true)
+    let newsletterEmail = AgentWatchedItem(id: "m3", source: "email", sender: "Adobe", senderEmail: "hello@adobe.com",
+                                           subject: "New Creative Cloud tips", preview: "Click here to unsubscribe or view in browser", timestamp: "10:00 AM", unread: true)
+    let ignoredEmail = AgentWatchedItem(id: "m4", source: "email", sender: "Vendor", senderEmail: "spam@vendor.com",
+                                        subject: "Big sale", preview: "Buy now", timestamp: "9:59 AM", unread: true)
+    let readEmail = AgentWatchedItem(id: "m5", source: "email", sender: "Callie", senderEmail: "callie@usarchery.org",
+                                     subject: "Already read", preview: "Thanks!", timestamp: "9:50 AM", unread: false)
+    let vipCalendarEmail = AgentWatchedItem(id: "m6", source: "email", sender: "Samantha", senderEmail: "samantha@usarchery.org",
+                                            subject: "Accepted: Brand review", preview: "See you then", timestamp: "9:55 AM", unread: true)
+    try check(AgentWatcherFilter.shouldKeep(realEmail, watcher: archieWatcher), "real staff email passes smart filter")
+    try check(!AgentWatcherFilter.shouldKeep(noreplyEmail, watcher: archieWatcher), "noreply automated email is filtered out")
+    try check(!AgentWatcherFilter.shouldKeep(newsletterEmail, watcher: archieWatcher), "newsletter with unsubscribe preview is filtered out")
+    try check(!AgentWatcherFilter.shouldKeep(ignoredEmail, watcher: archieWatcher), "explicit ignoreSenders entry is filtered out")
+    try check(!AgentWatcherFilter.shouldKeep(readEmail, watcher: archieWatcher), "already-read email is skipped when unreadOnly is on")
+    try check(AgentWatcherFilter.shouldKeep(vipCalendarEmail, watcher: archieWatcher), "VIP sender bypasses automated-subject filter")
+
+    try check(AgentWatcherFilter.isNoActionReply("[NO_ACTION]"), "[NO_ACTION] detected as silent skip")
+    try check(AgentWatcherFilter.isNoActionReply("`[NO_ACTION]`\n"), "formatted [NO_ACTION] detected as silent skip")
+    try check(!AgentWatcherFilter.isNoActionReply("Samantha emailed about the JOAD Handbook. What would you like me to do?"), "real reply is not treated as NO_ACTION")
+
+    let fakeAgent = Companion.DeskAgent(id: UUID(), name: "Archie", scopeKind: "studio", scopeID: nil, scopeLabel: "USA Archery", sessionID: UUID())
+    let askPrompt = AgentWatcherFilter.buildAskPrompt(agent: fakeAgent, watcher: archieWatcher, items: [realEmail])
+    try check(askPrompt.contains("JOAD Handbook notes") && askPrompt.contains("[VIP]") && askPrompt.contains("```actions")
+              && askPrompt.contains("Always flag staff and print shops"), "ask prompt includes email, VIP badge, custom filter instructions, and actions block")
+
+    var pts = AgentWatcherCheckpoints()
+    pts.recordSeen(["m1", "m2"], for: archieWatcher.id)
+    pts.watchers[archieWatcher.id.uuidString]?.seeded = true
+    let ptsFile = root.appendingPathComponent("Desk/agent-watcher-checkpoints.json")
+    pts.save(ptsFile)
+    let reloadedPts = AgentWatcherCheckpoints.load(ptsFile)
+    try check(reloadedPts.watchers[archieWatcher.id.uuidString]?.seenIDs == ["m1", "m2"]
+              && reloadedPts.watchers[archieWatcher.id.uuidString]?.seeded == true, "watcher checkpoints round-trip cleanly")
     print("ALL PASS")
 }
 MainActor.assumeIsolated {
