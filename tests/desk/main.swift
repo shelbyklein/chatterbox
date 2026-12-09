@@ -1631,6 +1631,17 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(desk.tasks.first { $0.id == dismissChatTask.id }?.dismissedAt == nil,
               "unarchiving a dismissed task's session clears dismissedAt")
 
+    // Permanent Desk Agent sessions (Archie, SKD, etc.) belong in Agents, never as Desk task cards.
+    var permAgentRec = record("Archie", studio: archery, items: [DisplayItem(kind: .user, text: "Check inbox"), DisplayItem(kind: .assistant, text: "All clear.", phase: .final)])
+    permAgentRec.agentID = archeryAgent.id
+    let permAgentSession = try runtime.insert(permAgentRec)
+    _ = try makeTask(permAgentSession, "Archie")
+    let snapWithAgent = try deskOf(call("GET", "/v1/desk"))
+    try check(!snapWithAgent.needsYou.contains { $0.chatID == permAgentSession.id }
+              && !snapWithAgent.working.contains { $0.id == permAgentSession.id }
+              && !(snapWithAgent.ready ?? []).contains { $0.id == permAgentSession.id },
+              "permanent Agent sessions never appear as Desk task cards")
+
     partialCLI.isRunning = false
     sourceRun.isRunning = false
     invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false

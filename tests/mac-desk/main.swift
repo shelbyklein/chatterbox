@@ -34,10 +34,10 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let now = Date()
 
     // MARK: Pure logic: the summary line, the columns and their counts.
-    check(DeskSections.summary(needsYou: 2, incoming: 0, working: 3) == "2 need you · 3 working", "summary: 2 need you · 3 working")
-    check(DeskSections.summary(needsYou: 1, incoming: 2, working: 0, ready: 4) == "1 needs you · 2 to do · 4 ready", "summary: singular, to do and ready")
-    check(DeskSections.summary(needsYou: 0, incoming: 0, working: 0) == "All clear", "summary: nothing at all")
-    check(DeskSections.Section.allCases.map(\.rawValue) == ["To do", "Working", "On hold", "Review", "Done"], "five columns, left to right: no Needs you, On hold before Review")
+    check(DeskSections.summary(needsYou: 2, incoming: 0, active: 5) == "2 need you · 5 active", "summary: 2 need you · 5 active")
+    check(DeskSections.summary(needsYou: 1, incoming: 2, active: 5, waiting: 1) == "1 needs you · 2 to do · 5 active · 1 waiting", "summary: singular, to do, active and waiting")
+    check(DeskSections.summary(needsYou: 0, incoming: 0, active: 0) == "All clear", "summary: nothing at all")
+    check(DeskSections.Section.allCases.map(\.rawValue) == ["To do", "Active", "Waiting", "Done"], "four columns, left to right: To do, Active, Waiting, Done")
     var logic = DeskSections()
     check(DeskSections.Section.allCases.allSatisfy { logic.count($0) == 0 } && logic.actionCount == 0, "empty Desk: every column empty")
     logic.working = [Companion.DeskWorking(id: UUID(), title: "Ribbons", place: nil)]
@@ -45,8 +45,8 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     logic.incoming = [sample]
     logic.needsYou = [DeskNeed(waiting: .init(id: UUID(), chatID: UUID(), title: "t", place: nil, kind: "approval", text: "a"))]
     logic.ready = [.init(id: UUID(), title: "r", place: nil, text: "Done.", finishedAt: now)]
-    check(logic.count(.todo) == 1 && logic.count(.working) == 2 && logic.count(.ready) == 1 && logic.count(.done) == 0
-          && logic.actionCount == 2, "counts per column, what waits on you in Working; the badge counts needs and to do, not ready")
+    check(logic.count(.todo) == 1 && logic.count(.active) == 3 && logic.count(.waiting) == 0 && logic.count(.done) == 0
+          && logic.actionCount == 2, "counts per column, Active holds needs + working + ongoing; the badge counts needs and to do")
     check(DeskText.ago(now.addingTimeInterval(-300), now: now) == "5m ago" && DeskText.ago(now, now: now) == "just now", "ages: 5m ago, just now")
     let startedID = UUID()
     check(DeskModel.startedSessionID(["revision": 3, "summary": ["id": .string(startedID.uuidString), "title": "x"]]) == startedID, "start reply: ChatDetail's summary id")
@@ -338,7 +338,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     check(sections.ready.map(\.id) == [proofs.id, lid.id], "Ready: the service's, less one working or archived here since (\(sections.ready.map(\.title)))")
     check(sections.done.map(\.id) == [flyers.id], "Done: the service's, less one unarchived here since")
     check(sections.working.first { $0.id == ribbons.id }?.activity == "Working\u{2026}", "Working says what it's doing")
-    check(sections.summary == "4 need you · 3 to do · 2 working · 2 ready", "header: \(sections.summary)")
+    check(sections.summary == "4 need you · 3 to do · 8 active", "header: \(sections.summary)")
     check(desk.badgeCount(in: model) == 7, "toolbar badge: needs and incoming")
     // Named as the session lists name them: a project's session by its project, its title under that.
     check(byChat[plan.id]?.waiting.title == "Chatterbox" && byChat[plan.id]?.waiting.subtitle == "Mac Desk page",
@@ -389,13 +389,13 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
         try await Task.sleep(for: .milliseconds(500))
     }
     func frame(_ key: String) -> CGRect? { DeskDebug.frames[key] }
-    let keys = DeskSections.Section.allCases.filter { $0 != .onHold }.map(\.key)
+    let keys = DeskSections.Section.allCases.filter { $0 != .waiting }.map(\.key)
 
     // Home opens on the Desk when it's chosen; the Desk is the column's first entry.
     model.showDesk()
     check(model.showingHome && model.showingDesk && StudioSelection.saved == .desk, "Go > Desk opens Home on the Desk")
     // Wide enough for the whole board: five columns side by side, each with its cards.
-    try await render(AnyView(ContentView()), 2200, 1000, "desk-board")
+    try await render(AnyView(ContentView()), 2200, 1550, "desk-board")
     check(frame("checkSources") != nil, "Desk has Check for updates")
     try await click("checkSources")
     check(desk.snapshot?.sourcePull?.isRunning == true && desk.snapshot?.sourcePull?.lastRequestedAt != nil
@@ -414,46 +414,41 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     service.sourcePull?.problem = "Check incomplete · Outlook unavailable"
     service.sourcePull?.needsYou = true
     desk.load(service)
-    try await render(AnyView(ContentView()), 2200, 1000, "desk-check-incomplete")
+    try await render(AnyView(ContentView()), 2200, 1550, "desk-check-incomplete")
     check(frame("sourcePullStatus") != nil && frame("sourcePullOpen") == nil && desk.snapshot?.sourcePull?.result?.complete == false,
           "incomplete check remains visible without claiming successful coverage")
     service.sourcePull = nil; desk.load(service)
     try await Task.sleep(for: .milliseconds(200))
     let columns = keys.compactMap { frame("section:" + $0) }
-    check(columns.count == 4, "the board renders four columns without On hold (\(columns.count))")
-    check(zip(columns, columns.dropFirst()).allSatisfy { $0.maxX < $1.minX && abs($0.minY - $1.minY) < 1 }, "side by side, left to right: To do, Working, Needs you, Ready, Done")
+    check(columns.count == 3, "the board renders three columns without Waiting (\(columns.count))")
+    check(zip(columns, columns.dropFirst()).allSatisfy { $0.maxX < $1.minX && abs($0.minY - $1.minY) < 1 }, "side by side, left to right: To do, Active, Done")
     check(columns.allSatisfy { abs($0.width - DeskView.columnWidth) < 1 } && columns.allSatisfy { $0.height > 600 }, "each a fixed width, the page's height (\(columns.map(\.size)))")
     check(keys.allSatisfy { frame("count:" + $0) != nil } && keys.allSatisfy { frame("empty:" + $0) == nil }, "each with its count, none empty")
     // Sources (plans/source-linked-tasks.md): a badge, the amber warning, and its offers.
     check(frame("source:\(resultsEmail.id)") != nil && frame("sourceWarning:\(resultsEmail.id)") != nil && frame("writeBack:\(resultsEmail.id)") != nil
           && frame("match:\(resultsEmail.id)") == nil, "an email task: its badge, \u{201C}New reply from Lauren\u{201D}, and Draft the reply")
     check(frame("sourceWarning:\(proofs.id)") != nil && frame("match:\(proofs.id)") == nil && frame("writeBack:\(proofs.id)") == nil,
-          "ClickUp finished while it waits for review: the warning; the card's own Mark complete matches it, nothing to write back")
+          "ClickUp finished while it's active: the warning; the card's own Mark complete matches it, nothing to write back")
     check(frame("source:\(badge.id)") == nil, "a task with no source shows no badge")
-    // Confidence (plans/desk-confidence.md): Yes/No with its reason; auto-started cards say so.
+    // Confidence (plans/desk-confidence.md): Yes/No with its reason.
     check(frame("confidence:\(resultsEmail.id)") != nil && frame("confidence:\(badge.id)") != nil && frame("confidence:\(order.id)") == nil,
           "scored tasks show Yes or No with the reason; an unscored one shows nothing")
     check(frame("askGoalToggle") != nil && frame("goal:\(resultsEmail.id)") != nil && frame("goal:\(order.id)") == nil,
           "ask box has a Goal toggle and To do cards render their combined Goal")
-    check(frame("auto:\(proofs.id)") != nil && frame("auto:\(lid.id)") == nil, "an auto-started card says Started automatically")
-    // The accordion: a click on the title closes the card to its title and actions, another opens it.
-    try await click("readyToggle:\(lid.id)")
+    // Unified Active card: title opens the session, menu + Mark Done sit in the footer.
     if let complete = frame("complete:\(lid.id)"), let card = frame("ready:\(lid.id)"), let session = frame("readyOpen:\(lid.id)") {
-        check(complete.maxX > card.maxX - 40 && (complete.minY > session.maxY || complete.minX > session.maxX + 40),
-              "Complete sits at the right end of a Review card, apart from its session (its card, or Open)")
+        check(complete.maxX > card.maxX - 40 && complete.minY > session.minY,
+              "Complete sits at the right end of an Active card footer, below its title")
     }
-    check(frame("readySilence:\(lid.id)") == nil && frame("complete:\(lid.id)") != nil && frame("readyOpen:\(lid.id)") != nil,
-          "a closed Review card: its title and actions only")
-    try snapshot("desk-card-closed")
-    try await click("readyToggle:\(lid.id)")
-    check(frame("readySilence:\(lid.id)") != nil, "a click on the title opens it again")
+    check(frame("readyMenu:\(lid.id)") != nil && frame("complete:\(lid.id)") != nil && frame("readyOpen:\(lid.id)") != nil,
+          "unified Active card: title opens session, overflow menu and Mark Done in footer")
     func inside(_ card: String, _ column: String) -> Bool {
         guard let card = frame(card), let column = frame("section:" + column) else { return false }
         return card.minX >= column.minX - 0.5 && card.maxX <= column.maxX + 0.5
     }
-    check(inside("request:\(badge.id)", "todo") && inside("working:\(sdhq.id)", "working") && inside("needs:\(approvalID)", "working")
-          && inside("ready:\(proofs.id)", "ready") && inside("done:\(flyers.id)", "done"), "each card in its column")
-    check(["ignore:\(badge.id)", "allow:\(approvalID)", "allowSession:\(approvalID)", "deny:\(approvalID)", "command:\(approvalID)", "open:\(approvalID)", "silence:\(approvalID)", "complete:\(proofs.id)", "readySilence:\(proofs.id)", "reopen:\(flyers.id)", "dismissDone:\(flyers.id)", "clearDone"]
+    check(inside("request:\(badge.id)", "todo") && inside("working:\(sdhq.id)", "active") && inside("needs:\(approvalID)", "active")
+          && inside("ready:\(proofs.id)", "active") && inside("done:\(flyers.id)", "done"), "each card in its column")
+    check(["ignore:\(badge.id)", "allow:\(approvalID)", "allowSession:\(approvalID)", "deny:\(approvalID)", "command:\(approvalID)", "open:\(approvalID)", "silence:\(approvalID)", "complete:\(proofs.id)", "readyMenu:\(proofs.id)", "reopen:\(flyers.id)", "dismissDone:\(flyers.id)", "clearDone"]
             .allSatisfy { key in frame(key).map { button in columns.contains { $0.minX <= button.minX && button.maxX <= $0.maxX } } ?? false },
           "every card's buttons stay inside its column")
     if let deskEntry = MacHomeDebug.entries["desk"], let pinned = MacHomeDebug.entries["pinned"] {
@@ -464,7 +459,8 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     check(needs.allSatisfy { frame("silence:\($0.id)") != nil }, "every Needs you card has Silence")
     check(frame("makeTask:\(magazine.id)") != nil && frame("makeTask:\(logos.id)") != nil && frame("makeTask:\(magnets.id)") == nil,
           "threads that aren't tasks offer Make this a task; one with a task doesn't")
-    check(frame("link:\(badge.id)") != nil && frame("link:\(order.id)") == nil, "a To do card with a place can Link a thread")
+    check(frame("link:\(badge.id)") == nil && frame("requestSync:\(badge.id)") == nil && frame("start:\(badge.id)") != nil,
+          "To do card keeps Start on the surface and tucks Link/Sync into the context menu")
     // The one approval card: Allow, Allow for Session, Deny, left to right, the command always shown.
     if let allow = frame("allow:\(approvalID)"), let session = frame("allowSession:\(approvalID)"), let deny = frame("deny:\(approvalID)"),
        let command = frame("command:\(approvalID)") {
@@ -481,10 +477,10 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let rightmost = DeskDebug.frames.values.map(\.maxX).max() ?? 0
     check(rightmost <= 2200 + 1, "nothing clips on the right (\(rightmost))")
     try await render(AnyView(DeskView().background(Color(nsColor: .windowBackgroundColor))), 1740, 900, "desk-light", dark: false)
-    // Narrower: the board scrolls sideways, shown at Needs you.
+    // Narrower: the board scrolls sideways, shown at Active.
     try await render(AnyView(ContentView()), 1200, 900, "desk-home-narrow")
-    if let needsColumn = frame("section:working"), let todo = frame("section:todo") {
-        check(needsColumn.minX >= 0 && needsColumn.maxX <= 1200 + 1 && todo.minX < needsColumn.minX, "a narrow window scrolls the board to Working, where what needs you is (\(needsColumn.minX)...\(needsColumn.maxX))")
+    if let activeColumn = frame("section:active"), let todo = frame("section:todo") {
+        check(activeColumn.minX >= 0 && activeColumn.maxX <= 1200 + 1 && todo.minX < activeColumn.minX, "a narrow window scrolls the board to Active (\(activeColumn.minX)...\(activeColumn.maxX))")
     } else { check(false, "columns in the narrow window") }
 
 
@@ -502,7 +498,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
 
     // Allow: the session's own resolveApproval (no Claude process here, so it expires).
     model.showDesk()
-    try await render(AnyView(ContentView()), 2200, 1000, "desk-approve")
+    try await render(AnyView(ContentView()), 2200, 1250, "desk-approve")
     try await click("allow:\(approvalID)")
     check(magazine.items.first { $0.id == approvalID }?.approvalState == .expired, "Allow answers the session's approval card")
     check(!desk.sections(in: model).needsYou.contains { $0.id == approvalID }, "an answered approval leaves the Desk")
@@ -550,7 +546,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
 
     // Make this a task: {action: makeTask, chatID}; the card then carries it.
     model.showDesk()
-    try await render(AnyView(ContentView()), 2200, 1000, "desk-make-task")
+    try await render(AnyView(ContentView()), 2200, 1250, "desk-make-task")
     try await click("makeTask:\(logos.id)")
     check(sent.last == ["action": "makeTask", "chatID": .string(logos.id.uuidString)], "Make this a task sends makeTask with the thread (\(String(describing: sent.last)))")
     check(desk.task(of: logos.id) != nil && desk.sections(in: model).needsYou.first { $0.waiting.chatID == logos.id }?.waiting.task != nil,
@@ -581,7 +577,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
           "Start in a project: New work thread for it, reporting back")
     check(DeskStartStep(request: resultsEmail, desk: desk).newTitle == "New session", "in a Studio: a new session")
     model.showDesk()
-    try await render(AnyView(ContentView()), 2200, 1000, "desk-after-tasks")
+    try await render(AnyView(ContentView()), 2200, 1550, "desk-after-tasks")
 
     // Mark complete: {action: complete, chatID}; from Ready to Done. Reopen: {action: reopen, chatID}.
     try await click("complete:\(proofs.id)")
@@ -599,11 +595,13 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     check(sent.last == ["action": "dismissDone", "id": .string(flyers.id.uuidString)], "Dismiss sends dismissDone with the card id")
     check(!desk.sections(in: model).done.contains { $0.id == flyers.id } && flyers.record.archivedAt != nil,
           "a dismissed Done card leaves Done without unarchiving its session")
-    // Silence a ready session: its id and what it said; off Ready until something new happens.
-    try await click("readySilence:\(lid.id)")
+    // Silence a ready session (from the card's overflow menu): its id and what it said; off Active until something new happens.
+    if let lidReady = desk.sections(in: model).ready.first(where: { $0.id == lid.id }) {
+        await desk.silence(lidReady)
+    }
     check(sent.last == ["action": "silence", "chatID": .string(lid.id.uuidString), "id": .string(lid.id.uuidString),
                         "text": "The 5 mm magnets fit the current lid with room to spare."], "a ready session's Silence sends its id and text")
-    check(!desk.sections(in: model).ready.contains { $0.id == lid.id } && lid.record.archivedAt == nil, "silenced, it leaves Ready (not archived)")
+    check(!desk.sections(in: model).ready.contains { $0.id == lid.id } && lid.record.archivedAt == nil, "silenced, it leaves Active (not archived)")
     // An older service: Mark complete says so, and the rest of the Desk still works.
     let older = DeskModel(snapshot: service, transport: { body, _ in
         if body["action"]?.string == "complete" { throw RuntimeFailure("unsupported_operation") }
@@ -747,26 +745,27 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     deferred.isRunning = false
     deferred.record.items.removeLast()
     model.showDesk()
-    try await render(AnyView(ContentView()), 2600, 1000, "desk-on-hold")
-    check(frame("section:onHold") != nil && frame("held:\(deferredTask)") != nil && frame("resume:\(deferredTask)") != nil,
-          "On hold column and Resume render on the Mac")
+    try await render(AnyView(ContentView()), 2200, 1250, "desk-on-hold")
+    check(frame("section:waiting") != nil && frame("held:\(deferredTask)") != nil && frame("resume:\(deferredTask)") != nil,
+          "Waiting column and Resume render on the Mac")
     try await click("resume:\(deferredTask)")
     check(desk.sections(in: model).onHold.isEmpty && desk.sections(in: model).ready.contains { $0.task == deferredTask },
-          "native Open (on hold) restores Review")
+          "Resume restores task to Active")
     check(sent.filter { ["hold", "resume"].contains($0["action"]?.string ?? "") }.suffix(2).map { $0["action"]?.string } == ["hold", "resume"], "hold/resume use explicit task actions")
-    // Open also opened its session: back to the Desk.
+    // Resume also opened its session: back to the Desk.
     model.showDesk()
-    // The Review card's own On hold button (waiting on someone's reply), no menu needed.
-    try await render(AnyView(ContentView()), 2600, 1000, "desk-review-hold")
-    check(frame("readyHold:\(deferred.id)") != nil, "a Review card shows On hold")
-    try await click("readyHold:\(deferred.id)")
+    // Move to Waiting sits inside the Active card's overflow menu (clean card surface).
+    try await render(AnyView(ContentView()), 2200, 1250, "desk-review-hold")
+    check(frame("readyMenu:\(deferred.id)") != nil && frame("readyHold:\(deferred.id)") == nil,
+          "an Active card exposes Waiting via its overflow menu rather than a separate footer button")
+    await desk.hold(deferredTask)
     check(desk.sections(in: model).onHold.first?.id == deferredTask && !desk.sections(in: model).ready.contains { $0.task == deferredTask },
-          "its On hold button moves it to On hold")
+          "hold moves it back to Waiting")
     await desk.hold(deferredTask, resume: true)
     service.onHold = nil; desk.load(service)
     check(!desk.canHold, "older service hides unsupported hold controls")
 
-    // MARK: Empty columns: nothing waits on you or to be placed; Working still shows its cards.
+    // MARK: Empty columns: nothing waits on you or to be placed; Active still shows its cards.
     for session in model.sessions {
         let pending = Set(session.pendingRequests.map(\.id))
         for index in session.record.items.indices where pending.contains(session.record.items[index].id) {
@@ -777,22 +776,22 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     desk.load(service)
     model.showDesk()
     try await render(AnyView(ContentView()), 2200, 1000, "desk-calm-working")
-    // Empty columns close to a narrow strip by themselves; Working, with cards, stays open.
+    // Empty columns close to a narrow strip by themselves; Active, with cards, stays open.
     func width(_ key: String) -> CGFloat { frame("section:" + key)?.width ?? 0 }
-    check(["todo", "ready", "done"].allSatisfy { frame("collapsed:" + $0) != nil && width($0) < 60 }
-          && width("working") > 300 && frame("working:\(sdhq.id)") != nil, "empty columns collapse; Working shows its cards")
+    check(["todo", "done"].allSatisfy { frame("collapsed:" + $0) != nil && width($0) < 60 }
+          && width("active") > 300 && frame("working:\(sdhq.id)") != nil, "empty columns collapse; Active shows its cards")
     // A click opens an empty column (it says it's empty in a line); its collapse button closes it.
     try await click("collapsed:todo")
     check(width("todo") > 300 && frame("empty:todo") != nil, "a click opens a collapsed column: \(width("todo"))")
     try await click("collapse:todo")
     check(width("todo") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) ?? "" == "", "its collapse button closes it again, back to automatic")
     // A column with cards collapses by hand, and stays so until opened.
-    try await click("collapse:working")
-    check(width("working") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) == "working:closed", "a column with cards collapses by hand")
+    try await click("collapse:active")
+    check(width("active") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) == "active:closed", "a column with cards collapses by hand")
     try snapshot("desk-columns-collapsed")
-    try await click("collapsed:working")
-    check(width("working") > 300, "and opens again")
-    check(desk.sections(in: model).summary == "2 working", "header: 2 working; the plan's session, answered, carries no task (\(desk.sections(in: model).summary))")
+    try await click("collapsed:active")
+    check(width("active") > 300, "and opens again")
+    check(desk.sections(in: model).summary == "2 active", "header: 2 active; the plan's session, answered, carries no task (\(desk.sections(in: model).summary))")
     ribbons.isRunning = false; sdhq.isRunning = false; plan.isRunning = false; untasked.isRunning = false
     try await render(AnyView(ContentView()), 2200, 1000, "desk-empty")
     check(keys.allSatisfy { (frame("section:" + $0)?.width ?? 999) < 60 } && desk.sections(in: model).summary == "All clear", "nothing at all: every column collapsed, All clear")
@@ -891,7 +890,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     // Home's other pages are unchanged: Pinned still opens with its own title.
     UserDefaults.standard.set("pinned", forKey: "macStudioSelection")
     try await render(AnyView(ContentView()), 1500, 950, "studios-pinned-after-desk")
-    check(!model.showingDesk && frame("section:working") == nil && panel.title == "Studios", "Pinned shows the Studios page again (\(panel.title))")
+    check(!model.showingDesk && frame("section:active") == nil && panel.title == "Studios", "Pinned shows the Studios page again (\(panel.title))")
     StudioSelection.save(.desk)
     model.showStudiosOverview()
     check(StudioSelection.saved == .pinned && model.showingHome && !model.showingDesk, "Command Center's Studios opens the Studios page, not the Desk")
