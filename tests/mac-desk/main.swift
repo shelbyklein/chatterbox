@@ -403,8 +403,13 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
               enabled: false, isRunning: false),
     ]
     desk.load(service)
+    // Below the agents: what's active and new, then pinned threads.
+    model.setPinned(sdhq, true)
+    let pinnedIdle = model.insertSession(record("Brand guidelines"))
+    model.setPinned(pinnedIdle, true)
     try await render(AnyView(AgentsSidebar(search: "") { _ in AnyView(EmptyView()) }.frame(width: 300)
-                                .background(Color(nsColor: .windowBackgroundColor))), 300, 360, "agents-sidebar")
+                                .background(Color(nsColor: .windowBackgroundColor))), 300, 900, "agents-sidebar")
+    model.setPinned(sdhq, false); model.setPinned(pinnedIdle, false)
     // Drawn, not blank: bright text pixels on the dark background.
     let agentsRep = NSBitmapImageRep(data: try Data(contentsOf: root.appendingPathComponent("agents-sidebar.png")))!
     var bright = 0
