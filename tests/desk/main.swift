@@ -1475,6 +1475,17 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     do { _ = try desk.writeAssistantMemory(archeryAssistant.id, path: "../escape.md", content: "nope") }
     catch { traversalBlocked = true }
     try check(traversalBlocked, "writeAssistantMemory blocks path traversal outside the Assistant memory directory")
+    // Assistant profile picture: set, snapshot timestamp, read, and delete.
+    let tinyPNG = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    try desk.setAssistantAvatar(archeryAssistant.id, data: tinyPNG)
+    try check(desk.snapshot().assistants?.first { $0.id == archeryAssistant.id }?.avatarUpdatedAt != nil,
+              "setAssistantAvatar stamps avatarUpdatedAt in Desk snapshot")
+    try check((try desk.assistantAvatar(archeryAssistant.id))?.isEmpty == false,
+              "assistantAvatar returns saved image bytes")
+    try desk.deleteAssistantAvatar(archeryAssistant.id)
+    try check(desk.snapshot().assistants?.first { $0.id == archeryAssistant.id }?.avatarUpdatedAt == nil
+              && (try desk.assistantAvatar(archeryAssistant.id)) == nil,
+              "deleteAssistantAvatar clears avatar file and snapshot timestamp")
     // Card added by an Assistant auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
     desk.autoStartOverride = true
     let assistantCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", assistantID: archeryAssistant.id), source: "claude")

@@ -90,7 +90,7 @@ def desk():
  d={'revision':DESK_REVISION,'needsYou':DESK_WAITING,'incoming':DESK_INCOMING,'working':working,'silenced':DESK_SILENCED,'ready':DESK_READY,'done':DESK_DONE,
     'assistants':[{'id':cid('usaa-assistant'),'name':'USA Archery Assistant','scopeKind':'studio','scopeID':cid('studio'),'scopeLabel':'USA Archery',
                    'sessionID':cid('USA Archery Assistant'),'enabled':True,'createdAt':stamp(120),'lastCheckedAt':stamp(15),
-                   'lastSummary':'Tracked 2 ClickUp updates and delegated banner proof note.','isRunning':False,'automationCount':2}]}
+                   'lastSummary':'Tracked 2 ClickUp updates and delegated banner proof note.','isRunning':False,'automationCount':2,'avatarUpdatedAt':stamp(5)}]}
  if DESK_SOURCE_PULL is not None:d["sourcePull"]=DESK_SOURCE_PULL
  if DESK_WATCH is not None:d["watch"]=DESK_WATCH
  if DESK_HOLD_ENABLED:d["onHold"]=DESK_HELD
@@ -748,6 +748,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply({'assistantID':aid,'directory':'/tmp/assistant-memory','files':[
     {'path':'projects.md','content':'# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner — print file ready\n\n## Past Projects\n- 2025 JOAD Handbook\n','updatedAt':stamp(10)},
     {'path':'instructions.md','content':'# USA Archery Assistant\n\n- Keep projects.md current.\n','updatedAt':stamp(60)}]})
+  if self.path.startswith('/v1/desk/assistants/') and self.path.endswith('/avatar'):
+   self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(PHOTO)));self.end_headers();self.wfile.write(PHOTO);return
   if self.path=='/test/issue-calls':return self.reply(ISSUE_CALLS)
   if self.path.startswith('/v1/issues?'):return self.reply(issue_board())
   if self.path=='/v1/desk/places':return self.reply(PLACES)
