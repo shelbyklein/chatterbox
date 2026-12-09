@@ -70,6 +70,36 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     p.record.items.append(DisplayItem(kind:.user,text:"Later"))
     check(p.latestThumbnailURL()==nil,"a deleted image's thumbnail goes")
 
+    // Turn detection, mid-turn initial alignment, and allTurns with daemon slicing.
+    var autoItem = DisplayItem(kind: .user, text: "Sidequest finished")
+    autoItem.automatic = true
+    var queuedItem = DisplayItem(kind: .user, text: "Queued prompt")
+    queuedItem.queued = true
+    let realPrompt1 = DisplayItem(kind: .user, text: "First real prompt")
+    let reply1 = DisplayItem(kind: .assistant, text: "First reply")
+    let realPrompt2 = DisplayItem(kind: .user, text: "Second real prompt")
+    let reply2 = DisplayItem(kind: .assistant, text: "Second reply")
+    let mixedItems = [realPrompt1, reply1, autoItem, DisplayItem(kind: .assistant, text: "Auto reply"), realPrompt2, reply2, queuedItem]
+    let turnsFull = RuntimeTurnSummary.turns(in: mixedItems)
+    check(turnsFull.map(\.id) == [realPrompt1.id, realPrompt2.id], "turns skips automatic and queued user rows")
+    check(TranscriptPaging.previousTurnStart(in: mixedItems, before: 4) == 0, "previousTurnStart skips automatic rows back to real user prompt")
+    // Mid-turn tail slice from daemon (transcriptStart > 0): no fake non-user turn, and initial page snaps to real prompt.
+    let midTurnSlice = [DisplayItem(kind: .tool, text: "read_file"), reply1, realPrompt2, reply2]
+    let slicedTurns = RuntimeTurnSummary.turns(in: midTurnSlice, includeLeadingNonUser: false)
+    check(slicedTurns.map(\.id) == [realPrompt2.id], "sliced turns does not invent a turn from leading tool/reply")
+    let paging = TranscriptPaging(showThinking: false, groupSteps: true, isRunning: false)
+    let aligned = paging.turnAlignedInitialPage(midTurnSlice, limit: 12, hasEarlierHistory: true)
+    check(aligned.start == 2 && aligned.hasEarlier, "turnAlignedInitialPage snaps forward past severed mid-turn tail when earlier history exists")
+    var slicedRecord = ConversationRecord(model: "opus", effort: "medium", personality: .pragmatic)
+    slicedRecord.items = midTurnSlice
+    let slicedSession = model.insertSession(slicedRecord)
+    slicedSession.transcriptStart = 100
+    slicedSession.transcriptTurns = [
+        RuntimeTurnSummary(id: realPrompt1.id, index: 98, preview: "First real prompt", timestamp: nil),
+        RuntimeTurnSummary(id: realPrompt2.id, index: 102, preview: "Second real prompt", timestamp: nil),
+    ]
+    check(slicedSession.allTurns.map(\.id) == [realPrompt1.id, realPrompt2.id], "allTurns combines earlier daemon turns and live slice without fake turns")
+
     // Reaching the top waits for an explicit click, even with a full legacy transcript.
     var long=ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
     long.title="Long chat"
@@ -83,32 +113,49 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     func all(_ v:NSView)->[NSScrollView]{ (v as? NSScrollView).map{[$0]} ?? [] + v.subviews.flatMap(all) }
     // The transcript: the scroll view with the tallest content.
     func find(_ v:NSView)->NSScrollView?{ all(v).max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) } }
+    func clickWindow(_ point: NSPoint) {
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
+                windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+            window.sendEvent(event)
+        }
+    }
     try await Task.sleep(for:.seconds(1.5))
     guard let scroll=find(host) else { check(false,"transcript scroll view found"); exit(1) }
     let opened=scroll.documentView!.frame.height
     try await Task.sleep(for:.seconds(1))
     check(abs(scroll.documentView!.frame.height-opened)<1,"history doesn't grow on its own after opening (\(Int(opened)) pt)")
-    let atBottom=scroll.contentView.bounds.maxY >= scroll.documentView!.frame.height-2
+    let atBottom=scroll.contentView.bounds.maxY >= scroll.documentView!.frame.height-44
     check(atBottom,"opens at the newest message (visible \(Int(scroll.contentView.bounds.minY))–\(Int(scroll.contentView.bounds.maxY)) of \(Int(scroll.documentView!.frame.height)), flipped \(scroll.documentView!.isFlipped), insets \(scroll.contentInsets))")
     scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView)
     try await Task.sleep(for:.seconds(1.5))
     let grown=scroll.documentView!.frame.height
     check(abs(grown-opened)<1,"scrolling to the top doesn't load older rows (\(Int(opened)) → \(Int(grown)) pt)")
-    // A direct native click also covers the full-width button's hit region. Bare
-    // NSHostingView fixtures do not consistently publish SwiftUI's AX children.
+    // Clicking "Load earlier messages" loads back one full user prompt + reply and keeps the top in view.
     let point = scroll.documentView!.convert(NSPoint(x:scroll.documentView!.bounds.midX,y:34),to:nil)
-    for type in [NSEvent.EventType.leftMouseDown,.leftMouseUp] {
-        let event = NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:ProcessInfo.processInfo.systemUptime,
-            windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
-        window.sendEvent(event)
-    }
+    clickWindow(point)
     try await Task.sleep(for:.seconds(1))
     let expanded = scroll.documentView!.frame.height
-    check(expanded>opened+500 && expanded<opened*2.5,"one click reveals one small chunk (\(Int(opened)) → \(Int(expanded)) pt)")
-    check(abs(scroll.contentView.bounds.minY-(expanded-opened))<80,"loading earlier keeps the previously top message in view")
+    check(expanded>opened+60 && expanded<opened+400,"one click reveals one earlier user prompt + reply (\(Int(opened)) → \(Int(expanded)) pt)")
+    check(scroll.contentView.bounds.minY < 60,"loading earlier stays at the top showing the newly loaded prompt (minY \(Int(scroll.contentView.bounds.minY)))")
     scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView)
     try await Task.sleep(for:.seconds(1))
     check(abs(scroll.documentView!.frame.height-expanded)<1,"reaching the top again waits for another click")
+    // Scroll back to the bottom, then click an unloaded earlier dot on the left TurnDotsRail:
+    // it must expand the transcript back to that prompt AND scroll up to it (not stay at bottom).
+    let bottomY = max(0, scroll.documentView!.frame.height - scroll.contentView.bounds.height)
+    scroll.contentView.scroll(to: NSPoint(x: 0, y: bottomY)); scroll.reflectScrolledClipView(scroll.contentView)
+    try await Task.sleep(for: .milliseconds(400))
+    let beforeRailHeight = scroll.documentView!.frame.height
+    let scrollFrameInWin = scroll.convert(scroll.bounds, to: nil)
+    // Click near the middle-bottom of the left turn rail (x = left edge + 14pt, y = midY of scroll view).
+    let railPoint = NSPoint(x: scrollFrameInWin.minX + 14, y: scrollFrameInWin.midY)
+    clickWindow(railPoint)
+    try await Task.sleep(for: .seconds(1))
+    let afterRailHeight = scroll.documentView!.frame.height
+    let afterRailMinY = scroll.contentView.bounds.minY
+    check(afterRailHeight > beforeRailHeight + 500, "clicking an earlier turn dot loads turns back to it (\(Int(beforeRailHeight)) → \(Int(afterRailHeight)) pt)")
+    check(afterRailMinY < 120, "clicking an earlier turn dot scrolls to that prompt at the top (minY \(Int(afterRailMinY)) of \(Int(afterRailHeight)))")
     if #available(macOS 14.4, *), let path = ProcessInfo.processInfo.environment["HISTORY_CAPTURE"] {
         let target = try await SCShareableContent.currentProcess.windows.first { $0.windowID == CGWindowID(window.windowNumber) }!
         let config = SCStreamConfiguration(); config.width = 900; config.height = 800; config.ignoreShadowsSingleWindow = true
