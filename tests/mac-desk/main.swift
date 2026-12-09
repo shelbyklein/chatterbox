@@ -391,6 +391,29 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     func frame(_ key: String) -> CGRect? { DeskDebug.frames[key] }
     let keys = DeskSections.Section.allCases.filter { $0 != .waiting }.map(\.key)
 
+    // Agents sidebar (Shelby, 2026-12-09): each Agent is one row — avatar, name with its scope
+    // under it, and a status chip on the right that runs Check now. Evidence: agents-sidebar.png.
+    // On the stand-in service itself: the sidebar asks it for the Desk when it opens.
+    service.agents = [
+        .init(id: UUID(), name: "Archie", scopeKind: "studio", scopeLabel: "USA Archery", sessionID: UUID(),
+              lastCheckedAt: Date().addingTimeInterval(-16 * 3600), lastSummary: "1 update", automationCount: 0),
+        .init(id: UUID(), name: "SKD", scopeKind: "studio", scopeLabel: "SKD", sessionID: UUID(),
+              lastCheckedAt: Date().addingTimeInterval(-25 * 60), automationCount: 1),
+        .init(id: UUID(), name: "Playbot", scopeKind: "studio", scopeLabel: "PlayCase Arcade", sessionID: UUID(),
+              enabled: false, isRunning: false),
+    ]
+    desk.load(service)
+    try await render(AnyView(AgentsSidebar(search: "") { _ in AnyView(EmptyView()) }.frame(width: 300)
+                                .background(Color(nsColor: .windowBackgroundColor))), 300, 360, "agents-sidebar")
+    // Drawn, not blank: bright text pixels on the dark background.
+    let agentsRep = NSBitmapImageRep(data: try Data(contentsOf: root.appendingPathComponent("agents-sidebar.png")))!
+    var bright = 0
+    for y in stride(from: 0, to: agentsRep.pixelsHigh, by: 2) { for x in stride(from: 0, to: agentsRep.pixelsWide, by: 2) {
+        if let c = agentsRep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), c.alphaComponent > 0.9, c.brightnessComponent > 0.8 { bright += 1 } } }
+    check(bright > 200, "Agents sidebar renders its one-row cards (\(bright) text pixels)")
+    service.agents = nil
+    desk.load(service)
+
     // Home opens on the Desk when it's chosen; the Desk is the column's first entry.
     model.showDesk()
     check(model.showingHome && model.showingDesk && StudioSelection.saved == .desk, "Go > Desk opens Home on the Desk")
