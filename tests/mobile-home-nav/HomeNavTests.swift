@@ -3494,6 +3494,33 @@ final class HomeNavTests: XCTestCase {
   newChat.tap()
   XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5), "New Chat opens from its button")
  }
+ /// Pending images in the mobile composer use desktop's compact horizontal attachment chip
+ /// (`[thumb | name | pencil | xmark]`) instead of a tall square tile.
+ @MainActor func testPendingAttachmentChip() async throws {
+  try await fixture("reset")
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
+                           "CHATTERBOX_PREFERENCES_SUITE":"pending-chip-"+UUID().uuidString]
+  app.launch()
+  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
+  let chat = app.buttons["chat-"+uuid("PlayCase Magnets")]
+  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let addBtn = app.buttons["Add a photo, video, file, or sketch"]
+  XCTAssertTrue(addBtn.waitForExistence(timeout:10)); addBtn.tap()
+  let sketchBtn = app.buttons["Sketch"]
+  XCTAssertTrue(sketchBtn.waitForExistence(timeout:5)); sketchBtn.tap()
+  let doneBtn = app.buttons["Done"]
+  XCTAssertTrue(doneBtn.waitForExistence(timeout:5)); doneBtn.tap()
+  let annotateBtn = app.buttons["Annotate Sketch"]
+  let removeBtn = app.buttons["Remove Sketch"]
+  XCTAssertTrue(annotateBtn.waitForExistence(timeout:8), "compact horizontal chip appears with Annotate button")
+  XCTAssertTrue(removeBtn.exists, "Remove button appears beside the chip label")
+  XCTAssertLessThan(annotateBtn.frame.height, 48, "compact desktop-style chip height instead of 64pt square")
+  XCTAssertGreaterThan(removeBtn.frame.minX, annotateBtn.frame.midX, "remove button sits cleanly to the right of the label")
+  capture("pending-attachment-chip", app)
+  removeBtn.tap()
+  XCTAssertTrue(annotateBtn.waitForNonExistence(timeout:5), "tapping remove dismisses the attachment chip")
+ }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
  }
