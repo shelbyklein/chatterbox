@@ -884,10 +884,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.tabBars.buttons["All"].exists)
   XCTAssertFalse(app.tabBars.buttons["Desk"].exists, "Desk opens from Assistants so all 5 tabs fit without More")
   if app.tabBars.buttons["Assistants"].exists { XCTAssertTrue(assistants.isSelected, "a fresh install opens on Assistants") }
-  // Open the full Desk from the Assistants Desk summary banner.
-  let deskBanner=app.buttons["assistants-desk-banner"]
-  XCTAssertTrue(deskBanner.waitForExistence(timeout:10), "Assistants shows the Desk summary banner")
-  deskBanner.tap()
+  // Open the full Desk from the Assistants title bar's Desk button (no redundant Desk banner card).
+  XCTAssertFalse(app.buttons["assistants-desk-banner"].exists, "redundant Desk summary card removed from Assistants")
+  let openDesk=app.buttons["assistants-open-desk"]
+  XCTAssertTrue(openDesk.waitForExistence(timeout:10), "Assistants title bar has the Desk button")
+  openDesk.tap()
   // Desk toolbar has Back to Assistants (Agent Browser, Automations, and old Assistants icon are not there).
   XCTAssertTrue(app.buttons["desk-back-to-assistants"].waitForExistence(timeout:8), "Desk has Back to Assistants button")
   XCTAssertFalse(app.buttons["desk-assistants"].exists, "old Desk Assistants button replaced by Back to Assistants")
@@ -967,18 +968,16 @@ final class HomeNavTests: XCTestCase {
  @MainActor func testAssistantsTopLevelTab() async throws {
   try await fixture("reset")
   let app=deskApp(directToDesk: false); app.launch()
-  // Fresh launch lands on Assistants, showing the Desk banner and scoped Assistant card.
+  // Fresh launch lands on Assistants, showing the scoped Assistant card (with Desk button in the title bar).
   XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:20), "fresh launch opens Assistants tab")
   XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Assistant card shows its scope subtitle")
-  let deskBanner=app.buttons["assistants-desk-banner"]
-  XCTAssertTrue(deskBanner.exists, "Assistants has a Desk summary banner")
+  XCTAssertFalse(app.buttons["assistants-desk-banner"].exists, "redundant Desk card removed from Assistants")
+  XCTAssertTrue(app.buttons["assistants-open-desk"].exists, "Desk button sits in the Assistants title bar")
   let searchBar=app.descendants(matching:.any).matching(identifier:"list-search-bar").firstMatch
   let card=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-card-")).firstMatch
   XCTAssertTrue(searchBar.exists && card.exists, "search bar and assistant card exist")
   XCTAssertEqual(searchBar.frame.minX, card.frame.minX, accuracy: 2, "search bar aligns with card left edge")
   XCTAssertEqual(searchBar.frame.maxX, card.frame.maxX, accuracy: 2, "search bar aligns with card right edge")
-  XCTAssertEqual(deskBanner.frame.minX, card.frame.minX, accuracy: 2, "Desk banner aligns with card left edge")
-  XCTAssertEqual(deskBanner.frame.maxX, card.frame.maxX, accuracy: 2, "Desk banner aligns with card right edge")
   capture("assistants-tab", app)
   // Per-Assistant Desk button opens the Desk pre-filtered to that Assistant's scope (USA Archery).
   let scopeDeskBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-desk-")).firstMatch
