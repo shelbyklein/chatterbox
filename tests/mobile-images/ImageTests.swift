@@ -48,6 +48,11 @@ final class ImageTests: XCTestCase {
         XCTAssertFalse(app.images["chat-image-" + imageID].isHittable)
     }
 
+    @MainActor func scrollBackToBottom(_ app: XCUIApplication) {
+        let transcript = app.scrollViews["chatTranscript"]
+        for _ in 0..<4 { transcript.swipeUp(velocity: .fast) }
+    }
+
     /// The Duo case (2026-11-18): the image belongs to a finished reply while the next reply
     /// streams below it, so the transcript changes on every refresh. It must still load by
     /// itself, without leaving and coming back.
@@ -109,7 +114,7 @@ final class ImageTests: XCTestCase {
         XCTAssertTrue(image.isHittable)
         capture("image-recovered-without-tapping", app)
         scrollAway(app)
-        app.buttons["Scroll to newest message"].tap()
+        scrollBackToBottom(app)
         XCTAssertTrue(image.waitForExistence(timeout: 5))
         try await Task.sleep(for: .seconds(1))
         let after = try await counts()
@@ -128,7 +133,7 @@ final class ImageTests: XCTestCase {
         XCTAssertEqual(settled[imageID], 3, "Persistent failures must not loop indefinitely")
         scrollAway(app)
         try await control("recover")
-        app.buttons["Scroll to newest message"].tap()
+        scrollBackToBottom(app)
         XCTAssertTrue(app.images["chat-image-" + imageID].waitForExistence(timeout: 8))
         let after = try await counts()
         XCTAssertEqual(after[imageID], 4, "Returning to a failed image should retry immediately")
@@ -156,7 +161,7 @@ final class ImageTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         let away = try await counts()
         XCTAssertEqual(away[imageID], 1, "No retries while offscreen")
-        app.buttons["Scroll to newest message"].tap()
+        scrollBackToBottom(app)
         XCTAssertTrue(app.images["chat-image-" + imageID].waitForExistence(timeout: 8))
         let after = try await counts()
         XCTAssertEqual(after[imageID], 2, "A cancelled offscreen load should restart when visible")

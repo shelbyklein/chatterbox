@@ -12,16 +12,22 @@ final class ScrollTests: XCTestCase {
   request.httpBody = try JSONSerialization.data(withJSONObject: body)
   _ = try await URLSession.shared.data(for: request)
  }
- @MainActor func openChat(replyButtonIdle: String? = nil) -> XCUIApplication {
+ @MainActor func openChat() -> XCUIApplication {
   let app = XCUIApplication()
   app.launchArguments = ["-mobileChatListPage", "projects", "-drafts", "{}"]
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST": "127.0.0.1", "CHATTERBOX_TEST_CODE": "123456", "CHATTERBOX_TEST_PORT": fixturePort]
-  if let replyButtonIdle { app.launchEnvironment["CHATTERBOX_TEST_REPLY_BUTTON_IDLE"] = replyButtonIdle }
   app.launch()
   let row = app.buttons[chat]
   XCTAssertTrue(row.waitForExistence(timeout: 15)); row.tap()
   XCTAssertTrue(text(app, "Answer 30").waitForExistence(timeout: 10))
   return app
+ }
+ @MainActor func scrollBackToEnd(_ app: XCUIApplication) {
+  let transcript = app.scrollViews["chatTranscript"]
+  for _ in 0..<8 {
+   if atEnd(app) { break }
+   transcript.swipeUp(velocity: .fast)
+  }
  }
  @MainActor func composer(_ app: XCUIApplication) -> XCUIElement {
   app.textViews["messageComposer"].exists ? app.textViews["messageComposer"] : app.textFields["messageComposer"]
@@ -79,7 +85,6 @@ final class ScrollTests: XCTestCase {
    readOlder(app)
   }
   XCTAssertTrue(image.isHittable)
-  XCTAssertTrue(app.buttons["Scroll to newest message"].exists)
   let before = image.frame
   capture("reading-before-image-preview", app)
   image.tap()
@@ -90,7 +95,6 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .seconds(2))
   XCTAssertTrue(image.isHittable, "Closing an image preview pulled the reader away")
   XCTAssertEqual(image.frame.minY, before.minY, accuracy: 1, "Closing an image preview moved the reading position")
-  XCTAssertTrue(app.buttons["Scroll to newest message"].exists)
   capture("reading-after-image-preview", app)
  }
  @MainActor func testReadingPositionHoldsWhileTallImageLoads() async throws {
@@ -114,7 +118,6 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .seconds(2))
   XCTAssertTrue(anchor.isHittable, "Image expansion pulled the reader away")
   XCTAssertEqual(anchor.frame.minY, before.minY, accuracy: 1, "Loading a tall image moved the reading position")
-  XCTAssertTrue(app.buttons["Scroll to newest message"].exists)
   capture("reading-after-tall-image-load", app)
  }
  @MainActor func testReadingPositionSurvivesReactivation() async throws {
@@ -131,7 +134,6 @@ final class ScrollTests: XCTestCase {
   let same = text(app, label)
   XCTAssertTrue(same.isHittable, "Returning to the app pulled the reader to the bottom")
   XCTAssertEqual(same.frame.minY, before.minY, accuracy: 1, "Returning to the app moved the reading position")
-  XCTAssertTrue(app.buttons["Scroll to newest message"].exists)
   capture("reading-after-app-return", app)
   // New content and explicit refresh still must not take over.
   try await advance()
@@ -141,8 +143,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(same.isHittable)
   XCTAssertEqual(same.frame.minY, before.minY, accuracy: 1)
   capture("reading-after-return-and-refresh", app)
-  // An intentional jump resumes following, including after another app return.
-  app.buttons["Scroll to newest message"].tap()
+  // Scrolling back to the end resumes following, including after another app return.
+  scrollBackToEnd(app)
   XCTAssertTrue(text(app, "Streaming reply").waitForExistence(timeout: 5))
   XCUIDevice.shared.press(.home); app.activate()
   try await advance(); try await Task.sleep(for: .seconds(2))
@@ -171,7 +173,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(atEnd(app))
   let label = String(anchor.label.prefix(10)), frame = anchor.frame   // "Answer NN."
   capture("2-reading-above", app)
-  XCTAssertTrue(app.buttons["Scroll to newest message"].waitForExistence(timeout: 3), "jump button shows when above the end")
+  XCTAssertFalse(app.buttons["Scroll to newest message"].exists, "floating down scroll arrow is removed")
+  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow is removed")
   // Several streamed revisions (the app polls about every 1.2s): the position must not move.
   for _ in 0..<5 {
    try await advance()
@@ -181,12 +184,11 @@ final class ScrollTests: XCTestCase {
    XCTAssertEqual(same.frame.minY, frame.minY, accuracy: 1, "position held through a streamed revision")
   }
   capture("3-still-reading", app)
-  // Jump: back to the end.
-  app.buttons["Scroll to newest message"].tap()
-  try await Task.sleep(for: .seconds(2))
-  XCTAssertTrue(atEnd(app), "jump returns to the end")
-  XCTAssertFalse(app.buttons["Scroll to newest message"].exists)
-  capture("4-after-jump", app)
+  // Scroll back to the end: following resumes.
+  scrollBackToEnd(app)
+  try await Task.sleep(for: .seconds(1))
+  XCTAssertTrue(atEnd(app), "scrolling back reaches the end")
+  capture("4-after-scroll-back", app)
   // At the end again: following resumes.
   try await advance(); try await Task.sleep(for: .seconds(2.5))
   XCTAssertTrue(atEnd(app), "follows again after the jump")
@@ -195,7 +197,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(atEnd(app))
   let composer = app.textFields["messageComposer"].exists ? app.textFields["messageComposer"] : app.textViews["messageComposer"]
   composer.tap(); composer.typeText("hello")
-  app.buttons["Send"].tap()
+  let submit = app.buttons["Send"].exists ? app.buttons["Send"] : app.buttons["queueComposerMessage"]
+  submit.tap()
   XCTAssertTrue(text(app, "Sent from the test").waitForExistence(timeout: 8))
   try await Task.sleep(for: .seconds(2))
   XCTAssertTrue(text(app, "Sent from the test").isHittable, "send returns to the end")
@@ -256,10 +259,9 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(text(app, "The Mac may have applied").exists, "fixture exceeded the client's request timeout")
   capture("8-reading-during-send", app)
  }
- @MainActor func testScrollButtonsDismissKeyboard() async throws {
+ @MainActor func testHideKeyboardButtonAndNoScrollArrows() async throws {
   try await control("reset")
-  // ↑ fades 2 s after scrolling stops; opening the keyboard first takes longer than that here.
-  let app = openChat(replyButtonIdle: "10")
+  let app = openChat()
   let box = composer(app)
   XCTAssertTrue(box.waitForExistence(timeout: 5))
   let hideKeyboard = app.buttons["dismiss-keyboard"]
@@ -273,44 +275,12 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping hide-keyboard should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear once keyboard closes")
-  // 2. Scroll the transcript so scroll-up (↑) appears, re-open keyboard, tap scroll-up (↑) -> keyboard hides.
+  // 2. Scroll away from the bottom: neither floating up nor floating down scroll arrow appears.
   let transcript = app.scrollViews["chatTranscript"]
-  transcript.swipeDown()
-  box.tap()
-  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should re-open")
-  let up = app.buttons["scroll-reply-start"]
-  XCTAssertTrue(up.waitForExistence(timeout: 5))
-  up.tap()
-  try await Task.sleep(for: .milliseconds(600))
-  XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-up should dismiss the keyboard")
-  // 3. Scroll away so scroll-down (↓) appears, re-open keyboard -> both hide-keyboard and scroll-down sit side by side.
   for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
-  let down = app.buttons["Scroll to newest message"]
-  XCTAssertTrue(down.waitForExistence(timeout: 5))
-  box.tap()
-  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should re-open while scrolled up")
-  XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5), "hide-keyboard should appear next to scroll-down")
-  XCTAssertLessThan(hideKeyboard.frame.maxX, down.frame.minX + 1, "hide-keyboard should sit to the left of scroll-down without overlapping")
-  capture("10-keyboard-open-beside-scroll-down", app)
-  down.tap()
-  try await Task.sleep(for: .milliseconds(600))
-  XCTAssertEqual(app.keyboards.count, 0, "tapping scroll-down should dismiss the keyboard")
- }
- /// ↑ (start of reply) is hidden until the session scrolls, then slides out 2 s after it stops
- /// (Shelby, 2026-12-08).
- @MainActor func testReplyStartHidesAfterIdle() async throws {
-  try await control("reset")
-  let app = openChat()
-  let up = app.buttons["scroll-reply-start"]
-  XCTAssertFalse(up.exists, "hidden until the session scrolls")
-  app.scrollViews["chatTranscript"].swipeDown()
-  XCTAssertTrue(up.exists, "shown as soon as the session scrolls")
-  capture("09c-reply-start-shown-on-scroll", app)
-  let start = Date()
-  let hidden = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: up)
-  await fulfillment(of: [hidden], timeout: 6)
-  XCTAssertLessThan(Date().timeIntervalSince(start), 4.5, "gone about 2 s after scrolling stops")
-  capture("09d-reply-start-hidden-after-idle", app)
+  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow is removed")
+  XCTAssertFalse(app.buttons["Scroll to newest message"].exists, "floating down scroll arrow is removed")
+  capture("10-scrolled-no-arrows", app)
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
