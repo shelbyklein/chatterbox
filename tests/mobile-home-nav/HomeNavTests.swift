@@ -968,7 +968,7 @@ final class HomeNavTests: XCTestCase {
   let app=deskApp(directToDesk: false); app.launch()
   // Fresh launch lands on Assistants, showing the Desk banner and scoped Assistant card.
   XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:20), "fresh launch opens Assistants tab")
-  XCTAssertTrue(app.staticTexts["Tracked 2 ClickUp updates and delegated banner proof note."].exists, "Assistant card shows its status summary")
+  XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Assistant card shows its scope subtitle")
   let deskBanner=app.buttons["assistants-desk-banner"]
   XCTAssertTrue(deskBanner.exists, "Assistants has a Desk summary banner")
   let searchBar=app.descendants(matching:.any).matching(identifier:"list-search-bar").firstMatch
@@ -999,11 +999,14 @@ final class HomeNavTests: XCTestCase {
   tab("Chats",app).tap()
   XCTAssertTrue(app.staticTexts["Loose chat"].waitForExistence(timeout:8))
   XCTAssertFalse(app.staticTexts["USA Archery Assistant"].exists, "Assistant does not appear in Chats")
-  // Back to Assistants tab: check Memory viewer and opening the Assistant's live chat.
+  // Back to Assistants tab: check Memory viewer (from the card's More menu) and opening the Assistant's live chat.
   tab("Assistants",app).tap()
   XCTAssertTrue(app.staticTexts["USA Archery Assistant"].waitForExistence(timeout:10), "Assistants tab lists the scoped Assistant")
+  let menuBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","assistant-menu-")).firstMatch
+  XCTAssertTrue(menuBtn.exists, "Assistant card has a More actions menu")
+  menuBtn.tap()
   let memBtn=app.buttons["Memory"].firstMatch
-  XCTAssertTrue(memBtn.exists, "Assistant card has a Memory button")
+  XCTAssertTrue(memBtn.waitForExistence(timeout:5), "More menu lists Memory")
   memBtn.tap()
   XCTAssertTrue(app.staticTexts["Club of the Year Banner — print file ready"].waitForExistence(timeout:8), "tapping Memory shows projects.md")
   let instructionsTab=app.buttons["assistant-memory-tab-instructions.md"]
