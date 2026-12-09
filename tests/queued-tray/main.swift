@@ -1,9 +1,9 @@
 import AppKit
 import SwiftUI
 
-// The Mac's queued card (Shelby, 2026-12-08): the header holds only the count, Auto-resume and
-// Send All; each prompt has its own Send Next (return.right, white when off), Send, Edit and
-// Remove, with its images as a small column beside its text. Renders it and saves pictures.
+// The Mac's queued card (Shelby, 2026-12-08 & 2026-12-09): the header holds only the count,
+// Auto-resume and Send All; each prompt has top-right actions (Send Next using arrow.turn.down.right,
+// Send, Edit, Remove) and its images in a compact horizontal row below the text. Renders and saves pictures.
 
 var failures = 0
 func check(_ ok: Bool, _ what: String) { print((ok ? "PASS: " : "FAIL: ") + what); if !ok { failures += 1 } }
