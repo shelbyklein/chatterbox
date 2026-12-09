@@ -2603,10 +2603,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(prompt1.exists, "collapsed initially when 2 items are queued")
   capture("queued-multi-collapsed", app)
 
-  // Tap the middle of the header bar to expand.
+  // Tap the middle of the header bar to expand: dismisses the keyboard and shows both prompts in full.
   toggle.tap()
   let prompt2=app.staticTexts["And the footer links"]
   XCTAssertTrue(prompt1.waitForExistence(timeout:5) && prompt2.exists, "tapping header bar expands both prompts")
+  XCTAssertTrue(prompt1.isHittable && prompt2.isHittable, "expanded queue grows tall enough to show both prompts without clipping")
   capture("queued-multi-expanded", app)
 
   // Tap the header bar again to collapse.
