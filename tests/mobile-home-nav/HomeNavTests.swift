@@ -2578,8 +2578,8 @@ final class HomeNavTests: XCTestCase {
   // Stacked composer (Option A): full-width text box on top, controls row underneath.
   XCTAssertGreaterThan(box.frame.width, tray.frame.width * 0.85, "prompt text box spans full composer width")
   XCTAssertGreaterThan(queue.frame.minY, box.frame.maxY - 4, "Queue button sits on the bottom row beneath the text box")
-  // Single queued prompt: shown directly with no header bar.
-  let more=app.buttons["queued-item-more"], prompt1=app.staticTexts["Check the banner sizes"]
+  // Single queued prompt: shown directly with no header bar (tapping text edits it).
+  let more=app.buttons["queued-item-more"], prompt1=app.buttons["Check the banner sizes"]
   XCTAssertTrue(more.waitForExistence(timeout:5) && prompt1.exists, "single item shows its prompt and ⋯ directly")
   XCTAssertFalse(app.buttons["queued-toggle"].exists, "no header toggle when only 1 item is queued")
   XCTAssertFalse(app.buttons["queued-auto-resume-toggle"].exists || app.buttons["queued-send-all"].exists,
@@ -2604,14 +2604,34 @@ final class HomeNavTests: XCTestCase {
 
   // Tap the middle of the header bar to expand: dismisses the keyboard and shows both prompts in full.
   toggle.tap()
-  let prompt2=app.staticTexts["And the footer links"]
+  let prompt2=app.buttons["And the footer links"]
   XCTAssertTrue(prompt1.waitForExistence(timeout:5) && prompt2.exists, "tapping header bar expands both prompts")
   XCTAssertTrue(prompt1.isHittable && prompt2.isHittable, "expanded queue grows tall enough to show both prompts without clipping")
   capture("queued-multi-expanded", app)
 
+  // Tap ⋯ on Row 1: inline action pills slide open directly below the prompt text without covering it.
+  let rowMore=app.buttons["queued-item-more"].firstMatch
+  XCTAssertTrue(rowMore.exists)
+  rowMore.tap()
+  let sendNextBtn=app.buttons["queued-send-next"]
+  let sendNowBtn=app.buttons["queued-send-now"]
+  let removeBtn=app.buttons["queued-remove"]
+  XCTAssertTrue(sendNextBtn.waitForExistence(timeout:4) && sendNowBtn.exists && removeBtn.exists, "inline action strip shows Next, Send, and Delete below the row")
+  XCTAssertGreaterThanOrEqual(sendNextBtn.frame.minY, prompt1.frame.maxY - 2, "inline actions sit below the prompt text instead of covering it")
+  capture("queued-inline-actions", app)
+  rowMore.tap()
+
   // Tap the header bar again to collapse.
   toggle.tap()
   XCTAssertTrue(prompt2.waitForNonExistence(timeout: 4), "tapping header bar again collapses the queue")
+
+  // Re-expand and tap a prompt's text directly to edit it in the message box.
+  toggle.tap()
+  XCTAssertTrue(prompt2.waitForExistence(timeout: 5))
+  prompt2.tap()
+  XCTAssertTrue(prompt2.waitForNonExistence(timeout: 5), "tapping queued text recalls it from the queue to edit")
+  let drafted = (box.value as? String) ?? ""
+  XCTAssertTrue(drafted.contains("And the footer links"), "tapping queued text loads it into the composer (\(drafted))")
  }
  /// Sending while the Mac is unreachable holds the prompt on-device in a Waiting-to-connect card
  /// and automatically pushes it into the chat's real Queue once the Mac answers again.
@@ -2639,7 +2659,7 @@ final class HomeNavTests: XCTestCase {
   let realTray=app.descendants(matching:.any)["queued-messages-tray"]
   XCTAssertTrue(realTray.waitForExistence(timeout:15), "reconnecting automatically moves offline prompt into the real Queue")
   XCTAssertTrue(offlineTray.waitForNonExistence(timeout:8), "offline waiting card clears once queued on Mac")
-  XCTAssertTrue(app.staticTexts["Remember to check the print bleed"].exists, "prompt text is preserved inside the real Queue")
+  XCTAssertTrue(app.buttons["Remember to check the print bleed"].exists || app.staticTexts["Remember to check the print bleed"].exists, "prompt text is preserved inside the real Queue")
   capture("offline-queued-synced", app)
  }
  /// Usage replaced Report a Problem in the top bar; Settings customizes the ⋯ menu;
