@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 // The Mac's queued card (Shelby, 2026-12-08 & 2026-12-09): the header holds only the count,
-// Auto-resume and Send All; each prompt has top-right actions (Send Next using arrow.turn.down.right,
-// Send, Edit, Remove) and its images in a compact horizontal row below the text. Renders and saves pictures.
+// Auto-resume and Send All; each prompt has a red trashcan delete button on the far left,
+// first-line text centered with the 26pt icon row, images in a compact horizontal row below,
+// and top-right actions (Send Next, Edit, model-colored Send). Renders and saves pictures.
 
 var failures = 0
 func check(_ ok: Bool, _ what: String) { print((ok ? "PASS: " : "FAIL: ") + what); if !ok { failures += 1 } }
@@ -40,13 +41,16 @@ func png(_ url: URL) throws {
     var one = DisplayItem(kind: .user, text: "add an icon to delete an automation from here")
     one.attachments = [Attachment(name: "Automations.png", path: shot.path, mediaType: "image/png", kind: .image)]
     func tray(_ items: [DisplayItem], running: Bool, expanded: Bool = true) -> QueuedMessagesTray {
-        QueuedMessagesTray(items: items, isRunning: running, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 900,
+        QueuedMessagesTray(items: items, isRunning: running, autoResume: false, autoResumePausedReason: nil, accent: .teal, sendColor: .purple, maxHeight: 900,
                            onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
                            onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, expanded: expanded)
     }
     // Single item shows directly with no "1 queued" header even when expanded == false.
     let single = try render(tray([one], running: true, expanded: false), width: 900, to: folder + "/queued-single.png")
     check(single.height > 120 && single.height < 900, "one prompt with an image: shown directly with no header (\(single.width)x\(single.height))")
+    let plainSingle = DisplayItem(kind: .user, text: "does the agent browser have to be headless if it's inside the app?")
+    let singleLine = try render(tray([plainSingle], running: false, expanded: false), width: 900, to: folder + "/queued-single-line.png")
+    check(singleLine.height > 60 && singleLine.height < 200, "one-line idle prompt: compact single row (\(singleLine.width)x\(singleLine.height))")
     var two = DisplayItem(kind: .user, text: "Then check the banner sizes"); two.sendNext = true
     let three = DisplayItem(kind: .user, text: "And the footer links")
     let several = try render(tray([one, two, three], running: true, expanded: true), width: 900, to: folder + "/queued-several.png")
@@ -55,7 +59,7 @@ func png(_ url: URL) throws {
     let header = try render(collapsed, width: 900, to: folder + "/queued-collapsed.png")
     check(header.height < 220, "minimized (3 queued): just the header (\(header.height))")
     let docked = VStack(alignment: .leading, spacing: 0) {
-        QueuedMessagesTray(items: [one, two, three], isRunning: true, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 260,
+        QueuedMessagesTray(items: [one, two, three], isRunning: true, autoResume: false, autoResumePausedReason: nil, accent: .teal, sendColor: .purple, maxHeight: 260,
                            onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
                            onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, embedded: true, expanded: false)
         Divider().opacity(0.55)
