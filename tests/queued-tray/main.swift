@@ -54,6 +54,18 @@ func png(_ url: URL) throws {
     let collapsed = tray([one, two, three], running: true, expanded: false)
     let header = try render(collapsed, width: 900, to: folder + "/queued-collapsed.png")
     check(header.height < 220, "minimized (3 queued): just the header (\(header.height))")
+    let docked = VStack(alignment: .leading, spacing: 0) {
+        QueuedMessagesTray(items: [one, two, three], isRunning: true, autoResume: false, autoResumePausedReason: nil, accent: .teal, maxHeight: 260,
+                           onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },
+                           onSendAll: {}, onEdit: { _ in }, onRemove: { _ in }, onClearAll: {}, embedded: true, expanded: false)
+        Divider().opacity(0.55)
+        Text("Queue a message while it works…").foregroundStyle(.secondary).padding(.horizontal, 14).padding(.vertical, 16)
+    }
+    .background(.background)
+    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.purple.opacity(0.45), lineWidth: 1))
+    let dockedShot = try render(docked, width: 900, to: folder + "/queued-docked.png")
+    check(dockedShot.height > header.height && dockedShot.height < 300, "docked inside composer container (\(dockedShot.width)x\(dockedShot.height))")
     print(failures == 0 ? "All queued tray checks passed: \(folder)" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }
