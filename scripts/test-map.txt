@@ -64,7 +64,7 @@ Chatterbox/Engine/ChatSession+Gemini.swift test-gemini-agent.sh
 Chatterbox/Engine/GeminiACP.swift test-gemini-agent.sh
 bin/sidequest                    test-sidequest.sh
 bin/work                         test-work-threads.sh
-Core/Chatterbox/Views/ProxyQuotaView.swift  test-proxy-quota.sh
+Core/Chatterbox/Views/AccountUsageView.swift  test-account-usage.sh
 Core/ChatterboxRuntime/ChatSession+Media.swift  test-turn-outputs.sh
 Core/Chatterbox/Views/MediaViews.swift  test-turn-outputs.sh
 bin/agent-browser                       test-agent-browser.sh

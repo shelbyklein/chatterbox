@@ -25,10 +25,9 @@ Task { @MainActor in
         rotateLogIfNeeded()
         #if DEBUG
         if RuntimePaths.data.path.hasPrefix("/tmp/chatterbox-test-"), let fake=ProcessInfo.processInfo.environment["FAKE_PROVIDER"] {
-            AppPreferences.defaults.setVolatileDomain(["claudePath":fake,"codexPath":fake,"easyCLIProxyEnabled":false,"remoteControlClaudeChats":false],forName:UserDefaults.argumentDomain)
+            AppPreferences.defaults.setVolatileDomain(["claudePath":fake,"codexPath":fake,"remoteControlClaudeChats":false],forName:UserDefaults.argumentDomain)
         }
         #endif
-        await EasyCLIProxy.shared.refresh()
         let runtime=try ConversationRuntime()
         RuntimeHooks.note={ message in
             logNotesSinceCheck += 1

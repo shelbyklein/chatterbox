@@ -360,7 +360,6 @@ targets:
     - path: Core/Chatterbox/Engine/Prompts.swift
     - path: Core/Chatterbox/Engine/PermissionModes.swift
     - path: Core/Chatterbox/Engine/Secrets.swift
-    - path: Core/Chatterbox/Engine/EasyCLIProxy.swift
     - path: Core/Chatterbox/Engine/CodexRoute.swift
     - path: Core/Chatterbox/Engine/BackgroundTasks.swift
     - path: Core/Chatterbox/Engine/ChatComputer.swift
@@ -391,7 +390,6 @@ targets:
     - path: Core/Chatterbox/Engine/DeskStore.swift
     - path: Core/Chatterbox/Engine/ProjectIssues.swift
     - path: Core/Chatterbox/Engine/CompanionDocuments.swift
-    - path: Core/Chatterbox/Engine/ProxyQuota.swift
     - path: Core/Chatterbox/Engine/CompanionMutationLedger.swift
     - path: Core/Chatterbox/Engine/NextSteps.swift
     - path: Core/Chatterbox/Engine/MobilePush.swift

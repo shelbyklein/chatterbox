@@ -13,7 +13,7 @@ export CHATTERBOX_COMPANION_PORT=0
 export CHATTERBOX_PREFERENCES_SUITE="chatterbox.secrets.$(basename "$task_dir")"
 mkdir -p "$CHATTERBOX_DATA_DIR" build/DerivedData/Build/Products/Debug
 ./scripts/runtime-sources.sh > "$task_dir/sources"
-printf '%s\n' ChatterboxRuntime/RuntimeClient.swift Chatterbox/Engine/CompanionServer.swift Chatterbox/Engine/DeskStore.swift Chatterbox/Engine/ProjectIssues.swift Shared/PlaceSuggestion.swift Chatterbox/Engine/CompanionDocuments.swift Chatterbox/Engine/CompanionMutationLedger.swift Chatterbox/Engine/NextSteps.swift Chatterbox/Engine/MobilePush.swift Chatterbox/Engine/ProxyQuota.swift Chatterbox/Engine/Pins.swift Chatterbox/Support/HTTPFileTransfer.swift Shared/CompanionRetry.swift ChatterboxDaemon/DaemonContext.swift ChatterboxDaemon/AutomationRunner.swift >> "$task_dir/sources"
+printf '%s\n' ChatterboxRuntime/RuntimeClient.swift Chatterbox/Engine/CompanionServer.swift Chatterbox/Engine/DeskStore.swift Chatterbox/Engine/ProjectIssues.swift Shared/PlaceSuggestion.swift Chatterbox/Engine/CompanionDocuments.swift Chatterbox/Engine/CompanionMutationLedger.swift Chatterbox/Engine/NextSteps.swift Chatterbox/Engine/MobilePush.swift Chatterbox/Engine/Pins.swift Chatterbox/Support/HTTPFileTransfer.swift Shared/CompanionRetry.swift ChatterboxDaemon/DaemonContext.swift ChatterboxDaemon/AutomationRunner.swift >> "$task_dir/sources"
 check_source_list "$task_dir/sources"
 cp tests/secrets/main.swift "$task_dir/main.swift"
 swiftc -D CHATTERBOX_HEADLESS -whole-module-optimization -Onone \

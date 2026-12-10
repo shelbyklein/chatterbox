@@ -2736,7 +2736,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(sent.isEmpty, "Feedback doesn't send by itself (\(sent))")
   capture("feedback-composer",app)
  }
- /// Usage from the ⋯ menu: each agent's limits and the proxy accounts.
  @MainActor func testRateLimitRetry() async throws {
   for source in ["claude","codex"] {
    try await fixture("reset")
@@ -2822,27 +2821,22 @@ final class HomeNavTests: XCTestCase {
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_TEST_PAIR_TOKEN":"fixture"]
   app.launch()
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15));tab("Projects",app).tap()
-  // Usage opens from its Home Screen widget (it left the ⋯ menu).
+  // Usage opens from its Home Screen widget (it left the ⋯ menu): one section per agent, with
+  // its account and how much of each limit is left (Shelby, 2026-12-09; EasyCLIProxy is gone).
   app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(app.staticTexts["81% used"].waitForExistence(timeout:8),"Claude's 7-day window")
-  XCTAssertTrue(app.staticTexts["12% used"].exists && app.staticTexts["65% left"].exists,"Codex and the proxy account")
+  func left(_ text:String)->XCUIElement { app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@",text)).firstMatch }
+  XCTAssertTrue(left("19% left").waitForExistence(timeout:8),"Claude's 7-day window, as what's left")
+  XCTAssertTrue(left("88% left").exists && left("75% left").exists,"Codex and Gemini")
+  XCTAssertTrue(app.staticTexts["sklein@example.com"].exists,"Gemini's account")
+  XCTAssertFalse(app.staticTexts["EasyCLIProxy rollover pool"].exists,"no proxy section")
   capture("usage",app)
   app.buttons["Done"].tap()
   XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout:5),"dismissal completes before reopening from a widget URL")
   XCUIDevice.shared.press(.home) // A Home Screen widget opens the app from the background.
   app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(app.staticTexts["81% used"].waitForExistence(timeout:8),"the widget link opens Usage")
-  app.buttons["Done"].tap()
-  XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout:5))
-  try await fixture("usage-cold")
-  app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(app.staticTexts["81% used"].waitForExistence(timeout:8),"cold quota check receives its bounded follow-up")
-  XCTAssertTrue(app.staticTexts["65% left"].exists,"proxy quota arrives after the pending response")
+  XCTAssertTrue(left("19% left").waitForExistence(timeout:8),"the widget link opens Usage")
   let reads=try await fixture("usage-state",method:"GET") as! [String:Int]
-  // Opening from the widget's link also brings the app forward, which reads once more.
-  XCTAssertTrue((2...3).contains(reads["reads"] ?? 0),"one initial read and one follow-up (plus the app coming forward): \(reads["reads"] ?? 0)")
-  XCTAssertEqual(reads["refreshes"],0,"polling never forces another provider refresh")
-  capture("usage-after-cold-proxy",app)
+  XCTAssertEqual(reads["refreshes"],0,"opening Usage never forces a provider refresh")
   app.buttons["Done"].tap()
  }
  @MainActor func testWidgetNewChats() async throws {
@@ -2856,7 +2850,7 @@ final class HomeNavTests: XCTestCase {
   // A quick start also replaces an open Usage sheet, as when returning from Home.
   XCUIDevice.shared.press(.home)
   app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(app.staticTexts["81% used"].waitForExistence(timeout:10))
+  XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","19% left")).firstMatch.waitForExistence(timeout:10))
   for (index,agent,model) in [(0,"codex","gpt-6.1-sol"),(1,"claude","claude-opus-5-5")] {
    XCUIDevice.shared.press(.home)
    if index==1 { app.terminate() } // Cold launch must retain the requested model too.
@@ -3418,7 +3412,7 @@ final class HomeNavTests: XCTestCase {
   }
   // Usage (from its widget's link).
   app.open(URL(string:"chatterbox://usage")!)
-  if app.staticTexts["81% used"].waitForExistence(timeout:8) { try await uxShot("usage", app) }
+  if app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","19% left")).firstMatch.waitForExistence(timeout:8) { try await uxShot("usage", app) }
   uxDismiss(app)
   // Light mode: the Desk and the working session.
   try await fixture("appearance",body:["value":"light"])

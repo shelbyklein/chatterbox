@@ -11,7 +11,8 @@ export CHATTERBOX_HOST_NOTIFY=0 CHATTERBOX_HOST_IDLE_SECONDS=1 CHATTERBOX_HOST_D
 export FAKE_PROVIDER="$PWD/tests/fixtures/fake-provider.py"
 mkdir -p "$CHATTERBOX_DATA_DIR"
 ./scripts/runtime-sources.sh > "$task_dir/sources"
-printf '%s\n' ChatterboxDaemon/DaemonContext.swift >> "$task_dir/sources"
+# The same service pieces the other service tests build with (DaemonContext needs DeskStore).
+printf '%s\n' ChatterboxRuntime/RuntimeClient.swift Chatterbox/Engine/CompanionServer.swift Chatterbox/Engine/DeskStore.swift Chatterbox/Engine/ProjectIssues.swift Shared/PlaceSuggestion.swift Chatterbox/Engine/CompanionDocuments.swift Chatterbox/Engine/CompanionMutationLedger.swift Chatterbox/Engine/NextSteps.swift Chatterbox/Engine/MobilePush.swift Chatterbox/Engine/Pins.swift Chatterbox/Support/HTTPFileTransfer.swift Shared/CompanionRetry.swift ChatterboxDaemon/DaemonContext.swift ChatterboxDaemon/AutomationRunner.swift >> "$task_dir/sources"
 cp tests/fixtures/daemon-core.swift "$task_dir/main.swift"
 check_source_list "$task_dir/sources"
 swiftc -D CHATTERBOX_HEADLESS -whole-module-optimization -Onone \

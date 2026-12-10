@@ -89,9 +89,6 @@ import CoreFoundation
             if ["approve","answer","studios","metadata","delete","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
                 throw RuntimeFailure("permission_denied")
             }
-            if r.operation == "preferences", r.body["proxyClaudeChats"] != nil || r.body["proxyCodexChats"] != nil {
-                await EasyCLIProxy.shared.refresh()
-            }
             let result:JSON
             switch r.operation {
             // "starting" until the first reattachment to the background host is done.
@@ -217,7 +214,6 @@ import CoreFoundation
                     "claude": try .value(UsageLimits.shared.claude),
                     "codex": try .value(UsageLimits.shared.codex),
                     "gemini": try .value(UsageLimits.shared.gemini),
-                    "proxyEnabled": .bool(EasyCLIProxy.shared.isEnabled),
                 ]
                 if let email = ClaudeModels.shared.accountEmail { payload["claudeAccount"] = .string(email) }
                 if let plan = ClaudeModels.shared.plan { payload["claudePlan"] = .string(plan) }
@@ -409,14 +405,7 @@ import CoreFoundation
             if r.body["newCode"]?.bool==true{server.newPairingCode()}
             if let id=r.body["forget"]?.string.flatMap(UUID.init(uuidString:)),let device=server.devices.first(where:{$0.id==id}){server.forget(device)}
         case "preferences":
-            let previousClaude = EasyCLIProxy.shared.claudeOn
             try RuntimePreferences.update(r.body.object ?? [:])
-            if previousClaude != EasyCLIProxy.shared.claudeOn {
-                for session in runtime.sessions where session.record.backend == .claude {
-                    session.restartClaudeForNewTools()
-                }
-            }
-            Task { await EasyCLIProxy.shared.refresh() }
             runtime.publishConfiguration()
         case "pins":
             guard role=="ui",let raw=r.body["pins"] else{throw RuntimeFailure("permission_denied")}

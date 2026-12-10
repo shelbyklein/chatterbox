@@ -21,22 +21,16 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     await runtime!.resume()
     do { let second=try ConversationRuntime(root:root);_ = second;throw RuntimeFailure("Duplicate writer accepted") }
     catch {try check(error.localizedDescription.contains("active writer"),"duplicate writer refused")}
-    try RuntimePreferences.update(["easyCLIProxyEnabled":true,"proxyClaudeChats":true,"proxyCodexChats":false])
+    // EasyCLIProxy was removed (2026-12-09): even with its old preferences left on, Claude
+    // launches directly.
+    AppPreferences.defaults.set(true, forKey:"easyCLIProxyEnabled")
+    AppPreferences.defaults.set(true, forKey:"proxyClaudeChats")
+    var directRecord=ConversationRecord(model:"default",effort:"",personality:.neutral)
+    directRecord.activeBackend = .claude
+    let directSession=ChatSession(record:directRecord)
+    try check(directSession.claudeLaunchEnvironment["ANTHROPIC_BASE_URL"] == nil,"Claude launches directly, old proxy preferences ignored")
     AppPreferences.defaults.removeObject(forKey:"easyCLIProxyEnabled")
     AppPreferences.defaults.removeObject(forKey:"proxyClaudeChats")
-    try RuntimePreferences.load()
-    try check(EasyCLIProxy.shared.isEnabled && EasyCLIProxy.shared.claudeOn && !EasyCLIProxy.shared.codexOn,"proxy preferences persist and reload under their actual keys")
-    await EasyCLIProxy.shared.refresh()
-    var proxyRecord=ConversationRecord(model:"default",effort:"",personality:.neutral)
-    proxyRecord.activeBackend = .claude
-    let proxySession=ChatSession(record:proxyRecord)
-    if EasyCLIProxy.shared.isRunning {
-        try check(proxySession.claudeProxyEnvironment["ANTHROPIC_BASE_URL"] == EasyCLIProxy.shared.endpoint?.base,"Claude launch environment selects healthy proxy")
-    }
-    try RuntimePreferences.update(["easyCLIProxyEnabled":false])
-    try check(!EasyCLIProxy.shared.isEnabled && !EasyCLIProxy.shared.claudeOn && proxySession.claudeProxyEnvironment.isEmpty,"disabling EasyCLIProxy master toggle forces direct routing even when per-agent flag was true")
-    try RuntimePreferences.update(["proxyClaudeChats":false])
-    try check(proxySession.claudeProxyEnvironment.isEmpty,"disabled Claude routing remains direct")
     // Companion-created Studio chats persist unrestricted modes for both agents.
     do {
     let studio=Studio(name:"Permissions",folder:root.path)
