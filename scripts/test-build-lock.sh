@@ -241,6 +241,22 @@ echo "== zsh runs it too (install.sh)"
 z=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 CHATTERBOX_BUILD_SLOTS=1 zsh -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild build; ls '$fixture/lock'")
 [[ "$z" == "-jobs $(share 1) build" ]] || fail "zsh got: $z"
 pass "zsh: the wrapper and the lock work, slot given back"
+echo "== swiftc -whole-module-optimization gets -num-threads; metadata queries skip the lock"
+printf '#!/bin/sh\necho "$*"\n' > "$fixture/bin/swiftc"; chmod +x "$fixture/bin/swiftc"
+wmo_out=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; swiftc -whole-module-optimization -O foo.swift")
+[[ "$wmo_out" == "-num-threads $(share 1) -whole-module-optimization -O foo.swift" ]] || fail "swiftc WMO got: $wmo_out"
+wmo_explicit=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; swiftc -whole-module-optimization -num-threads 2 foo.swift")
+[[ "$wmo_explicit" == "-whole-module-optimization -num-threads 2 foo.swift" ]] || fail "swiftc explicit threads got: $wmo_explicit"
+wmo_zsh=$(PATH="$fixture/bin:$PATH" zsh -c "source '$root/scripts/lib/build-lock.sh'; swiftc -whole-module-optimization foo.swift")
+[[ "$wmo_zsh" == "-num-threads $(share 1) -whole-module-optimization foo.swift" ]] || fail "zsh swiftc WMO got: $wmo_zsh"
+multi_out=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; swiftc -Onone a.swift b.swift")
+[[ "$multi_out" == "-j $(share 1) -Onone a.swift b.swift" ]] || fail "swiftc multi-file got: $multi_out"
+mkdir -p "$fixture/lock/slot-1"; echo $$ > "$fixture/lock/slot-1/pid"; echo /elsewhere > "$fixture/lock/slot-1/worktree"
+ver_out=$(PATH="$fixture/bin:$PATH" CHATTERBOX_BUILD_SLOTS=1 bash -c "source '$root/scripts/lib/build-lock.sh'; swiftc --version")
+rm -rf "$fixture/lock/slot-1"
+[[ "$ver_out" == "--version" ]] || fail "swiftc --version got: $ver_out"
+pass "swiftc: WMO gets -num-threads $(share 1), multi-file non-WMO gets -j $(share 1), explicit flags kept, --version skips lock"
+
 echo "== two builds into one DerivedData folder take turns (two phone suites from one checkout)"
 printf '#!/bin/bash\necho "start $$" >> "%s"; sleep 1; echo "end $$" >> "%s"\n' "$fixture/dd.log" "$fixture/dd.log" > "$fixture/bin/xcodebuild"; chmod +x "$fixture/bin/xcodebuild"
 : > "$fixture/dd.log"

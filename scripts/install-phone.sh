@@ -45,8 +45,15 @@ udid=${device%% *}
 [[ -f "$config" ]] && /usr/bin/python3 -I scripts/register-device.py "$udid" "${device#* }"
 echo "Building for ${device#* }…"
 # Release: Debug runs the Screen Sharing decoding and sign-in maths about 25 times slower.
+# Local Release installs use singlefile -O + dwarf so Xcode compiles incrementally and hits the
+# compilation cache (TestFlight archives in scripts/testflight.sh keep wholemodule + dSYM).
+extra=()
+if [[ "$build_config" == Release && "${CHATTERBOX_WMO:-0}" != 1 ]]; then
+  extra+=(SWIFT_COMPILATION_MODE=singlefile DEBUG_INFORMATION_FORMAT=dwarf)
+fi
 xcodebuild -project Chatterbox.xcodeproj -scheme ChatterboxMobile -configuration "$build_config" \
   -destination "id=$udid" -derivedDataPath "$derived" "${auth[@]}" \
+  ${extra[@]+"${extra[@]}"} \
   APNS_ENVIRONMENT=development -quiet build   # Development-signed, so its push tokens are the sandbox's.
 app=$(ls -d "$derived/Build/Products/$build_config-iphoneos/"*.app | head -1)
 if [[ "$build_config" == Dev ]]; then

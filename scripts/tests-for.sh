@@ -213,7 +213,11 @@ def manual_map():
         for line in f.read_text().splitlines():
             line = line.split('#', 1)[0].split()
             if len(line) >= 2:
-                rules.append((line[0], line[1:]))
+                pat = line[0]
+                rules.append((pat, line[1:]))
+                norm = normalize(pat) + ('/' if pat.endswith('/') else '')
+                if norm != pat:
+                    rules.append((norm, line[1:]))
     return rules
 
 def matches(pattern, path):

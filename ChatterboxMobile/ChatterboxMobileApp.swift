@@ -1,4 +1,7 @@
 import SwiftUI
+#if DEBUG
+import UIKit
+#endif
 
 @main
 struct ChatterboxMobileApp: App {
@@ -9,6 +12,17 @@ struct ChatterboxMobileApp: App {
     @AppStorage(MobileAppearance.schemeKey, store: AppPreferences.defaults) private var scheme = "system"
     @AppStorage(MobileAppearance.claudeKey, store: AppPreferences.defaults) private var claudeColor = ReaderStyle.claudeDefault
     @AppStorage(MobileAppearance.codexKey, store: AppPreferences.defaults) private var codexColor = ReaderStyle.codexDefault
+
+    init() {
+        #if DEBUG
+        // Skip UIKit animations under XCUITests to avoid 1–1.5s quiescence stalls per tap.
+        // Pass CHATTERBOX_TEST_ANIMATIONS=1 in a test that specifically exercises animations.
+        if ProcessInfo.processInfo.environment["CHATTERBOX_TEST_HOST"] != nil,
+           ProcessInfo.processInfo.environment["CHATTERBOX_TEST_ANIMATIONS"] != "1" {
+            UIView.setAnimationsEnabled(false)
+        }
+        #endif
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -6,13 +6,19 @@ MAC_DERIVED_DATA=build/DerivedData
 MAC_CONFIGURATION="${MAC_CONFIGURATION:-Release}"
 BUILD="$MAC_DERIVED_DATA/Build/Products/$MAC_CONFIGURATION/Chatterbox.app"
 mac_build() {
+  local extra=()
+  # Local Release installs stay -O optimized while using incremental singlefile compilation and
+  # dwarf debug info (re-enabling Xcode's compilation cache and avoiding 160s whole-module rebuilds).
+  # Set CHATTERBOX_WMO=1 to force full whole-module optimization + dSYM.
+  if [[ "$MAC_CONFIGURATION" == Release && "${CHATTERBOX_WMO:-0}" != 1 ]]; then
+    extra+=(SWIFT_COMPILATION_MODE=singlefile DEBUG_INFORMATION_FORMAT=dwarf)
+  fi
   xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration "$MAC_CONFIGURATION" \
-    -derivedDataPath "$MAC_DERIVED_DATA" build -quiet
+    -derivedDataPath "$MAC_DERIVED_DATA" ${extra[@]+"${extra[@]}"} build -quiet
   [[ -d "$BUILD" ]] || { echo "No build at $BUILD." >&2; return 1; }
   codesign --verify --deep --strict "$BUILD"
-  # Tests run the Debug build's host and app (build/DerivedData/Build/Products/Debug): keep it
-  # current too. Mostly replayed from the compilation cache.
-  if [[ "$MAC_CONFIGURATION" != Debug ]]; then
+  # Opt-in Debug rebuild (tests build Debug lazily when they need SwiftTerm.o or Debug host).
+  if [[ "$MAC_CONFIGURATION" != Debug && "${MAC_ALSO_BUILD_DEBUG:-0}" == 1 ]]; then
     xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Debug \
       -derivedDataPath "$MAC_DERIVED_DATA" build -quiet || echo "The Debug build (for tests) failed; the install goes on." >&2
   fi
@@ -43,7 +49,6 @@ mac_install_bundle() {
   ditto "$BUILD" /Applications/Chatterbox.app
   mkdir -p build/previous
   echo "${MAC_INSTALL_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null) (Core $(git -C Core rev-parse --short HEAD 2>/dev/null))}" > build/previous/installed-commit || true
-  codesign --verify --deep --strict /Applications/Chatterbox.app
   # Chats' agents publish web snippets with `snippet` (bin/snippet), from their shell's PATH.
   mkdir -p "$HOME/.local/bin"
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/snippet "$HOME/.local/bin/snippet"

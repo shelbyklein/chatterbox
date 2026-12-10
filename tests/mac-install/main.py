@@ -34,8 +34,9 @@ if name == 'git':
     elif args[:1] == ['commit'] and os.environ.get('FAIL') == 'commit': sys.exit(9)
 elif name == 'xcodebuild':
     if os.environ.get('FAIL') == 'build': sys.exit(6)
-    p = Path('build/DerivedData/Build/Products/Debug/Chatterbox.app/Contents/MacOS')
-    p.mkdir(parents=True)
+    cfg = args[args.index('-configuration') + 1] if '-configuration' in args else 'Debug'
+    p = Path(f'build/DerivedData/Build/Products/{cfg}/Chatterbox.app/Contents/MacOS')
+    p.mkdir(parents=True, exist_ok=True)
     (p / 'Chatterbox').write_text('fixture')
 elif name == 'codesign' and os.environ.get('FAIL') == 'signature': sys.exit(7)
 elif name == 'pgrep': sys.exit(1)
@@ -80,6 +81,7 @@ class Delivery(unittest.TestCase):
         builds = [e for e in events if e[0] == 'xcodebuild']
         self.assertEqual(len(builds), 1)
         self.assertIn('COMPILATION_CACHE_ENABLE_CACHING=YES', builds[0][1])
+        self.assertIn('SWIFT_COMPILATION_MODE=singlefile', builds[0][1])
         self.assertIn('-jobs', builds[0][1])
         names = [e[0] for e in events]
         push = next(i for i, e in enumerate(events) if e[0] == 'git' and e[1][0] == 'push')

@@ -11,11 +11,18 @@ export CHATTERBOX_DATA_DIR="$test_dir/data"
 export CHATTERBOX_HOST_DIR="$test_dir/host"
 export CHATTERBOX_COMPANION_PORT=0
 mkdir -p "$CHATTERBOX_DATA_DIR/Conversations"
-# Copies only, with background-host links removed so no agent is reattached.
-for file in "$source_dir"/*.json; do
-  /usr/bin/python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); r.pop("claudeHost",None); r.pop("codexHost",None); json.dump(r,open(sys.argv[2],"w"))' \
-    "$file" "$CHATTERBOX_DATA_DIR/Conversations/$(basename "$file")"
-done
+# Copies only, with background-host links removed so no agent is reattached (single Python pass).
+/usr/bin/python3 -I - "$source_dir" "$CHATTERBOX_DATA_DIR/Conversations" <<'PY'
+import glob, json, os, sys
+src, dst = sys.argv[1], sys.argv[2]
+for path in glob.glob(os.path.join(src, "*.json")):
+    with open(path) as f:
+        r = json.load(f)
+    r.pop("claudeHost", None)
+    r.pop("codexHost", None)
+    with open(os.path.join(dst, os.path.basename(path)), "w") as out:
+        json.dump(r, out)
+PY
 find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$test_dir/files.txt"
 products=build/DerivedData/Build/Products/Debug
 [ -f "$products/SwiftTerm.o" ] || xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Debug \

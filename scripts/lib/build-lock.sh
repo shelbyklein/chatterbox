@@ -308,7 +308,41 @@ _build_lock_xcodebuild() {
   fi
 }
 
-swiftc() { with_build_lock command swiftc "$@"; }
+swiftc() {
+  local arg wmo=0 has_threads=0 has_jobs=0 query=0 multi=0 swift_files=0
+  for arg in "$@"; do
+    case "$arg" in
+      -whole-module-optimization|-wmo) wmo=1 ;;
+      -num-threads) has_threads=1 ;;
+      -j|-j[0-9]*) has_jobs=1 ;;
+      --version|-version|-help|--help|-print-target-info) query=1 ;;
+      @*) multi=1 ;;
+      *.swift) swift_files=$(( swift_files + 1 )) ;;
+    esac
+  done
+  (( swift_files > 1 )) && multi=1
+  if (( query )); then
+    command swiftc "$@"
+    return
+  fi
+  if (( wmo && ! has_threads )); then
+    local had=$_build_lock_held rc=0 n
+    build_lock
+    n=$(_build_lock_jobs)
+    with_build_lock command swiftc -num-threads "$n" "$@" || rc=$?
+    [[ -z "$had" ]] && build_unlock
+    return $rc
+  fi
+  if (( ! wmo && multi && ! has_jobs )); then
+    local had=$_build_lock_held rc=0 n
+    build_lock
+    n=$(_build_lock_jobs)
+    with_build_lock command swiftc -j "$n" "$@" || rc=$?
+    [[ -z "$had" ]] && build_unlock
+    return $rc
+  fi
+  with_build_lock command swiftc "$@"
+}
 
 swift() {
   case "${1:-}" in

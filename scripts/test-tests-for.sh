@@ -39,6 +39,10 @@ expect tests/desk/main.swift -- test-desk.sh ! test-work-threads.sh
 expect ChatterboxMobile/MobileComposerDraft.swift -- test-mobile-composer.sh ! test-desk.sh
 # scripts/test-map.txt, and check-sources.sh for project changes.
 expect ChatterboxHost/Host.swift -- test-host-handoff.sh test-host-upgrade.sh ! test-desk.sh
+expect Core/Chatterbox/Views/DeskView.swift -- test-mac-desk.sh
+expect Core/Chatterbox/Views/AccountUsageView.swift -- test-account-usage.sh
+expect Core/Chatterbox/Views/ChatView.swift -- test-queued-tray.sh
+expect Core/ChatterboxWidget/ChatterboxWidget.swift -- test-widget.sh
 expect project.yml -- check-sources.sh test-flavor.sh
 expect scripts/tests-for.sh -- test-tests-for.sh
 # Several at once: the union.

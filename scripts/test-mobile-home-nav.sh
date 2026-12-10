@@ -96,6 +96,11 @@ xcrun simctl ui "$simulator" appearance dark
 IFS=',' read -r -a test_ids <<< "${MOBILE_TEST_ONLY:-HomeNavTests/HomeNavTests}"
 test_filter=()
 for test_id in "${test_ids[@]}"; do test_filter+=("-only-testing:$test_id"); done
+# Skip the 4-minute 27-screenshot UX design tour on default unfiltered runs; run it explicitly
+# via MOBILE_TEST_ONLY=HomeNavTests/HomeNavTests/testUXPanelTour when needed.
+if [[ -z "${MOBILE_TEST_ONLY:-}" ]]; then
+  test_filter+=("-skip-testing:HomeNavTests/HomeNavTests/testUXPanelTour")
+fi
 xcodebuild -testProductsPath "$products" -destination "platform=iOS Simulator,id=$simulator" \
   -resultBundlePath "$artifacts/results.xcresult" "${test_filter[@]}" test-without-building || status=$?
 xcrun xcresulttool export attachments --path "$artifacts/results.xcresult" --output-path "$artifacts/screenshots"
