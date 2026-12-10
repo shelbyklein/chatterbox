@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out="${1:-/tmp/chatterbox-columns-proof}"
@@ -29,9 +30,8 @@ shutil.copytree(out,pathlib.Path('/tmp/chatterbox-columns-fixture-last'),dirs_ex
 PY
 export CHATTERBOX_DATA_DIR="$fixture" CHATTERBOX_HOST_DIR="$fixture/host"
 export CHATTERBOX_COMPANION_PORT=47482
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$fixture/files.txt"
 products=build/DerivedData/Build/Products/Debug
-swiftc -I "$products" "$products/SwiftTerm.o" -D DEBUG -framework AVKit -framework WebKit -framework PDFKit -o "$fixture/test" @"$fixture/files.txt" tests/unified-columns/main.swift
+compile_mac_engine_test "$fixture/test" tests/unified-columns/main.swift
 cp "$fixture/test" "$out/test-bin"
 "$fixture/test"
 cp "$fixture"/*.png "$out/"

@@ -115,7 +115,12 @@ def normalize(path):
 
 # --- What each test script uses ------------------------------------------------------------
 
-COMMON = {'scripts/lib/test-hygiene.sh', 'scripts/lib/source-list.sh'}   # every test sources these
+COMMON = {
+    'scripts/lib/test-hygiene.sh',
+    'scripts/lib/source-list.sh',
+    'scripts/lib/compile-engine-test.sh',
+    'scripts/lib/mobile-test-project.sh',
+}   # every test sources these
 TOP = ['Chatterbox', 'ChatterboxRuntime', 'ChatterboxDaemon', 'ChatterboxHost', 'ChatterboxMobile',
        'ChatterboxWidget', 'Shared', 'Core', 'bin', 'scripts', 'tests', 'prompts']
 PATH_RE = re.compile(r"(?<![\w.-])((?:%s)(?:/[\w.+@-]+)+)" % '|'.join(TOP))
@@ -150,12 +155,48 @@ def runtime_sources():
         _runtime = set(r.stdout.split())
     return _runtime
 
+_daemon_engine = None
+def daemon_engine_sources():
+    global _daemon_engine
+    if _daemon_engine is None:
+        extras = {
+            'ChatterboxRuntime/RuntimeClient.swift',
+            'Chatterbox/Engine/CompanionServer.swift', 'Chatterbox/Engine/ConnectorServer.swift',
+            'Chatterbox/Engine/ConnectorTools.swift', 'Chatterbox/Engine/DeskStore.swift',
+            'Chatterbox/Engine/ProjectIssues.swift', 'Chatterbox/Engine/CompanionDocuments.swift',
+            'Chatterbox/Engine/CompanionMutationLedger.swift', 'Chatterbox/Engine/NextSteps.swift',
+            'Chatterbox/Engine/MobilePush.swift', 'Chatterbox/Engine/Pins.swift',
+            'Chatterbox/Support/HTTPFileTransfer.swift', 'Shared/CompanionRetry.swift',
+            'Shared/PlaceSuggestion.swift',
+        }
+        _daemon_engine = runtime_sources() | extras | swift_under('ChatterboxDaemon')
+    return _daemon_engine
+
+_mac_engine = None
+def mac_engine_sources():
+    global _mac_engine
+    if _mac_engine is None:
+        _mac_engine = (swift_under('Chatterbox') | swift_under('ChatterboxRuntime') | swift_under('Shared')) - {'Chatterbox/ChatterboxApp.swift'}
+    return _mac_engine
+
+_mobile_host = None
+def mobile_host_sources():
+    global _mobile_host
+    if _mobile_host is None:
+        _mobile_host = (
+            swift_under('ChatterboxMobile') | swift_under('Shared')
+            | {'Chatterbox/Views/MarkdownText.swift', 'Chatterbox/Views/ReaderStyle.swift', 'Chatterbox/Views/PathLinks.swift'}
+        )
+    return _mobile_host
+
 class Test:
     def __init__(self, path):
         self.path = path
         self.name = str(path.relative_to(ROOT))
         text = path.read_text(errors='replace')
-        lines = [l for l in text.splitlines() if not any(c in l for c in ('lib/test-hygiene.sh', 'lib/source-list.sh'))]
+        lines = [l for l in text.splitlines() if not any(c in l for c in (
+            'lib/test-hygiene.sh', 'lib/source-list.sh', 'lib/compile-engine-test.sh', 'lib/mobile-test-project.sh'
+        ))]
         if self.name == 'scripts/test-tests-for.sh':
             lines = []      # the paths it names are examples, not files it uses
         body = '\n'.join(lines)
@@ -181,6 +222,12 @@ class Test:
                 self.compiles |= swift_under(normalize(d))
         if 'runtime-sources.sh' in body:
             self.compiles |= runtime_sources()
+        if 'compile_mac_engine_test' in body or 'build-test-engine.sh' in body:
+            self.compiles |= mac_engine_sources()
+        if 'compile_daemon_engine_test' in body or 'build-daemon-engine.sh' in body:
+            self.compiles |= daemon_engine_sources()
+        if 'mobile_test_build' in body:
+            self.compiles |= mobile_host_sources()
         self.named -= COMMON
         own_text = []
         for f in self.own:
@@ -237,21 +284,88 @@ def known_flaky():
             flaky[name.strip()] = why.strip()
     return flaky
 
+def is_mobile_sim_test(name):
+    p = ROOT / name
+    if not p.is_file():
+        return False
+    txt = p.read_text(errors='replace')
+    return 'mobile_test_build ' in txt or 'test_simulator ' in txt
+
+def start_shared_simulator():
+    """Boot one reusable simulator for sequential mobile UI suites in a batch.
+    Returns (udid, kind, watcher_proc) or (None, None, None) if unavailable."""
+    if os.environ.get('CHATTERBOX_REUSE_SIMULATOR'):
+        return None, None, None
+    kind = os.environ.get('CHATTERBOX_BATCH_SIM_KIND', 'iphone')
+    if kind not in ('iphone', 'duo', 'ipad'):
+        return None, None, None
+    # Boot the requested kind when its runtime is installed; otherwise skip (each test chooses its own).
+    helper = (
+        'source scripts/lib/test-hygiene.sh; '
+        f'udid=$(test_simulator {kind}) || exit 1; '
+        'printf "UDID=%s\\n" "$udid"; '
+        'read -r _ || true'
+    )
+    proc = subprocess.Popen(
+        ['/bin/bash', '-c', helper],
+        cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True
+    )
+    line = proc.stdout.readline().strip() if proc.stdout else ''
+    if line.startswith('UDID=') and len(line) > 5:
+        return line[5:], kind, proc
+    try:
+        proc.terminate()
+        proc.wait(timeout=5)
+    except Exception:
+        pass
+    return None, None, None
+
+def stop_shared_simulator(proc):
+    if proc is None:
+        return
+    try:
+        if proc.stdin:
+            proc.stdin.close()
+        proc.wait(timeout=15)
+    except Exception:
+        try:
+            proc.terminate()
+            proc.wait(timeout=5)
+        except Exception:
+            pass
+
 def run_all(names):
     logs = ROOT / 'build' / 'test-logs'
     logs.mkdir(parents=True, exist_ok=True)
     flaky = known_flaky()
     results = []
-    for n in names:
-        log = logs / (Path(n).stem + '.log')
-        print(f'--- {n}', flush=True)
-        with log.open('w') as out:
-            code = subprocess.run(['./' + n], cwd=ROOT, stdout=out, stderr=subprocess.STDOUT).returncode
-        results.append((code, n, log))
-        label = 'pass' if code == 0 else (f'known flaky, FAIL ({code})' if n in flaky else f'FAIL ({code})')
-        print(f'    {label}  {log.relative_to(ROOT)}', flush=True)
-        if code and args.fail_fast and n not in flaky:
-            break
+    # Group mobile simulator tests together at the end so one warm simulator can serve all of them.
+    sim_tests = [n for n in names if is_mobile_sim_test(n)]
+    other_tests = [n for n in names if n not in sim_tests]
+    ordered = other_tests + sim_tests
+    shared_udid, shared_kind, sim_proc, sim_attempted = (None, None, None, False)
+    host_app = ROOT / 'build' / 'DerivedData-MobileTests' / 'Build' / 'Products' / 'Debug-iphonesimulator' / 'ChatterboxTestHost.app'
+    try:
+        for n in ordered:
+            env = os.environ.copy()
+            # Only hold a shared simulator once ChatterboxTestHost is already built so a cold build never holds a slot.
+            if n in sim_tests and len(sim_tests) >= 2 and not sim_attempted and host_app.exists():
+                sim_attempted = True
+                shared_udid, shared_kind, sim_proc = start_shared_simulator()
+            if shared_udid and n in sim_tests:
+                env['CHATTERBOX_REUSE_SIMULATOR'] = shared_udid
+                env['CHATTERBOX_REUSE_SIMULATOR_KIND'] = shared_kind
+            log = logs / (Path(n).stem + '.log')
+            print(f'--- {n}', flush=True)
+            with log.open('w') as out:
+                code = subprocess.run(['./' + n], cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT).returncode
+            results.append((code, n, log))
+            label = 'pass' if code == 0 else (f'known flaky, FAIL ({code})' if n in flaky else f'FAIL ({code})')
+            print(f'    {label}  {log.relative_to(ROOT)}', flush=True)
+            if code and args.fail_fast and n not in flaky:
+                break
+    finally:
+        stop_shared_simulator(sim_proc)
     failed = [r for r in results if r[0] and r[1] not in flaky]
     flaked = [r for r in results if r[0] and r[1] in flaky]
     remaining = len(names) - len(results)

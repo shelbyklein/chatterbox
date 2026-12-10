@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_dir=$(mktemp -d /tmp/chatterbox-test-lazy-loading.XXXXXX)
@@ -15,10 +16,8 @@ export LAZY_CAPTURE="${LAZY_CAPTURE:-$PWD/design/lazy-session-loading/selected-c
 mkdir -p design/lazy-session-loading
 products=build/DerivedData/Build/Products/Debug
 mkdir -p "$products"
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$task_dir/sources"
 if [[ "${LAZY_TEST_REUSE_BINARY:-0}" != 1 ]]; then
-  swiftc -I "$products" "$products/SwiftTerm.o" -D DEBUG -whole-module-optimization -Onone \
-    -o "$products/lazy-session-loading-tests" @"$task_dir/sources" tests/lazy-session-loading/main.swift
+  compile_mac_engine_test "$products/lazy-session-loading-tests" tests/lazy-session-loading/main.swift
 fi
 "$products/lazy-session-loading-tests" seed
 build/runtime/chatterboxd > "$task_dir/daemon.log" 2>&1 &

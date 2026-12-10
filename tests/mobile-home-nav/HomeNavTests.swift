@@ -36,23 +36,17 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(actions.compactMap{$0["kind"] as? String},["selectTab","closeTab","newTab"])
   XCTAssertEqual(actions.first?["tabID"] as? String,"tab-two")
   capture("browser-tabs-created",app)
- }
- /// The tab rail is about the agents' tabs (Shelby, 2026-12-08): the chat showing a tab is open,
- /// another chat's group starts closed, and a tab no chat uses plus saved groups fold into one
- /// closed row. No group colors; the showing tab is marked Selected.
- @MainActor func testBrowserAgentTabsFirst() async throws {
+
+  // Agent tabs first (Shelby, 2026-12-08): reopen with grouped tabs in the same app launch.
+  let closeBrowser=app.buttons["Close Agent Browser"].firstMatch
+  XCTAssertTrue(closeBrowser.waitForExistence(timeout:5))
+  closeBrowser.tap()
   try await fixture("reset")
   try await fixture("browser-groups")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15))
-  tab("Projects",app).tap()
   XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
   app.buttons["Connection"].tap()
   XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
   app.buttons["menu-browser"].tap()
-  let tabsToggle=app.buttons["browser-tabs-toggle"].firstMatch
   XCTAssertTrue(tabsToggle.waitForExistence(timeout:10))
   tabsToggle.tap()
   let galley=app.buttons["browser-group-g-galley"], coach=app.buttons["browser-group-g-coach"], fold=app.buttons["browser-fold"]
@@ -70,12 +64,11 @@ final class HomeNavTests: XCTestCase {
   fold.tap()
   XCTAssertTrue(app.buttons["browser-tab-tab-three"].waitForExistence(timeout:5))
   coach.tap()
-  let second=app.buttons["browser-tab-tab-two"]
-  XCTAssertTrue(second.waitForExistence(timeout:5))
+  let groupedSecond=app.buttons["browser-tab-tab-two"]
+  XCTAssertTrue(groupedSecond.waitForExistence(timeout:5))
   capture("browser-agent-tabs-open",app)
-  second.tap()
+  groupedSecond.tap()
   if !app.buttons["browser-group-g-coach"].exists { tabsToggle.tap() }
-  let selected=NSPredicate(format:"value == %@","Selected")
   await fulfillment(of:[expectation(for:selected,evaluatedWith:app.buttons["browser-tab-tab-two"])],timeout:8)
  }
  override func setUp() { super.setUp(); continueAfterFailure = false }
@@ -97,6 +90,14 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(reply.waitForExistence(timeout:10))
   XCTAssertTrue(project.exists && project.frame.maxX < reply.frame.minX, "the list stays beside the open session, as on iPad")
   capture("foldable-portrait",app)
+  // The camera/outer rail's trailing safe area must not be inset a second time inside the sidebar.
+  let sidebar=app.descendants(matching:.any).matching(identifier:"session-sidebar-pane").firstMatch
+  XCTAssertTrue(sidebar.waitForExistence(timeout:5))
+  let search=app.textFields["list-search"] // wide: the column's own search field
+  XCTAssertTrue(search.waitForExistence(timeout:5))
+  XCTAssertGreaterThanOrEqual(sidebar.frame.maxX-search.frame.maxX,8,"search must stay inside its own pane")
+  XCTAssertLessThan(sidebar.frame.maxX-search.frame.maxX,36,"search should fill its pane, without a second camera/rail inset")
+  capture("duo-sidebar-content-insets",app)
  }
  /// Keyboard/occluded height must not turn an open screen back into phone navigation.
  @MainActor func testOpenSidebarSurvivesKeyboardHeight() async throws {
@@ -120,27 +121,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(sidebar.frame.width,originalWidth,accuracy:2)
   XCTAssertEqual(composer.value as? String,"Keep this draft")
   capture("duo-keyboard-sidebar",app)
- }
- /// The camera/outer rail's trailing safe area must not be inset a second
- /// time inside the sidebar, whose right edge is internal to the window.
- @MainActor func testSidebarContentFillsItsPane() async throws {
-  try await fixture("reset")
-  XCUIDevice.shared.orientation = .portrait
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
-                         "CHATTERBOX_TEST_COMPACT_WIDTH":"1"]
-  app.launch()
-  guard min(app.windows.firstMatch.frame.width,app.windows.firstMatch.frame.height)>=600 else {throw XCTSkip("open screen only")}
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15));tab("Projects",app).tap()
-  let project=app.buttons["chat-"+uuid("SDHQ")]
-  XCTAssertTrue(project.waitForExistence(timeout:10));project.tap()
-  let sidebar=app.descendants(matching:.any).matching(identifier:"session-sidebar-pane").firstMatch
-  XCTAssertTrue(sidebar.waitForExistence(timeout:5))
-  let search=app.textFields["list-search"] // wide: the column's own search field
-  XCTAssertTrue(search.waitForExistence(timeout:5))
-  XCTAssertGreaterThanOrEqual(sidebar.frame.maxX-search.frame.maxX,8,"search must stay inside its own pane")
-  XCTAssertLessThan(sidebar.frame.maxX-search.frame.maxX,36,"search should fill its pane, without a second camera/rail inset")
-  capture("duo-sidebar-content-insets",app)
  }
  /// The open Duo: the rail under the clock has the page's ••• and Feedback with no session
  /// open (MobileRail.swift), not an empty strip.
@@ -212,9 +192,9 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(remaining.waitForExistence(timeout:5) && remaining.isHittable,"back on the list after archiving")
   XCTAssertFalse(project.exists,"the archived session is removed")
  }
- /// A ```draft block in a reply: a card with Copy, Copy Subject and Open in Mail, and Copy
- /// takes only the draft (no notes around it).
- @MainActor func testDraftCard() async throws {
+ /// Loose chat reply checks in one launch: no legacy place suggestion, ```draft card copy/paste,
+ /// and ```actions buttons (long-press copies into composer; tap sends once and greys out).
+ @MainActor func testLooseChatDraftAndActions() async throws {
   try await fixture("reset")
   let app=XCUIApplication()
   app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
@@ -224,6 +204,11 @@ final class HomeNavTests: XCTestCase {
   // Below the fold on a phone (nested sidequests add rows above it).
   for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable { app.swipeUp() }
   XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.tap()
+  // 1. No place suggestion card (removed 2026-11-18).
+  XCTAssertTrue(app.buttons["Session Menu"].waitForExistence(timeout:10))
+  XCTAssertFalse(app.descendants(matching:.any)["place-suggestion"].waitForExistence(timeout:2), "no suggestion card")
+  XCTAssertFalse(app.buttons["Move to USA Archery"].exists)
+  // 2. ```draft card: Copy, Copy Subject, Open in Mail, and clean body copy.
   XCTAssertTrue(app.staticTexts["Email draft"].waitForExistence(timeout:10), "the draft shows as an email card")
   XCTAssertTrue(app.buttons["draft-subject"].exists && app.buttons["draft-mail"].exists, "with the subject apart and Mail")
   XCTAssertLessThan(app.staticTexts["Email draft"].frame.height, 30, "its label on one line")
@@ -234,41 +219,27 @@ final class HomeNavTests: XCTestCase {
   copy.tap()
   XCTAssertTrue(copy.label=="Copied" || app.buttons["draft-body"].label=="Copied", "Copy confirms")
   // The test runner can't read another app's clipboard: paste into the message box instead.
-  let composer=app.textFields["messageComposer"].exists ? app.textFields["messageComposer"] : app.textViews["messageComposer"]
+  let composer=field("messageComposer", app)
   composer.tap(); composer.press(forDuration:1.0)
   let paste=app.menuItems["Paste"].exists ? app.menuItems["Paste"] : app.buttons["Paste"]
   XCTAssertTrue(paste.waitForExistence(timeout:5), "a Paste option"); paste.tap()
   let pasted=(composer.value as? String) ?? ""
   XCTAssertTrue(pasted.hasPrefix("Hey Lauren,") && pasted.contains("• Sitemap: Where") && !pasted.contains("Before you send") && !pasted.contains("Subject"), "only the body, clean: \(pasted)")
- }
- /// A reply's ```actions block: buttons under it; tapping Ship sends "ship" as your message,
- /// once, and the buttons grey out.
- @MainActor func testReplyActionButtons() async throws {
-  try await fixture("reset")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); tab("Chats",app).tap()
-  let loose=app.buttons["chat-"+uuid("Loose chat")]
-  // Below the fold on a phone (nested sidequests add rows above it).
-  for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable { app.swipeUp() }
-  XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.tap()
+  if app.buttons["dismiss-keyboard"].exists { app.buttons["dismiss-keyboard"].tap() }
+  // 3. ```actions buttons: long-press copies into composer, tap sends once and greys out.
   let ship=app.buttons["Ship to the real app"]
   XCTAssertTrue(ship.waitForExistence(timeout:10), "the newest reply's buttons show")
   for _ in 0..<4 where !ship.isHittable { app.swipeUp() }
   XCTAssertTrue(ship.isEnabled && app.buttons["Start the next part"].isEnabled, "and are live")
   XCTAssertFalse(app.staticTexts["```actions"].exists, "no raw fence")
   capture("phone-ship-button",app)
-  // Touch and hold copies the button's prompt into the main composer without sending it.
   let startNext=app.buttons["Start the next part"]
   startNext.press(forDuration: 0.7)
-  let box=field("messageComposer", app)
-  XCTAssertTrue(box.waitForExistence(timeout: 5))
-  let copiedText=(box.value as? String) ?? ""
+  XCTAssertTrue(composer.waitForExistence(timeout: 5))
+  let copiedText=(composer.value as? String) ?? ""
   XCTAssertTrue(copiedText.contains("start the next part"), "touch and hold copies prompt into composer (\(copiedText))")
   XCTAssertTrue(ship.isEnabled, "touch and hold did not send or disable the action buttons")
   capture("phone-ship-button-copied",app)
-  // Dismiss keyboard so Ship is clearly visible, then tap Ship to send once.
   if app.buttons["dismiss-keyboard"].exists { app.buttons["dismiss-keyboard"].tap() }
   for _ in 0..<3 where !ship.isHittable { app.swipeUp() }
   ship.tap()
@@ -280,22 +251,6 @@ final class HomeNavTests: XCTestCase {
   let (data,_)=try await URLSession.shared.data(from:URL(string:"http://127.0.0.1:\(fixturePort)/test/sent")!)
   let sent=try JSONSerialization.jsonObject(with:data) as! [String:[String]]
   XCTAssertEqual(sent[uuid("Loose chat").lowercased()],["ship"],"sent once, to this chat")
- }
- /// A loose session about a Studio's work no longer suggests moving it there (removed
- /// 2026-11-18: never used, rarely right). Moving stays in the session's menu.
- @MainActor func testNoPlaceSuggestion() async throws {
-  try await fixture("reset")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); tab("Chats",app).tap()
-  let loose=app.buttons["chat-"+uuid("Loose chat")]
-  // Below the fold on a phone (nested sidequests add rows above it).
-  for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable { app.swipeUp() }
-  XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.tap()
-  XCTAssertTrue(app.buttons["Session Menu"].waitForExistence(timeout:10))
-  XCTAssertFalse(app.descendants(matching:.any)["place-suggestion"].waitForExistence(timeout:3), "no suggestion card")
-  XCTAssertFalse(app.buttons["Move to USA Archery"].exists)
  }
  /// Archiving the open session, beside the list: the right side clears, the list stays.
  @MainActor func testArchiveClearsTheSession() async throws {
@@ -1627,22 +1582,22 @@ final class HomeNavTests: XCTestCase {
   // The last run opens its session.
   last.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Tracker Trapper."].waitForExistence(timeout:10), "the last run opens its session")
- }
- /// A General routine opens its ordinary reporting session without starting a review.
- @MainActor func testGeneralAutomationReportingSession() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let open=app.buttons["desk-automations"]
-  XCTAssertTrue(open.waitForExistence(timeout:20)); open.tap()
-  let morning=app.buttons["automation-"+automationID("morning")]
+  // Return to Automations and verify a General routine opens its ordinary reporting session without starting a review.
+  if !app.buttons["Connection"].exists {
+   let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
+   if back.exists { back.tap() }
+  }
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:8))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["Automations"].waitForExistence(timeout:5)); app.buttons["Automations"].tap()
   XCTAssertTrue(morning.waitForExistence(timeout:8)); XCTAssertTrue(morning.label.contains("General")); morning.tap()
   let report=app.buttons["automation-report-session"]
   XCTAssertTrue(report.waitForExistence(timeout:5), "General has its own reporting session")
   capture("general-automation-detail", app)
   report.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Morning priorities session."].waitForExistence(timeout:10), "opens the general reporting session")
-  let calls=try await automationCalls(atLeast:1)
-  XCTAssertEqual(calls.compactMap { $0["action"] as? String }, ["prepare"], "opening a session does not start a review")
+  let allCalls=try await automationCalls(atLeast:2)
+  XCTAssertEqual(allCalls.last?["action"] as? String, "prepare", "opening a session does not start a review")
   capture("general-reporting-session", app)
  }
  /// From the Desk: a routine's editor; changed instructions saved (only what changed), a day
@@ -2824,30 +2779,8 @@ final class HomeNavTests: XCTestCase {
   app.buttons["Done"].tap()
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:5), "still paired")
  }
- @MainActor func testUsage() async throws {
-  try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_TEST_PAIR_TOKEN":"fixture"]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15));tab("Projects",app).tap()
-  // Usage opens from its Home Screen widget (it left the ⋯ menu): one section per agent, with
-  // its account and how much of each limit is left (Shelby, 2026-12-09; EasyCLIProxy is gone).
-  app.open(URL(string:"chatterbox://usage")!)
-  func left(_ text:String)->XCUIElement { app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@",text)).firstMatch }
-  XCTAssertTrue(left("19% left").waitForExistence(timeout:8),"Claude's 7-day window, as what's left")
-  XCTAssertTrue(left("88% left").exists && left("75% left").exists,"Codex and Gemini")
-  XCTAssertTrue(app.staticTexts["sklein@example.com"].exists,"Gemini's account")
-  XCTAssertFalse(app.staticTexts["EasyCLIProxy rollover pool"].exists,"no proxy section")
-  capture("usage",app)
-  app.buttons["Done"].tap()
-  XCTAssertTrue(app.buttons["Done"].waitForNonExistence(timeout:5),"dismissal completes before reopening from a widget URL")
-  XCUIDevice.shared.press(.home) // A Home Screen widget opens the app from the background.
-  app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(left("19% left").waitForExistence(timeout:8),"the widget link opens Usage")
-  let reads=try await fixture("usage-state",method:"GET") as! [String:Int]
-  XCTAssertEqual(reads["refreshes"],0,"opening Usage never forces a provider refresh")
-  app.buttons["Done"].tap()
- }
+ /// Usage sheet from the Home Screen widget plus widget quick-start new chats, error recovery,
+ /// and returning to a saved draft in one consolidated widget deep-link pass.
  @MainActor func testWidgetNewChats() async throws {
   try await fixture("reset")
   try await fixture("widget-new-chats")
@@ -2856,10 +2789,18 @@ final class HomeNavTests: XCTestCase {
                          "CHATTERBOX_TEST_PAIR_TOKEN":"fixture","CHATTERBOX_PREFERENCES_SUITE":"widget-new-chat-"+UUID().uuidString]
   app.launch()
   XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15))
-  // A quick start also replaces an open Usage sheet, as when returning from Home.
+  // Usage opens from its Home Screen widget: one section per agent with its account and remaining limits.
   XCUIDevice.shared.press(.home)
   app.open(URL(string:"chatterbox://usage")!)
-  XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","19% left")).firstMatch.waitForExistence(timeout:10))
+  func left(_ text:String)->XCUIElement { app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@",text)).firstMatch }
+  XCTAssertTrue(left("19% left").waitForExistence(timeout:10),"Claude's 7-day window, as what's left")
+  XCTAssertTrue(left("88% left").exists && left("75% left").exists,"Codex and Gemini")
+  XCTAssertTrue(app.staticTexts["sklein@example.com"].exists,"Gemini's account")
+  XCTAssertFalse(app.staticTexts["EasyCLIProxy rollover pool"].exists,"no proxy section")
+  let reads=try await fixture("usage-state",method:"GET") as! [String:Int]
+  XCTAssertEqual(reads["refreshes"],0,"opening Usage never forces a provider refresh")
+  capture("usage",app)
+  // A quick start replaces the open Usage sheet, as when returning from Home.
   for (index,agent,model) in [(0,"codex","gpt-6.1-sol"),(1,"claude","claude-opus-5-5")] {
    XCUIDevice.shared.press(.home)
    if index==1 { app.terminate() } // Cold launch must retain the requested model too.
@@ -2908,15 +2849,31 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:8),"ordinary navigation does not steal focus")
   capture("widget-return-saved-draft",app)
  }
- @MainActor func testNewChatPicksSettingsFirst() async throws {
+ /// New Chat button placement beside the title, New Chat settings-first sheet, and New Project
+ /// creation in one consolidated launch.
+ @MainActor func testNewChatFlow() async throws {
   try await fixture("reset")
   let app=XCUIApplication()
   app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
   app.launch()
+  // 1. New Chat sits beside the page's title; tapping the title itself doesn't start a chat.
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15)); tab("Activity",app).tap()
+  let title=app.staticTexts["Activity"].firstMatch, newChat=app.buttons["New Chat"].firstMatch
+  XCTAssertTrue(title.waitForExistence(timeout:5) && newChat.exists)
+  XCTAssertLessThan(abs(newChat.frame.midY-title.frame.midY), 12, "New Chat on the title's row")
+  XCTAssertGreaterThan(newChat.frame.midX, title.frame.midX, "after the name")
+  capture("new-chat-beside-title", app)
+  title.tap(); try await Task.sleep(for:.seconds(1))
+  XCTAssertFalse(app.navigationBars["New Chat"].exists, "tapping the title doesn't start a chat")
+  newChat.tap()
+  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5), "New Chat opens from its button")
+  app.navigationBars.buttons["Cancel"].firstMatch.tap()
+  XCTAssertTrue(app.navigationBars["New Chat"].waitForNonExistence(timeout:5))
+
+  // 2. From Projects it starts as New Project; switching to Chats creates a configured chat.
   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
   XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout:15))
   app.buttons["New Chat"].firstMatch.tap()
-  // From Projects it starts as a New Project; Start in → Chats makes it an ordinary chat.
   XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5), "New Chat opens a sheet, not a chat")
   pickPlace("Chats", app)
   XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5))
@@ -2945,6 +2902,7 @@ final class HomeNavTests: XCTestCase {
   let sol=modelItem("GPT-6.1-Sol",app)
   XCTAssertTrue(sol.waitForExistence(timeout:5), "the Codex list shows")
   sol.tap()
+  if !sol.waitForNonExistence(timeout:2), sol.isHittable { sol.tap() }
   for _ in 0..<4 where !app.buttons["permission-fullAccess"].waitForExistence(timeout:2) { app.swipeUp() }
   XCTAssertTrue(app.buttons["permission-fullAccess"].waitForExistence(timeout:5), "picking another agent's model loads that agent's permissions")
   // Every choice has its name; the risky one, chosen, says what it means.
@@ -2977,30 +2935,19 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(created.last?["title"] as? String,"Logo ideas","and the name given")
   XCTAssertEqual(created.last?["desk"] as? Bool,true,"and put on the Desk")
   XCTAssertNil((created.last?["settings"] as? [String:Any])?["openModel"] as? String,"a Codex model leaves the open model")
- }
- /// "Start in" in New Chat's sheet: Chats, each Studio, or New Project….
- func pickPlace(_ label:String, _ app:XCUIApplication) {
-  let place=app.buttons["new-chat-place"]
-  for _ in 0..<3 where !place.waitForExistence(timeout:3) || !place.isHittable { app.swipeDown() }
-  place.tap()
-  let item=app.buttons[label].firstMatch
-  XCTAssertTrue(item.waitForExistence(timeout:5), "Start in lists \(label)"); item.tap()
- }
- /// New Project from the Projects page: the sheet starts as New Project; a Mac folder is chosen
- /// and a subfolder named; Start makes the chat, then that folder's project, and opens it.
- @MainActor func testNewProjectFromNewChat() async throws {
-  try await fixture("reset")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout:15))
+
+  // 3. New Project from Projects: pick a Mac folder and subfolder name.
+  if !app.buttons["New Chat"].firstMatch.exists {
+   let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
+   if back.exists { back.tap() }
+  }
+  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:10)); tab("Projects",app).tap()
   app.buttons["New Chat"].firstMatch.tap()
   XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5), "from Projects, New starts a project")
   let start=app.buttons["new-chat-start"]
   XCTAssertTrue(start.waitForExistence(timeout:5)); XCTAssertFalse(start.isEnabled, "no folder yet: Start waits")
-  let name=app.textFields["new-chat-name"]
-  XCTAssertTrue(name.waitForExistence(timeout:5)); name.tap(); name.typeText("Kite Shop\n")
+  let projectName=app.textFields["new-chat-name"]
+  XCTAssertTrue(projectName.waitForExistence(timeout:5)); projectName.tap(); projectName.typeText("Kite Shop\n")
   let browse=app.buttons["new-project-browse"]
   for _ in 0..<3 where !browse.isHittable { app.swipeUp() }
   browse.tap()
@@ -3012,11 +2959,20 @@ final class HomeNavTests: XCTestCase {
   capture("phone-new-project",app)
   start.tap()
   let opened=expectation(for:NSPredicate(format:"exists == false"),evaluatedWith:app.navigationBars["New Project"]); await fulfillment(of:[opened],timeout:10)
-  let (data,_)=try await URLSession.shared.data(from:URL(string:"http://127.0.0.1:\(fixturePort)/test/promotions")!)
-  let made=(try JSONSerialization.jsonObject(with:data) as? [String:Any])?["Loose chat"] as? [String:Any]
+  let (promoData,_)=try await URLSession.shared.data(from:URL(string:"http://127.0.0.1:\(fixturePort)/test/promotions")!)
+  let made=(try JSONSerialization.jsonObject(with:promoData) as? [String:Any])?["Loose chat"] as? [String:Any]
   XCTAssertEqual(made?["kind"] as? String,"project")
   XCTAssertEqual(made?["folder"] as? String,"/Users/fixture/Projects", "in the chosen folder")
   XCTAssertEqual(made?["newFolderName"] as? String,"Kite Shop", "a new subfolder named like the chat")
+ }
+ /// "Start in" in New Chat's sheet: Chats, each Studio, or New Project….
+ func pickPlace(_ label:String, _ app:XCUIApplication) {
+  let place=app.buttons["new-chat-place"]
+  for _ in 0..<3 where !place.waitForExistence(timeout:3) || !place.isHittable { app.swipeDown() }
+  place.tap()
+  let menuItem=app.collectionViews.buttons.matching(NSPredicate(format:"label == %@ AND identifier == ''", label)).firstMatch
+  let item=menuItem.waitForExistence(timeout:5) ? menuItem : app.buttons[label].firstMatch
+  XCTAssertTrue(item.waitForExistence(timeout:5), "Start in lists \(label)"); item.tap()
  }
  /// Comments on a PDF, as with the Mac's Image Review: from the page being read, tap a spot and
  /// drag a box, with a note for each, on two pages. Send sends the feedback to the session at
@@ -3478,24 +3434,6 @@ final class HomeNavTests: XCTestCase {
    "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
    "studio": "2A955822-AC32-5554-95DF-BB415831052F", "Crystal concept": "7AEBD7DD-A239-547D-A2E7-BD7CA3DC8E5E"][name]!
- }
- /// New Chat sits beside the page's title (a closed Duo puts the bar's buttons on its side rail);
- /// a tap on the title itself doesn't start a chat.
- @MainActor func testNewChatBesideTitle() async throws {
-  try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15)); tab("Activity",app).tap()
-  let title=app.staticTexts["Activity"].firstMatch, newChat=app.buttons["New Chat"].firstMatch
-  XCTAssertTrue(title.waitForExistence(timeout:5) && newChat.exists)
-  XCTAssertLessThan(abs(newChat.frame.midY-title.frame.midY), 12, "New Chat on the title's row")
-  XCTAssertGreaterThan(newChat.frame.midX, title.frame.midX, "after the name")
-  capture("new-chat-beside-title", app)
-  title.tap(); try await Task.sleep(for:.seconds(1))
-  XCTAssertFalse(app.navigationBars["New Chat"].exists, "tapping the title doesn't start a chat")
-  newChat.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5), "New Chat opens from its button")
  }
  /// Pending images in the mobile composer use desktop's compact horizontal attachment chip
  /// (`[thumb | name | pencil | xmark]`) instead of a tall square tile.

@@ -79,6 +79,15 @@ mktemp() {
 #   waits for the build slot.
 test_simulator() {
   local kind=$1 device_type=${2:-} runtime=${3:-} name udid state
+  # A batch runner (tests-for.sh --run) can keep one simulator booted across sequential
+  # mobile suites, exporting CHATTERBOX_REUSE_SIMULATOR=<udid> (and its kind). Reuse it
+  # directly without taking a nested simulator slot or shutting it down when this script exits.
+  if [[ -n "${CHATTERBOX_REUSE_SIMULATOR:-}" ]]; then
+    if [[ -z "${CHATTERBOX_REUSE_SIMULATOR_KIND:-}" || "${CHATTERBOX_REUSE_SIMULATOR_KIND}" == "$kind" ]]; then
+      printf '%s\n' "$CHATTERBOX_REUSE_SIMULATOR"
+      return 0
+    fi
+  fi
   case "$kind" in
     iphone) name='Chatterbox test iPhone'; : "${device_type:=com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro}" ;;
     ipad) name='Chatterbox test iPad'; : "${device_type:=com.apple.CoreSimulator.SimDeviceType.iPad-mini-A17-Pro}" ;;

@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 artifacts=$(mktemp -d /tmp/chatterbox-pdf-mac.XXXXXX)
@@ -9,6 +10,5 @@ export CHATTERBOX_HOST_DIR="$artifacts/host"
 # A free port of this run's own (test-hygiene.sh), so two runs never collide.
 export CHATTERBOX_COMPANION_PORT=$(free_port)
 mkdir -p "$CHATTERBOX_DATA_DIR"
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name 'ChatterboxApp.swift' > "$artifacts/files.txt"
-swiftc -I build/DerivedData/Build/Products/Debug build/DerivedData/Build/Products/Debug/SwiftTerm.o -framework AVKit -framework WebKit -framework PDFKit -D DEBUG -whole-module-optimization -Onone -o "$artifacts/test" @"$artifacts/files.txt" tests/companion-pdf/main.swift
+compile_mac_engine_test "$artifacts/test" tests/companion-pdf/main.swift
 "$artifacts/test"

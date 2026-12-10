@@ -1,9 +1,9 @@
 #!/bin/bash
 # Installing a newer host build hands off without stopping anything: see tests/host-handoff.
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source scripts/lib/source-list.sh
 task_dir=$(mktemp -d /tmp/chatterbox-host-upgrade.XXXXXX)
 export CHATTERBOX_DATA_DIR="$task_dir/data" CHATTERBOX_HOST_DIR="$task_dir/host"
 export CHATTERBOX_HOST_NOTIFY=0 CHATTERBOX_HOST_IDLE_SECONDS=2 CHATTERBOX_HOST_DETACHED_IDLE_SECONDS=1000
@@ -31,10 +31,7 @@ fi
 export CHATTERBOX_HOST_BINARY="$task_dir/new/ChatterboxHost.app/Contents/MacOS/ChatterboxHost"
 # Compiled before the old host starts: waiting for the build slot can take longer than the
 # old host's process lives.
-./scripts/runtime-sources.sh > "$task_dir/sources"
-check_source_list "$task_dir/sources"
-cp tests/host-handoff/main.swift "$task_dir/main.swift"
-swiftc -D CHATTERBOX_HEADLESS -whole-module-optimization -Onone -o "$task_dir/test" @"$task_dir/sources" "$task_dir/main.swift"
+compile_daemon_engine_test "$task_dir/test" tests/host-handoff/main.swift
 # The older build was written a day earlier.
 touch -t "$(date -v-1d +%Y%m%d%H%M)" "$OLD_HOST"
 "$OLD_HOST" > "$task_dir/old.log" 2>&1 &

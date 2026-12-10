@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 # Renders Home's Studios page against copies of your chats (read-only) and checks thread image thumbnails.
 # Usage: scripts/test-chat-switch-perf.sh [conversations dir]
 set -euo pipefail
@@ -24,12 +25,8 @@ for path in glob.glob(os.path.join(src, "*.json")):
         json.dump(r, out)
 PY
 cp "$source_dir/../Studios.json" "$CHATTERBOX_DATA_DIR/" 2>/dev/null || true
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$test_dir/files.txt"
 products=build/DerivedData/Build/Products/Debug
-[ -f "$products/SwiftTerm.o" ] || xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Debug \
   -derivedDataPath build/DerivedData build -quiet
-# -O, like the shipped app's hot paths; Debug-only code paths stay on via -D DEBUG.
-swiftc -I "$products" "$products/SwiftTerm.o" -framework AVKit -framework WebKit -framework PDFKit -D DEBUG -whole-module-optimization -O -o "$test_dir/test" \
-  @"$test_dir/files.txt" tests/home-thumbnails/main.swift
+compile_mac_engine_test "$test_dir/test" tests/home-thumbnails/main.swift
 mkdir -p "$HOME/Chatterbox/Screenshots/home-thumbnails"
 THUMB_OUT="$HOME/Chatterbox/Screenshots/home-thumbnails" "$test_dir/test"

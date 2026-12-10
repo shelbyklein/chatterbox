@@ -2,6 +2,7 @@
 # Tags on the Mac in daemon mode (tests/tags): toggleTag reaches the service, survives its
 # updates and a full list refresh, shows in allTags and redraws the sidebar; the service saves it.
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_dir=$(mktemp -d /tmp/chatterbox-test-tags.XXXXXX)
@@ -11,12 +12,9 @@ export CHATTERBOX_PREFERENCES_SUITE="com.shelbyklein.Chatterbox.tags-test.$RANDO
 export CHATTERBOX_COMPANION_PORT=0 CHATTERBOX_HOST_NOTIFY=0
 export CHATTERBOX_HOST_BINARY="$PWD/build/DerivedData/Build/Products/Debug/Chatterbox.app/Contents/Helpers/ChatterboxHost.app/Contents/MacOS/ChatterboxHost"
 products=build/DerivedData/Build/Products/Debug
-[[ -f "$products/SwiftTerm.o" ]] || { echo "Build first: xcodebuild -scheme Chatterbox -derivedDataPath build/DerivedData build" >&2; exit 1; }
 [[ -x build/runtime/chatterboxd ]] || scripts/build-chatterbox-daemon.sh
 mkdir -p "$CHATTERBOX_DATA_DIR"
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$task_dir/sources"
-swiftc -I "$products" "$products/SwiftTerm.o" -D DEBUG -whole-module-optimization -Onone \
-  -o "$products/tags-tests" @"$task_dir/sources" tests/tags/main.swift
+compile_mac_engine_test "$products/tags-tests" tests/tags/main.swift
 trap 'echo "Tags artifacts: $task_dir"; defaults delete "$CHATTERBOX_PREFERENCES_SUITE" >/dev/null 2>&1 || true' EXIT
 "$products/tags-tests" seed
 build/runtime/chatterboxd > "$task_dir/daemon.log" 2>&1 &

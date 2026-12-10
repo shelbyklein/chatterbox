@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 # Measures the main window's columns against copies of your saved chats (read-only; nothing is resumed).
 # Usage: scripts/test-split-layout.sh <chat UUID> [out dir]   (SPLIT_WIDTHS=1600,900 to choose widths)
 set -euo pipefail
@@ -19,10 +20,7 @@ mkdir -p "$CHATTERBOX_DATA_DIR/Conversations" "$out"
 /usr/bin/python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); r.pop("claudeHost",None); r.pop("codexHost",None); json.dump(r,open(sys.argv[2],"w"))' \
   "$source_dir/$chat.json" "$CHATTERBOX_DATA_DIR/Conversations/$chat.json"
 [ -f "$HOME/Library/Application Support/Chatterbox/Studios.json" ] && cp "$HOME/Library/Application Support/Chatterbox/Studios.json" "$CHATTERBOX_DATA_DIR/"
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$test_dir/files.txt"
 products=build/DerivedData/Build/Products/Debug
-[ -f "$products/SwiftTerm.o" ] || xcodebuild -scheme Chatterbox -derivedDataPath build/DerivedData build -quiet
-swiftc -I "$products" "$products/SwiftTerm.o" -D DEBUG -framework AVKit -framework WebKit -framework PDFKit \
-  -o "$test_dir/test" @"$test_dir/files.txt" tests/split-layout/main.swift
+compile_mac_engine_test "$test_dir/test" tests/split-layout/main.swift
 "$test_dir/test"
 cp "$test_dir"/*.png "$out/" 2>/dev/null || true

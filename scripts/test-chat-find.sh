@@ -1,5 +1,6 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
+source "$(dirname "$0")/lib/compile-engine-test.sh"
 # ⌘F search in a long chat, against copies of your chats (read-only).
 # Usage: scripts/test-chat-switch-perf.sh [conversations dir]
 set -euo pipefail
@@ -23,12 +24,8 @@ for path in glob.glob(os.path.join(src, "*.json")):
     with open(os.path.join(dst, os.path.basename(path)), "w") as out:
         json.dump(r, out)
 PY
-find -L Chatterbox ChatterboxRuntime Shared -name '*.swift' ! -name ChatterboxApp.swift > "$test_dir/files.txt"
 products=build/DerivedData/Build/Products/Debug
-[ -f "$products/SwiftTerm.o" ] || xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Debug \
   -derivedDataPath build/DerivedData build -quiet
-# -O, like the shipped app's hot paths; Debug-only code paths stay on via -D DEBUG.
-swiftc -I "$products" "$products/SwiftTerm.o" -framework AVKit -framework WebKit -framework PDFKit -D DEBUG -whole-module-optimization -O -o "$test_dir/test" \
-  @"$test_dir/files.txt" tests/chat-find/main.swift
+compile_mac_engine_test --release "$test_dir/test" tests/chat-find/main.swift
 mkdir -p "$HOME/Chatterbox/Screenshots/chat-find"
 FIND_OUT="$HOME/Chatterbox/Screenshots/chat-find/found.png" "$test_dir/test"
