@@ -1654,6 +1654,54 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let hadDelegations = desk.recordAgentRunEnded(agentID: archeryAgent.id, runSessionID: archeryRun.id, summary: "No changes.")
     try check(hadDelegations && desk.agent(id: archeryAgent.id)?.lastSummary == "4 delegated",
               "recordAgentRunEnded reports delegation count even when no Desk cards changed")
+
+    // Multi-scope Agent: assign multiple Studios and Projects to one Agent.
+    let multiProjectDir = FileManager.default.temporaryDirectory.appendingPathComponent("multi-scope-proj-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: multiProjectDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: multiProjectDir) }
+    let multiProjectChat = try model.newChat()
+    multiProjectChat.record.projectFolder = multiProjectDir.path
+    multiProjectChat.setTitle("Website Redesign")
+    let multiAgent = try desk.createAgent(.init(
+        name: "Multi Agent",
+        scopes: [
+            .init(kind: "studio", scopeID: archeryStudio.id.uuidString, label: archeryStudio.name),
+            .init(kind: "project", scopeID: multiProjectDir.path, label: multiProjectChat.projectName)
+        ]
+    ))
+    try check(multiAgent.effectiveScopes.count == 2
+              && multiAgent.displayScopeLabel == "\(archeryStudio.name) · +1"
+              && multiAgent.primaryScope?.scopeID == archeryStudio.id.uuidString,
+              "multi-scope Agent stores all assigned scopes with primary first and compact display label")
+    try check(desk.sessionMatchesAgent(archeryActive, agent: multiAgent)
+              && desk.sessionMatchesAgent(multiProjectChat, agent: multiAgent)
+              && !desk.sessionMatchesAgent(playcaseActive, agent: multiAgent),
+              "multi-scope Agent matches threads across all assigned Studios and Projects while excluding unassigned ones")
+    let multiToolParents = ToolScopes.agentParentScopes(for: multiAgent)
+    try check(multiToolParents == [.chatterbox, .studio(archeryStudio.id), .project(multiProjectDir.path)],
+              "ToolScopes.agentParentScopes inherits from every assigned Studio and Project")
+    let multiFilter = Companion.DeskTagFilter.forAgent(multiAgent)
+    try check(multiFilter.matches(archeryStudio.name)
+              && multiFilter.matches(multiProjectChat.projectName)
+              && !multiFilter.matches(playcase.name),
+              "DeskTagFilter.forAgent matches all assigned scopes for a multi-scope Agent")
+    // Updating multi-scope Agent to include PlayCase lets it match playcaseActive; empty scopes switches to General.
+    try desk.updateAgent(multiAgent.id, .init(scopes: [
+        .init(kind: "studio", scopeID: playcase.id.uuidString, label: playcase.name),
+        .init(kind: "project", scopeID: multiProjectDir.path, label: multiProjectChat.projectName)
+    ]))
+    if let updatedMulti = desk.agent(id: multiAgent.id) {
+        try check(desk.sessionMatchesAgent(playcaseActive, agent: updatedMulti)
+                  && desk.sessionMatchesAgent(multiProjectChat, agent: updatedMulti)
+                  && !desk.sessionMatchesAgent(archeryActive, agent: updatedMulti),
+                  "updateAgent replaces assigned scopes cleanly")
+    }
+    try desk.updateAgent(multiAgent.id, .init(scopes: []))
+    if let generalMulti = desk.agent(id: multiAgent.id) {
+        try check(generalMulti.isGeneralScope && generalMulti.scopeKind == "general" && generalMulti.displayScopeLabel == "General",
+                  "updateAgent with empty scopes switches Agent cleanly to General")
+    }
+    try desk.deleteAgent(multiAgent.id)
     desk.autoStartOverride = autoBeforeTrack
 
     // Dismissing individual Done cards and clearing the Done column (keeps archived sessions and source dedup).

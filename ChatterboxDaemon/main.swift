@@ -60,6 +60,9 @@ Task { @MainActor in
         // The always-on Desk: watchers, inbox and short Desk runs, while Settings has it on.
         DeskAgent.shared.start()
         // Per-Agent watchers (e.g. Archie watching Outlook Web and assigned USA Archery threads).
+        ToolScopes.agentParentScopesLookup = { id in
+            DeskStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
+        }
         AgentWatcherEngine.shared.agentsLookup = { DeskStore.shared.agents }
         AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
         AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
