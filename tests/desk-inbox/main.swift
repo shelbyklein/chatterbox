@@ -309,6 +309,109 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let reloadedPts = AgentWatcherCheckpoints.load(ptsFile)
     try check(reloadedPts.watchers[archieWatcher.id.uuidString]?.seenIDs == ["m1", "m2"]
               && reloadedPts.watchers[archieWatcher.id.uuidString]?.seeded == true, "watcher checkpoints round-trip cleanly")
+
+    // Assigned Threads Watcher: debouncing, running guard, archive immediacy, loop protection, lazy-seed timestamp diff, and prompt building.
+    var threadsWatcher = Companion.DeskAgentWatcher.defaultAssignedThreads(name: "USA Archery Threads")
+    threadsWatcher.ignoreSenders = ["Scratchpad"]
+    try check(threadsWatcher.kind == "assignedThreads" && threadsWatcher.intervalMinutes == 30 && threadsWatcher.smartFilter,
+              "defaultAssignedThreads configures 30m batched quiet-sync watcher")
+    try check(threadsWatcher.summaryLine == "Assigned Threads · Every 30m · Ask on follow-ups",
+              "assignedThreads summaryLine is human-readable")
+
+    let tBase = at(23, 10, 0)
+    let threadActiveID = UUID()
+    let threadBusyID = UUID()
+    let threadArchivedID = UUID()
+    let threadLoopID = UUID()
+    let threadIgnoredID = UUID()
+    let threadLazyID = UUID()
+
+    let oldUser = DisplayItem(kind: .user, timestamp: tBase.addingTimeInterval(-600), text: "Initial setup")
+    let oldReply = DisplayItem(kind: .assistant, timestamp: tBase.addingTimeInterval(-540), text: "Set up layout.", phase: .final)
+    let newUser = DisplayItem(kind: .user, timestamp: tBase.addingTimeInterval(60), text: "Swap in the new WIAWIS logo and export proof v3")
+    let newReply = DisplayItem(kind: .assistant, timestamp: tBase.addingTimeInterval(120), text: "Swapped the WIAWIS logo and exported the print-ready PDF.", phase: .final, made: ["/tmp/2027-Outdoor-Mag-v3.pdf"])
+
+    let selfTellUser = DisplayItem(kind: .user, timestamp: tBase.addingTimeInterval(60),
+                                   text: Prompts.sessionMessage(from: fakeAgent.name, id: fakeAgent.sessionID, hops: 1, text: "Nic sent a new logo."),
+                                   detail: "From \u{201C}\(fakeAgent.name)\u{201D}", automatic: true)
+    let selfTellReply = DisplayItem(kind: .assistant, timestamp: tBase.addingTimeInterval(90), text: "Got it, saved the note.", phase: .final)
+
+    let seedCheckpoints: [String: AgentWatcherCheckpoints.ThreadCheckpoint] = [
+        threadActiveID.uuidString: .init(lastSeenItemID: oldReply.id, lastItemCount: 2, archived: false, updatedAt: tBase),
+        threadBusyID.uuidString: .init(lastSeenItemID: oldReply.id, lastItemCount: 2, archived: false, updatedAt: tBase),
+        threadArchivedID.uuidString: .init(lastSeenItemID: oldReply.id, lastItemCount: 2, archived: false, updatedAt: tBase),
+        threadLoopID.uuidString: .init(lastSeenItemID: oldReply.id, lastItemCount: 2, archived: false, updatedAt: tBase),
+        threadIgnoredID.uuidString: .init(lastSeenItemID: oldReply.id, lastItemCount: 2, archived: false, updatedAt: tBase),
+        // Lazy-seeded thread (history wasn't loaded at seed time, so lastSeenItemID is nil).
+        threadLazyID.uuidString: .init(lastSeenItemID: nil, lastItemCount: 0, archived: false, updatedAt: tBase),
+    ]
+
+    let snapshots: [AgentThreadSnapshot] = [
+        AgentThreadSnapshot(id: threadActiveID, title: "2027 Outdoor Event Magazine", place: "USA Archery", taskID: UUID(),
+                            archived: false, running: false, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(120), items: [oldUser, oldReply, newUser, newReply]),
+        AgentThreadSnapshot(id: threadBusyID, title: "Pan Am Jerseys", place: "USA Archery",
+                            archived: false, running: true, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(120), items: [oldUser, oldReply, newUser]),
+        AgentThreadSnapshot(id: threadArchivedID, title: "JOAD Banner", place: "USA Archery",
+                            archived: true, running: false, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(150), items: [oldUser, oldReply]),
+        AgentThreadSnapshot(id: threadLoopID, title: "National Event Logos", place: "USA Archery",
+                            archived: false, running: false, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(90), items: [oldUser, oldReply, selfTellUser, selfTellReply]),
+        AgentThreadSnapshot(id: threadIgnoredID, title: "Scratchpad Ideas", place: "USA Archery",
+                            archived: false, running: false, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(90), items: [oldUser, oldReply, newUser, newReply]),
+        AgentThreadSnapshot(id: threadLazyID, title: "R3 Toolkit", place: "USA Archery",
+                            archived: false, running: false, waitingOnYou: false,
+                            updatedAt: tBase.addingTimeInterval(120), items: [oldUser, oldReply, newUser, newReply]),
+    ]
+
+    // 3 minutes after tBase (only 1 min after active thread's update): active/lazy threads debounce, archived emits immediately.
+    let earlyRun = AgentWatcherFilter.collectThreadDiffs(
+        agent: fakeAgent, watcher: threadsWatcher, snapshots: snapshots, checkpoints: seedCheckpoints,
+        now: tBase.addingTimeInterval(180), quietSeconds: 300
+    )
+    try check(earlyRun.diffs.count == 1 && earlyRun.diffs[0].sessionID == threadArchivedID && earlyRun.diffs[0].archivedNow,
+              "archived thread emits immediately while recently active threads debounce")
+    try check(earlyRun.updatedCheckpoints[threadActiveID.uuidString]?.lastSeenItemID == oldReply.id,
+              "debounced thread does not advance checkpoint prematurely")
+    try check(earlyRun.updatedCheckpoints[threadBusyID.uuidString]?.lastSeenItemID == oldReply.id,
+              "running thread does not advance checkpoint while mid-turn")
+
+    // 10 minutes after tBase: active + lazy threads settle; loop-only tell and ignored title stay silent.
+    let settledRun = AgentWatcherFilter.collectThreadDiffs(
+        agent: fakeAgent, watcher: threadsWatcher, snapshots: snapshots, checkpoints: earlyRun.updatedCheckpoints,
+        now: tBase.addingTimeInterval(600), quietSeconds: 300
+    )
+    let diffIDs = Set(settledRun.diffs.map(\.sessionID))
+    try check(diffIDs == [threadActiveID, threadLazyID],
+              "settled run emits active + lazy-seeded threads while skipping running, ignored, and self-tell loop threads")
+    let magDiff = settledRun.diffs.first { $0.sessionID == threadActiveID }
+    try check(magDiff?.lastUserPrompt?.contains("WIAWIS logo") == true
+              && magDiff?.lastAssistantReply?.contains("print-ready PDF") == true
+              && magDiff?.madeFiles == ["/tmp/2027-Outdoor-Mag-v3.pdf"],
+              "thread diff extracts compact prompt, outcome, and made files")
+    let lazyDiff = settledRun.diffs.first { $0.sessionID == threadLazyID }
+    try check(lazyDiff?.newTurnCount == 1 && lazyDiff?.lastUserPrompt?.contains("WIAWIS") == true,
+              "lazy-seeded checkpoint only diffs items newer than seed timestamp")
+    try check(settledRun.updatedCheckpoints[threadLoopID.uuidString]?.lastSeenItemID == selfTellReply.id,
+              "self-tell thread advances checkpoint cleanly so it never loops")
+
+    let threadPrompt = AgentWatcherFilter.buildThreadsPrompt(agent: fakeAgent, watcher: threadsWatcher, diffs: settledRun.diffs)
+    try check(threadPrompt.contains("2027 Outdoor Event Magazine") && threadPrompt.contains("2027-Outdoor-Mag-v3.pdf")
+              && threadPrompt.contains("[NO_ACTION]") && threadPrompt.contains("```actions"),
+              "threads prompt carries compact diffs, outputs, silent bookkeeping rule, and follow-up actions block")
+    try check(AgentWatcherFilter.isNoActionReply("[SYNCED]"), "[SYNCED] recognized as silent reply")
+
+    // Checkpoint persistence for threadCheckpoints.
+    var tPts = AgentWatcherCheckpoints()
+    tPts.watchers[threadsWatcher.id.uuidString] = .init(seeded: true, threadCheckpoints: settledRun.updatedCheckpoints, lastCheckedAt: tBase)
+    let tPtsFile = root.appendingPathComponent("Desk/agent-thread-watcher-checkpoints.json")
+    tPts.save(tPtsFile)
+    let reloadedTPts = AgentWatcherCheckpoints.load(tPtsFile)
+    try check(reloadedTPts.watchers[threadsWatcher.id.uuidString]?.threadCheckpoints?[threadActiveID.uuidString]?.lastSeenItemID == newReply.id,
+              "threadCheckpoints round-trip cleanly to disk")
     print("ALL PASS")
 }
 MainActor.assumeIsolated {

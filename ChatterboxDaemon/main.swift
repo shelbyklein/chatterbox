@@ -59,9 +59,10 @@ Task { @MainActor in
         GeminiUsage.shared.start()
         // The always-on Desk: watchers, inbox and short Desk runs, while Settings has it on.
         DeskAgent.shared.start()
-        // Per-Agent watchers (e.g. Archie watching Outlook Web in Agent Browser with smart filtering).
+        // Per-Agent watchers (e.g. Archie watching Outlook Web and assigned USA Archery threads).
         AgentWatcherEngine.shared.agentsLookup = { DeskStore.shared.agents }
         AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
+        AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
         AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
         AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
         AgentWatcherEngine.shared.start()
