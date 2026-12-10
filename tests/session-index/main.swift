@@ -55,9 +55,10 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
         _ = model.pinnedThreads
     }
     let elapsed = Date().timeIntervalSince(started)
-    // Sidechats show inside their parent's card (showsInsideParentCard), so a family drawn is
-    // the project and its worktrees.
-    check(families == 20 * (300 + 60), "families cover every project and worktree once per pass (\(families / 20))")
+    // Sidechats and worktrees show inside their parent's card (showsInsideParentCard), so each
+    // project draws as one top-level family card with its worktrees inside childChats.
+    check(families == 20 * 300, "families cover every top-level project once per pass (\(families / 20))")
+    check(model.childChats(of: projects[0]).contains { $0.record.worktreeBranch == "b0" }, "a project's worktree shows inside its childChats")
     check(model.sessionIndexRebuilds == rebuilt, "drawing 6000 families didn't rebuild the index (rebuilds: \(model.sessionIndexRebuilds))")
     print("INFO 6000 families in \(Int(elapsed * 1000)) ms")
     check(elapsed < 2, "6000 families take under 2 s")
@@ -85,7 +86,7 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) {
     check(model.pinnedThreads.map(\.id) == [projects[3].id], "an archived pinned thread drops out")
     check(model.showsInsideParentCard(fresh) && !model.hasVisibleSidechatParent(projects[2]), "parent lookups answer from the index")
     let groups = HomeThreads.groups(model)
-    check(groups.first?.id == "projects" && groups.first!.threads.count >= 300, "Home's groups draw from the same index (\(groups.first!.threads.count) project threads)")
+    check(groups.first?.id == "projects" && groups.first!.threads.count == 299, "Home's groups draw from the same index (\(groups.first!.threads.count) project threads)")
     print("All session index checks passed.")
 }
 Task { @MainActor in do { try run(); exit(0) } catch { print("FAIL \(error)"); exit(1) } }

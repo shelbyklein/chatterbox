@@ -252,7 +252,7 @@ def summary(name,line,branch=None,waiting=False):
  if BRIEFS.get(name):s['brief']=BRIEFS[name]
  s['canPromote']=name=='Loose chat' and name not in PROMOTIONS
  if name in PROMOTIONS and PROMOTIONS[name]['kind']=='project':s['project']='Promoted project'
- if branch:s['worktreeBranch']=branch
+ if branch:s['worktreeBranch']=branch;s['worktreeOf']=cid('Chatterbox')
  if name in RUNNING:s['isRunning']=True;s['turnStartedAt']=STARTED
  # Pinned on the Mac, in this order.
  if name in PINNED:s['pinnedRank']=PINNED.index(name)

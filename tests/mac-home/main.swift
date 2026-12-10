@@ -94,11 +94,13 @@ app.setActivationPolicy(.accessory)
     try await click(NSPoint(x:77,y:30))
     precondition(UserDefaults.standard.bool(forKey:"macProjectsSidebarCards"),"Native Cards segment failed")
     setenv("CHATTERBOX_TEST_SIDEBAR_ONLY","230",1)
+    MacHomeDebug.childRows=[:]
     try await render(AnyView(ContentView()),230,900,"sidebar-cards")
-    for thread in [parent,other,branch] {   // standalone chats live on the Chats page; sidechats inside their parent card
+    for thread in [parent,other] {   // standalone chats live on the Chats page; sidechats and worktrees inside their parent card
         guard let frame=MacHomeDebug.cards[thread.id] else {fatalError("Missing visible sidebar card \(thread.title) of \(MacHomeDebug.cards.count)")}
         precondition(frame.minX>=globalOrigin.x && frame.maxX<=globalOrigin.x+230,"Clipped sidebar card")
     }
+    precondition(MacHomeDebug.cards[branch.id]==nil && MacHomeDebug.childRows[branch.id] != nil, "Worktree nests inside its parent project's card")
     try await render(AnyView(DesktopOverviewControls().padding(12)),280,60,"controls-persisted")
     try await click(NSPoint(x:33,y:30))
     precondition(!UserDefaults.standard.bool(forKey:"macProjectsSidebarCards"),"Native List segment failed")
@@ -149,16 +151,26 @@ app.setActivationPolicy(.accessory)
     TemporaryRowActions.forceHover=false
     precondition(SidebarDebug.rowActions[side.id] != nil && SidebarDebug.rowActions[parent.id] == nil, "a temporary session's row offers Archive and Delete")
     if let actions=SidebarDebug.rowActions[side.id], let row=SidebarDebug.rows[side.id] { precondition(row.insetBy(dx:-1,dy:-1).contains(actions), "inside its row, at the right") }
-    // Cards: the same three inside the front thread's card, then Show more.
+    // Cards: worktree, sidechat, and work threads inside the front thread's card (three shown, then Show more).
+    branch.record.createdAt=Date().addingTimeInterval(-10); branch.record.updatedAt=branch.record.createdAt
     UserDefaults.standard.set(true, forKey: "macProjectsSidebarCards")
     FamilyExpansion.shared.ids=[]; MacHomeDebug.childRows=[:]; MacHomeDebug.familyToggles=[:]
     try await render(AnyView(ContentView()),300,900,"mac-cards-family")
-    precondition(MacHomeDebug.cards[parent.id] != nil && works.allSatisfy { MacHomeDebug.cards[$0.id]==nil }, "no card of their own")
-    precondition(Set(MacHomeDebug.childRows.keys)==Set([side.id,works[0].id,works[4].id]) && MacHomeDebug.familyToggles[parent.id] != nil,
-                 "three children in the card, then Show more: \(MacHomeDebug.childRows.count)")
+    precondition(MacHomeDebug.cards[parent.id] != nil && MacHomeDebug.cards[branch.id] == nil && works.allSatisfy { MacHomeDebug.cards[$0.id]==nil }, "no card of their own")
+    precondition(Set(MacHomeDebug.childRows.keys)==Set([branch.id,side.id,works[4].id]) && MacHomeDebug.familyToggles[parent.id] != nil,
+                 "three children in the card (including worktree and working thread), then Show more: \(MacHomeDebug.childRows.count)")
     try await click(point(MacHomeDebug.familyToggles[parent.id]!))
     try await Task.sleep(for:.milliseconds(400)); try snapshot("mac-cards-family-expanded")
-    precondition(Set(works.map(\.id)).isSubset(of: Set(MacHomeDebug.childRows.keys)), "all of them once expanded")
+    precondition(Set([branch.id,side.id] + works.map(\.id)).isSubset(of: Set(MacHomeDebug.childRows.keys)), "all of them once expanded")
+    // Activity sidebar cards: working worktree, working work thread, and waiting work thread all nest inside Chatterbox's card.
+    branch.isRunning=true
+    works[1].record.items.append(DisplayItem(kind:.questions,text:"Which layout?",approvalState:.pending))
+    MacHomeDebug.childRows=[:]
+    try await render(AnyView(ActivitySidebar(search: "", cards: true, menu: { _ in AnyView(EmptyView()) }).frame(width:300,height:500).background(Color(nsColor:.windowBackgroundColor))),300,500,"mac-activity-family-cards")
+    precondition(MacHomeDebug.childRows[branch.id] != nil && MacHomeDebug.childRows[works[4].id] != nil && MacHomeDebug.childRows[works[1].id] != nil,
+                 "Activity nests working worktree, working work thread, and waiting work thread inside their parent card")
+    branch.isRunning=false
+    works[1].record.items.removeLast()
     UserDefaults.standard.set(false, forKey: "macProjectsSidebarCards")
     // One waiting on you surfaces in Activity as its front thread's row, not its own.
     works[1].record.items.append(DisplayItem(kind:.questions,text:"Which layout?",approvalState:.pending))

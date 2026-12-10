@@ -1909,57 +1909,63 @@ final class HomeNavTests: XCTestCase {
   // Cards: a session's work threads and sidequests are icons in its card, which takes one
   // column like the others (Shelby, 2026-11-21).
   let family=app.descendants(matching:.any)["family-"+uuid("Chatterbox")]
-  XCTAssertTrue(family.waitForExistence(timeout:15), "Chatterbox and its work threads are one card")
+  XCTAssertTrue(family.waitForExistence(timeout:15), "Chatterbox and its worktree and work threads are one card")
   func icon(_ id:String) -> XCUIElement { app.buttons["sidequest-icon-"+id] }
   let front=app.buttons["chat-"+uuid("Chatterbox")]
   XCTAssertTrue(front.exists)
-  for id in [columnsID, tabsID, sync, docs, icons] {
-   XCTAssertTrue(icon(id).exists, "\(id) is an icon in the card")
+  let optimizationID=uuid("optimization")
+  for id in [optimizationID, columnsID, tabsID, sync, docs, icons] {
+   XCTAssertTrue(icon(id).exists, "\(id) is a child row in the card")
    XCTAssertTrue(family.frame.insetBy(dx:-1, dy:-1).contains(icon(id).frame), "\(id) is inside the Chatterbox card")
-   XCTAssertLessThan(icon(id).frame.width, 60, "a small icon, not a row")
   }
+  XCTAssertTrue(icon(optimizationID).label.hasPrefix("Worktree"), icon(optimizationID).label)
   XCTAssertTrue(icon(columnsID).label.hasPrefix("Work thread"), icon(columnsID).label)
   // A child working counts as the whole family working (Shelby, 2026-11-23).
   XCTAssertTrue(icon(columnsID).label.contains("working"), "a work thread is working: \(icon(columnsID).label)")
   XCTAssertTrue(front.label.contains("Working"), "so its front thread's card shows working: \(front.label)")
-  let optimization=app.buttons["chat-"+uuid("optimization")]
-  XCTAssertTrue(optimization.exists)
-  XCTAssertLessThan(family.frame.width, optimization.frame.width * 1.2, "the family card is one column wide")
-  // SDHQ's sidequest is an icon inside SDHQ's card.
+  let galley=app.buttons["chat-"+uuid("Galley")]
+  if !galley.exists { app.swipeUp() }
+  XCTAssertTrue(galley.waitForExistence(timeout:5))
+  XCTAssertLessThan(family.frame.width, galley.frame.width * 1.2, "the family card is one column wide")
+  // SDHQ's sidequest is nested inside SDHQ's card.
   let sdhqFamily=app.descendants(matching:.any)["family-"+uuid("SDHQ")]
   let quest=icon("975B1769-F8EA-59E2-A601-B40A492D19FA")
   if !sdhqFamily.exists { app.swipeUp() }
   XCTAssertTrue(sdhqFamily.waitForExistence(timeout:5) && quest.exists, "SDHQ and its sidequest are one card")
   XCTAssertTrue(sdhqFamily.frame.insetBy(dx:-1, dy:-1).contains(quest.frame), "the sidequest is inside SDHQ's card")
   tab("Activity",app).tap()
-  // Activity shows a waiting work thread under its front thread's name.
-  let needs=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@", "Needs you: Chatterbox · needs you in Highlights sync")).firstMatch
-  XCTAssertTrue(needs.exists, "a work thread waiting on you shows as its front thread's row")
-  XCTAssertFalse(app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS %@", "Desk board columns")).matching(NSPredicate(format:"label BEGINSWITH %@", "Working")).firstMatch.exists,
-                 "a working work thread isn't in Activity")
+  // Activity nests both the waiting and working work threads inside Chatterbox's family card.
+  let activityFamily=app.descendants(matching:.any)["activity-family-"+uuid("Chatterbox")]
+  XCTAssertTrue(activityFamily.waitForExistence(timeout:8), "Chatterbox's work threads nest inside its Activity family card")
+  let syncPill=app.buttons["chat-"+sync], columnsPill=app.buttons["chat-"+columnsID]
+  XCTAssertTrue(syncPill.exists && columnsPill.exists, "waiting and working work threads appear inside the Activity family card")
+  XCTAssertTrue(activityFamily.frame.insetBy(dx:-1, dy:-1).contains(syncPill.frame) && activityFamily.frame.insetBy(dx:-1, dy:-1).contains(columnsPill.frame),
+                "both work thread pills sit inside Chatterbox's Activity card")
+  capture("phone-activity-nested-work", app)
   tab("Projects",app).tap()
   capture("phone-projects-nested", app)
-  // An icon shows its title, with Open.
+  // Tapping a nested row shows its title, with Open.
   for _ in 0..<3 where !icon(columnsID).isHittable { app.swipeDown() }
   icon(columnsID).tap()
-  XCTAssertTrue(app.buttons["sidequest-open"].waitForExistence(timeout:5), "tapping an icon shows it, with Open")
+  XCTAssertTrue(app.buttons["sidequest-open"].waitForExistence(timeout:5), "tapping a nested row shows it, with Open")
   app.buttons["sidequest-open"].tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Desk board columns."].waitForExistence(timeout:10), "Open opens its work thread")
   app.terminate()
-  // List mode: each family a card of its own; the work threads inside Chatterbox's, three until Show more.
+  // List mode: each family a card of its own; worktree + work threads inside Chatterbox's, three until Show more.
   app=launch(cards:false)
-  let frontRow=app.buttons["chat-"+uuid("Chatterbox")], columnsRow=app.buttons["chat-"+columnsID], optimizationRow=app.buttons["chat-"+uuid("optimization")]
-  XCTAssertTrue(frontRow.waitForExistence(timeout:15) && columnsRow.exists && optimizationRow.exists)
+  let frontRow=app.buttons["chat-"+uuid("Chatterbox")], columnsRow=app.buttons["chat-"+columnsID], sdhqRow=app.buttons["chat-"+uuid("SDHQ")]
+  XCTAssertTrue(frontRow.waitForExistence(timeout:15) && columnsRow.exists && sdhqRow.exists)
   XCTAssertFalse(app.buttons["chat-"+docs].exists, "three until Show more in list mode too")
   let listMore=app.buttons["family-toggle-"+uuid("Chatterbox")]
-  XCTAssertTrue(listMore.exists && listMore.label == "Show 2 more")
+  XCTAssertTrue(listMore.exists && listMore.label == "Show 3 more", "worktree + 5 work threads = 6 children, 3 shown + 3 more: \(listMore.label)")
   XCTAssertGreaterThan(columnsRow.frame.minY, frontRow.frame.maxY - 1, "under its front thread")
   // List expands button hit areas through row insets. Adjacent targets may touch;
   // check they do not overlap. The native capture verifies the visible card gap.
-  XCTAssertGreaterThanOrEqual(optimizationRow.frame.minY, listMore.frame.maxY, "the next family's tap target doesn't overlap Show more")
+  XCTAssertGreaterThanOrEqual(sdhqRow.frame.minY, listMore.frame.maxY, "the next family's tap target doesn't overlap Show more")
   capture("phone-projects-list-cards", app)
   listMore.tap()
   XCTAssertTrue(app.buttons["chat-"+docs].waitForExistence(timeout:3), "Show more in list mode")
+  XCTAssertTrue(app.buttons["chat-"+optimizationID].exists, "worktree shows inside Chatterbox's list family")
   capture("phone-projects-list-cards-expanded", app)
  }
  /// Work threads (plans/work-threads.md): a front thread's Work strip lists its work threads with
@@ -2417,10 +2423,9 @@ final class HomeNavTests: XCTestCase {
   for _ in 0..<3 where !sdhqFamily.exists { app.swipeUp() }
   XCTAssertTrue(sdhqFamily.waitForExistence(timeout:5) && quest.exists, "a sidequest sits in its session's Activity card")
   XCTAssertTrue(sdhqFamily.frame.insetBy(dx:-1,dy:-1).contains(quest.frame), "inside SDHQ's card")
-  XCTAssertLessThan(quest.frame.width,60,"a sidequest is a small icon, not a row")
   let spinner=app.descendants(matching:.any)["quest-working-975B1769-F8EA-59E2-A601-B40A492D19FA"]
-  XCTAssertTrue(spinner.exists, "a working sidequest shows a spinner on its icon")
-  XCTAssertGreaterThan(spinner.frame.midX, quest.frame.midX, "in its top right corner"); XCTAssertLessThan(spinner.frame.midY, quest.frame.midY)
+  XCTAssertTrue(spinner.exists, "a working sidequest shows a spinner on its row")
+  XCTAssertGreaterThan(spinner.frame.midX, quest.frame.midX, "on its trailing edge")
   // Its card takes one column, like the others (Shelby, 2026-11-21).
   XCTAssertLessThan(sdhqFamily.frame.width, working.frame.width+2, "the family card is one column wide, not both")
   capture("activity-sidequest-family",app)
