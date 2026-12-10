@@ -184,6 +184,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let sameWork = Companion.DeskThread(id: plan.id, title: "Mac Desk page", detail: "Add the Desk as Home's first page", settings: "Claude · Opus 5.5 · High",
                                         updatedAt: now.addingTimeInterval(-300), isRunning: true, match: "clear")
     let similar = Companion.DeskThread(id: sdhq.id, title: "Menu refresh", settings: "Codex · GPT-6.1-Sol", updatedAt: now.addingTimeInterval(-900), isRunning: false, match: "possible")
+    let otherSession = Companion.DeskThread(id: UUID(), title: "2027 Outdoor Event Magazine", detail: "WIAWIS spread layout", settings: "Gemini · Gemini 4 Neon", updatedAt: now.addingTimeInterval(-7200), isRunning: false, match: "other")
     // `chat`: as that session would run with the picks (its own model: the same work's Opus at High,
     // the similar one's GPT-6.1-Sol); else a new session's.
     func options(_ picks: Companion.SettingsRequest, chat: UUID? = nil) -> Companion.ChatOptions {
@@ -297,7 +298,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
         case "threads":
             if body["all"]?.bool == true {
                 var carrying = sameWork; carrying.task = "Desk page"; carrying.match = "clear"
-                return try JSON.value(id == badge.id ? [carrying, similar] : [Companion.DeskThread]())
+                return try JSON.value(id == badge.id ? [carrying, similar, otherSession] : [Companion.DeskThread]())
             }
             return try JSON.value(id == badge.id ? [sameWork, similar] : [Companion.DeskThread]())
         case "options":
@@ -661,11 +662,20 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
         _ = model.insertSession(started)
     }
     let step = DeskStartStep(request: badge, desk: desk)
-    try await render(AnyView(DeskStartPopover(step: step) {}.background(Color(nsColor: .windowBackgroundColor))), 400, 400, "desk-start-continue")
+    try await render(AnyView(DeskStartPopover(step: step) {}.background(Color(nsColor: .windowBackgroundColor))), 400, 440, "desk-start-continue")
     let asked = sent.last { $0["action"]?.string == "threads" }
     check(asked?["id"]?.string == badge.id.uuidString && (try? asked?["place"]?.decode(Companion.DeskPlace.self)) == geekify, "the step asks for threads in the place chosen")
     check((try? sent.last { $0["action"]?.string == "options" }?["place"]?.decode(Companion.DeskPlace.self)) == geekify, "and a new session's options there")
+    check(frame("startThreadSearch") != nil, "Start popover shows a session search box")
     check(frame("thread:\(sameWork.id)") != nil && frame("thread:\(similar.id)") != nil && frame("thread:new") != nil, "Continue in each session like the work, and New session")
+    check(!step.visibleThreads.contains { $0.id == otherSession.id }, "non-matching sessions stay hidden until searched")
+    step.threadSearch = "Outdoor"
+    check(step.visibleThreads.map(\.id) == [otherSession.id], "searching finds sessions outside the top matches")
+    await step.choose(otherSession.id)
+    step.threadSearch = ""
+    check(step.visibleThreads.first?.id == otherSession.id, "clearing search keeps a session picked from search visible")
+    await step.choose(sameWork.id)
+    try await Task.sleep(for: .milliseconds(150))
     check(step.continuing == sameWork.id && frame("startProvider") != nil && frame("startModel") != nil && frame("startEffort") != nil
           && step.options?.model == "opus" && step.options?.effort == "high", "a clear match is chosen; the model row shows its own model and effort")
     check(sent.last { $0["action"]?.string == "options" }?["chat"]?.string == sameWork.id.uuidString, "asked for as that session runs")
@@ -693,7 +703,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     // Continue on another model: picked here, it stays when the choice changes, and goes with start.
     service.incoming.insert(badge, at: 1); desk.load(service)
     let switchStep = DeskStartStep(request: badge, desk: desk)
-    try await render(AnyView(DeskStartPopover(step: switchStep) {}.background(Color(nsColor: .windowBackgroundColor))), 400, 470, "desk-start-continue-model")
+    try await render(AnyView(DeskStartPopover(step: switchStep) {}.background(Color(nsColor: .windowBackgroundColor))), 400, 510, "desk-start-continue-model")
     check(switchStep.continuing == sameWork.id && switchStep.options?.model == "opus", "continuing: its own model first")
     await switchStep.pick(switchStep.change(picking: "gpt-6.1-sol", of: "codex"))
     check(switchStep.blocked && switchStep.continueNote?.contains("working now") == true, "another agent for a session that's working: waits, Continue off")
