@@ -122,6 +122,52 @@ do {
     print("Finder: \(finder.name); promised: \(promised.name); design: \(artwork.name); image data: \(droppedImage.name)")
     #endif
 
+    #if !BASELINE
+    // Inline (Gemini) copies: a big, busy screenshot with transparency, the kind that once
+    // made a 120 MB prompt, becomes a small JPEG; a small picture goes as it is.
+    let big = originals.appendingPathComponent("Busy screenshot.png")
+    do {
+        let width = 3000, height = 2000
+        // Per-pixel noise (PNG can't compress it), fully transparent down the left 400 px.
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        var seed: UInt64 = 42
+        for y in 0..<height {
+            for x in 400..<width {
+                seed = seed &* 6364136223846793005 &+ 1442695040888963407
+                let i = (y * width + x) * 4
+                pixels[i] = UInt8(truncatingIfNeeded: seed >> 24)
+                pixels[i + 1] = UInt8(truncatingIfNeeded: seed >> 32)
+                pixels[i + 2] = UInt8(truncatingIfNeeded: seed >> 40)
+                pixels[i + 3] = 255
+            }
+        }
+        let context = CGContext(data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let destination = CGImageDestinationCreateWithURL(big as CFURL, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        try check(CGImageDestinationFinalize(destination), "write busy screenshot")
+    }
+    let bigSize = try Data(contentsOf: big).count
+    try check(bigSize > Attachments.inlineImageBytes, "busy screenshot should start too large (\(bigSize) bytes)")
+    let bigAttachment = Attachment(name: "Busy screenshot.png", path: big.path, mediaType: "image/png", kind: .image)
+    guard let inlined = Attachments.inlineImage(bigAttachment) else { throw TestFailure(description: "inline copy of busy screenshot failed") }
+    try check(inlined.mediaType == "image/jpeg", "inline copy should be JPEG, got \(inlined.mediaType)")
+    try check(inlined.data.count <= Attachments.inlineImageBytes, "inline copy too large: \(inlined.data.count) bytes")
+    let inlinedSource = CGImageSourceCreateWithData(inlined.data as CFData, nil)!
+    let inlinedProps = CGImageSourceCopyPropertiesAtIndex(inlinedSource, 0, nil) as! [CFString: Any]
+    let inlinedEdge = max(inlinedProps[kCGImagePropertyPixelWidth] as! Int, inlinedProps[kCGImagePropertyPixelHeight] as! Int)
+    try check(inlinedEdge == Attachments.inlineImageEdge, "inline copy edge \(inlinedEdge)")
+    let pixel = CGImageSourceCreateImageAtIndex(inlinedSource, 0, nil)!.cropping(to: CGRect(x: 10, y: 10, width: 1, height: 1))!
+    let probe = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    probe.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    let rgb = probe.data!.assumingMemoryBound(to: UInt8.self)
+    try check(rgb[0] > 240 && rgb[1] > 240 && rgb[2] > 240, "transparent area should flatten to white, got \(rgb[0]),\(rgb[1]),\(rgb[2])")
+    let small = Attachment(name: "Proof v1.2.png", path: png.path, mediaType: "image/png", kind: .image)
+    try check(Attachments.inlineImage(small)?.data == pngBytes, "small picture should inline unchanged")
+    print("Inline: \(bigSize) byte screenshot -> \(inlined.data.count) byte JPEG at \(inlinedEdge) px")
+    #endif
+
     try check(Data(contentsOf: jpg) == jpgBytes && Data(contentsOf: png) == pngBytes
               && Data(contentsOf: tiff) == tiffBytes, "original files changed")
     print("PASS: original filenames survive URL, promised-file and image-data drops; extensions, conversion, storage safety and source bytes verified.")

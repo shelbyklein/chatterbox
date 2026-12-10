@@ -81,3 +81,4 @@ Core/ChatterboxRuntime/ConversationIndex.swift    test-lazy-daemon-startup.sh
 ChatterboxRuntime/ConversationRuntime.swift       test-lazy-daemon-startup.sh
 ChatterboxRuntime/ConversationIndex.swift         test-lazy-daemon-startup.sh
 Core/Chatterbox/Views/ChatView.swift  test-queued-tray.sh
+Chatterbox/Support/HostProtocol.swift test-host-frames.sh test-host-handoff.sh
