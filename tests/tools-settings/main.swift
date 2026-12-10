@@ -66,14 +66,25 @@ app.setActivationPolicy(.accessory)
         popover.orderOut(nil);window.orderOut(nil)
     }
     for backend in [Backend.claude,.codex] {try await openTools(backend,"button-"+backend.rawValue)}
-    try await shot(ToolsSettingsView().environment(model),NSSize(width:760,height:900),"chatterbox.png",root)
-    try await shot(ToolsSheet.project(folder,name:"SDHQ").environment(model),NSSize(width:680,height:900),"project.png",root)
-    // Each Studio has its own level: its Tools sheet, and a Studio chat's summary names it.
-    let brandStudio=Studio(name:"Brand",folder:root+"/studio");try fm.createDirectory(atPath:brandStudio.folder,withIntermediateDirectories:true)
+    // Populate Studios, Projects, Chats, and a SkillLibrary pack so Settings → Tools renders all segmentations.
+    let libPack = root + "/SkillLibrary/print-editorial"
+    for sk in ["indesign-proof-notes", "concept-to-indesign"] {
+        try fm.createDirectory(atPath: libPack + "/\(sk)", withIntermediateDirectories: true)
+        try "---\nname: \(sk)\ndescription: \(sk)\n---\n".write(toFile: libPack + "/\(sk)/SKILL.md", atomically: true, encoding: .utf8)
+    }
+    let brandStudio=Studio(name:"USA Archery",folder:root+"/studio");try fm.createDirectory(atPath:brandStudio.folder,withIntermediateDirectories:true)
     model.studios=[brandStudio]
-    try await shot(ToolsSheet.studio(brandStudio).environment(model),NSSize(width:680,height:900),"studio.png",root)
-    // An Agent has its own level layered over its Studio (and Chatterbox-wide).
     let archie=Companion.DeskAgent(id:UUID(),name:"Archie",scopeKind:"studio",scopeID:brandStudio.id.uuidString,scopeLabel:brandStudio.name,sessionID:UUID(),enabled:true)
+    var generalRec=ConversationRecord(model:"default",effort:"",personality:.neutral);generalRec.title="Quick brainstorm"
+    _=model.insertSession(generalRec)
+    var enrichedSets = ToolScopes.load()
+    enrichedSets[ToolScope.studio(brandStudio.id).key] = ToolSet(servers:[ToolServer(name:"vispix",kind:.url,url:"https://mcp.vispix.dev/mcp")], skillFolders:[libPack])
+    enrichedSets[ToolScope.agent(archie.id).key] = ToolSet(off:[ToolKey.skill("concept-to-indesign")])
+    try ToolScopes.save(enrichedSets)
+    AppPreferences.defaults.set(ToolScope.studio(brandStudio.id).key, forKey: "toolsSettingsScope")
+    try await shot(ToolsSettingsView().environment(model),NSSize(width:840,height:900),"chatterbox.png",root)
+    try await shot(ToolsSheet.project(folder,name:"SDHQ").environment(model),NSSize(width:680,height:900),"project.png",root)
+    try await shot(ToolsSheet.studio(brandStudio).environment(model),NSSize(width:680,height:900),"studio.png",root)
     try await shot(ToolsSheet.agent(archie,folder:brandStudio.folder).environment(model),NSSize(width:680,height:900),"agent.png",root)
     var studioRecord=ConversationRecord(model:"default",effort:"",personality:.neutral);studioRecord.studioID=brandStudio.id
     try await shot(SessionToolsSummary(session:model.insertSession(studioRecord)).padding(16).frame(width:320).environment(model),NSSize(width:320,height:360),"popover-studio.png",root)

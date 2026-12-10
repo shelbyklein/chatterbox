@@ -207,8 +207,8 @@ func digest(_ path:String) -> String {
         ),
     ])
     let archieEffective = ToolScopes.effective(for: archieChat)
-    try check(ToolScopes.scopes(for: archieChat) == [.chatterbox, .studio(st.studioID!), .agent(agentID)],
-              "an Agent chat layers Chatterbox → Studio → Agent")
+    try check(ToolScopes.scopes(for: archieChat) == [.chatterbox, .studio(st.studioID!), .agent(agentID), .chat(archieChat.id)],
+              "an Agent chat layers Chatterbox → Studio → Agent → Chat")
     try check(Set(archieEffective.servers.map(\.name)) == ["linear", "outlook"],
               "an Agent inherits parent scopes, can turn off a Studio server, and can re-enable a server turned off above")
     try check(!archieEffective.isOff(ToolKey.skill("archery-email")) && archieEffective.isOff(ToolKey.skill("impeccable")),
@@ -228,6 +228,23 @@ func digest(_ path:String) -> String {
     updatedSets[ToolScope.agent(agentID).key]?.servers.removeAll()
     try ToolScopes.save(updatedSets)
     try check(ToolScopes.fingerprint(for: archieChat) != agentKey1, "Agent tool changes update the session fingerprint")
+
+    // T9: Standalone Chats baseline (.chats) + per-chat (.chat(id)) overrides + SkillLibrary discovery
+    let libPack = RuntimePaths.data.appendingPathComponent("SkillLibrary/dev/dev-plan", isDirectory: true)
+    try fm.createDirectory(at: libPack, withIntermediateDirectories: true)
+    try "---\nname: dev-plan\ndescription: plan\n---\n".write(toFile: libPack.path + "/SKILL.md", atomically: true, encoding: .utf8)
+    let packs = ToolScopes.skillLibraryPacks()
+    try check(packs.count == 1 && packs[0].name == "dev" && packs[0].skillCount == 1, "SkillLibrary packs are discovered with skill counts")
+    let standaloneNote = ToolServer(name: "notes", kind: .url, url: "https://mcp.notes.example/mcp")
+    let chatOnly = ToolServer(name: "scratch", kind: .url, url: "https://mcp.scratch.example/mcp")
+    try ToolScopes.save([
+        "chatterbox": ToolSet(servers: [linear]),
+        "chats": ToolSet(servers: [standaloneNote]),
+        ToolScope.chat(plain.id).key: ToolSet(servers: [chatOnly], off: [ToolKey.server("linear")]),
+    ])
+    let plainEffective = ToolScopes.effective(for: plain)
+    try check(ToolScopes.scopes(for: plain) == [.chatterbox, .chats, .chat(plain.id)], "a standalone chat layers Chatterbox → All Chats → Chat")
+    try check(Set(plainEffective.servers.map(\.name)) == ["notes", "scratch"], "standalone chat inherits All Chats and applies its own per-chat overrides")
 
     try check(digest(home)+digest(project)==before,"the agents' own config files are untouched")
     for s in runtime.sessions {s.shutdown()};try runtime.flush()
