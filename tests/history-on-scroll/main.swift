@@ -90,6 +90,18 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     let paging = TranscriptPaging(showThinking: false, groupSteps: true, isRunning: false)
     let aligned = paging.turnAlignedInitialPage(midTurnSlice, limit: 12, hasEarlierHistory: true)
     check(aligned.start == 2 && aligned.hasEarlier, "turnAlignedInitialPage snaps forward past severed mid-turn tail when earlier history exists")
+    // When a brand-new prompt is sent with no final reply yet, never snap forward and wipe the previous response.
+    let sentOverMidTurn = [DisplayItem(kind: .tool, text: "read_file"), reply1, DisplayItem(kind: .user, text: "Thanks!")]
+    let keptOverMidTurn = paging.turnAlignedInitialPage(sentOverMidTurn, limit: 12, hasEarlierHistory: true)
+    check(keptOverMidTurn.start == 1 && keptOverMidTurn.rows.count == 2,
+          "turnAlignedInitialPage keeps previous response on-screen when new prompt has no reply yet (start \(keptOverMidTurn.start))")
+    var longPrevItems: [DisplayItem] = [DisplayItem(kind: .user, text: "Old turn"), DisplayItem(kind: .assistant, text: "Old reply", phase: .final)]
+    let bigPrompt = DisplayItem(kind: .user, text: "Big previous turn")
+    longPrevItems.append(bigPrompt)
+    for i in 0..<15 { longPrevItems.append(DisplayItem(kind: .assistant, text: "Step reply \(i)", phase: .final)) }
+    longPrevItems.append(DisplayItem(kind: .user, text: "Thanks!"))
+    let keptPrevTurn = paging.turnAlignedInitialPage(longPrevItems, limit: 12, hasEarlierHistory: false)
+    check(keptPrevTurn.start == 2, "turnAlignedInitialPage keeps previous turn above newly sent prompt instead of wiping it (start \(keptPrevTurn.start))")
     var slicedRecord = ConversationRecord(model: "opus", effort: "medium", personality: .pragmatic)
     slicedRecord.items = midTurnSlice
     let slicedSession = model.insertSession(slicedRecord)
@@ -174,6 +186,28 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     let gap=doc.frame.height-scroll.contentView.bounds.maxY
     check(gap<4,"the typing dots stay in view when the agent starts (\(Int(gap)) pt below)")
     session.isRunning=false
+    // Sending a new prompt in a live ChatView must NEVER wipe the previous response off-screen,
+    // even when the previous turn was taller than firstRows and the user never clicked "Load earlier".
+    var sendRecord = ConversationRecord(model: "opus", effort: "medium", personality: .pragmatic)
+    sendRecord.title = "Keep last response"
+    sendRecord.items = [DisplayItem(kind: .user, text: "Older"), DisplayItem(kind: .assistant, text: "Older reply", phase: .final),
+                        DisplayItem(kind: .user, text: "Split the view files")]
+        + (0..<14).map { DisplayItem(kind: .assistant, text: "Detailed report section \($0) with enough text to span lines.", phase: .final) }
+    let sendSession = model.insertSession(sendRecord)
+    let sendWindow = NSWindow(contentRect: NSRect(x: 40, y: 60, width: 900, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
+    sendWindow.isReleasedWhenClosed = false
+    let sendHost = NSHostingView(rootView: ChatView(session: sendSession).environment(model))
+    sendWindow.contentView = sendHost; sendWindow.orderFrontRegardless()
+    try await Task.sleep(for: .seconds(1))
+    let sendScroll = find(sendHost)!
+    let beforeSendHeight = sendScroll.documentView!.frame.height
+    sendSession.record.items.append(DisplayItem(kind: .user, text: "Thanks!"))
+    sendSession.record.items.append(DisplayItem(kind: .assistant, text: "You're welcome!", phase: .final))
+    try await Task.sleep(for: .seconds(1))
+    let afterSendHeight = sendScroll.documentView!.frame.height
+    check(afterSendHeight > beforeSendHeight, "sending a new prompt keeps the previous response on-screen (\(Int(beforeSendHeight)) → \(Int(afterSendHeight)) pt)")
+    sendWindow.orderOut(nil)
+
     window.orderOut(nil)
     print(failures==0 ? "PASS explicit history loading" : "FAIL \(failures) checks")
     exit(failures==0 ? 0 : 1)
