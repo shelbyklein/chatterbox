@@ -72,6 +72,9 @@ app.setActivationPolicy(.accessory)
     let brandStudio=Studio(name:"Brand",folder:root+"/studio");try fm.createDirectory(atPath:brandStudio.folder,withIntermediateDirectories:true)
     model.studios=[brandStudio]
     try await shot(ToolsSheet.studio(brandStudio).environment(model),NSSize(width:680,height:900),"studio.png",root)
+    // An Agent has its own level layered over its Studio (and Chatterbox-wide).
+    let archie=Companion.DeskAgent(id:UUID(),name:"Archie",scopeKind:"studio",scopeID:brandStudio.id.uuidString,scopeLabel:brandStudio.name,sessionID:UUID(),enabled:true)
+    try await shot(ToolsSheet.agent(archie,folder:brandStudio.folder).environment(model),NSSize(width:680,height:900),"agent.png",root)
     var studioRecord=ConversationRecord(model:"default",effort:"",personality:.neutral);studioRecord.studioID=brandStudio.id
     try await shot(SessionToolsSummary(session:model.insertSession(studioRecord)).padding(16).frame(width:320).environment(model),NSSize(width:320,height:360),"popover-studio.png",root)
     // The toolbar's Tools popover for a Claude and a Codex chat in the project.

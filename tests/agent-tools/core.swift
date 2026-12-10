@@ -180,6 +180,55 @@ func digest(_ path:String) -> String {
               "agentHasServer checks Gemini's own config")
     try fm.removeItem(atPath: home + "/.gemini")
 
+    // T8: Per-agent tool scoping (Chatterbox → Studio/Project → Agent), `on` overrides, and Gemini skill staging
+    let skillPackDir = root + "/skill-pack"
+    for name in ["archery-proof", "archery-email"] {
+        try fm.createDirectory(atPath: skillPackDir + "/\(name)", withIntermediateDirectories: true)
+        try "---\nname: \(name)\ndescription: \(name) skill\n---\nBody\n".write(toFile: skillPackDir + "/\(name)/SKILL.md", atomically: true, encoding: .utf8)
+    }
+    let agentID = UUID()
+    var archieRecord = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    archieRecord.studioID = st.studioID
+    archieRecord.agentID = agentID
+    archieRecord.activeBackend = .gemini
+    let archieChat = try runtime.insert(archieRecord)
+    let outlookServer = ToolServer(name: "outlook", kind: .url, url: "https://mcp.outlook.example/mcp")
+    try ToolScopes.save([
+        "chatterbox": ToolSet(servers: [linear], off: [ToolKey.skill("impeccable")]),
+        ToolScope.studio(st.studioID!).key: ToolSet(
+            servers: [figma],
+            off: [ToolKey.server("linear"), ToolKey.skill("archery-email")],
+            skillFolders: [skillPackDir]
+        ),
+        ToolScope.agent(agentID).key: ToolSet(
+            servers: [outlookServer],
+            off: [ToolKey.server("figma")],
+            on: [ToolKey.server("linear"), ToolKey.skill("archery-email")]
+        ),
+    ])
+    let archieEffective = ToolScopes.effective(for: archieChat)
+    try check(ToolScopes.scopes(for: archieChat) == [.chatterbox, .studio(st.studioID!), .agent(agentID)],
+              "an Agent chat layers Chatterbox → Studio → Agent")
+    try check(Set(archieEffective.servers.map(\.name)) == ["linear", "outlook"],
+              "an Agent inherits parent scopes, can turn off a Studio server, and can re-enable a server turned off above")
+    try check(!archieEffective.isOff(ToolKey.skill("archery-email")) && archieEffective.isOff(ToolKey.skill("impeccable")),
+              "an Agent's `on` list re-enables a skill turned off by its Studio while keeping other parent offs")
+    let studioOnlyEffective = ToolScopes.effective(for: studioChat)
+    try check(ChatSession.activeSkillPaths(studioOnlyEffective, for: .gemini).map(\.0) == ["archery-proof"],
+              "Studio-level skill off excludes that skill from scoped skill folders")
+    try check(ChatSession.activeSkillPaths(archieEffective, for: .gemini).map(\.0) == ["archery-email", "archery-proof"],
+              "Agent-level `on` restores the skill in scoped skill folders for all providers")
+    let geminiStage = archieChat.geminiToolsSkillDir(archieEffective)!
+    let stagedSkillFile = geminiStage + "/.agents/skills/archery-email/SKILL.md"
+    let stagedAttrs = try fm.attributesOfItem(atPath: geminiStage + "/.agents/skills/archery-email")
+    try check(fm.fileExists(atPath: stagedSkillFile) && (stagedAttrs[.type] as? FileAttributeType) == .typeDirectory,
+              "Gemini scoped skills stage real directories under .agents/skills/ for agy --add-dir")
+    let agentKey1 = ToolScopes.fingerprint(for: archieChat)
+    var updatedSets = ToolScopes.load()
+    updatedSets[ToolScope.agent(agentID).key]?.servers.removeAll()
+    try ToolScopes.save(updatedSets)
+    try check(ToolScopes.fingerprint(for: archieChat) != agentKey1, "Agent tool changes update the session fingerprint")
+
     try check(digest(home)+digest(project)==before,"the agents' own config files are untouched")
     for s in runtime.sessions {s.shutdown()};try runtime.flush()
     print("PASS agent tools")
