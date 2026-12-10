@@ -1,10 +1,10 @@
 #!/bin/bash
 # The shared build lock (scripts/lib/build-lock.sh): two builds serialize, a slot whose owner
 # died is taken over, a slot taken in a subshell is the script's own, two slots let two builds
-# run, the xcodebuild wrapper caps -jobs, and the Mac's pressure (pressure.json, written by the
-# service) sets the slots: three at OK, one when busy, none new when overloaded, two with a stale
-# file; xcodebuild's -jobs shares the cores among the builds running. Runs against a private
-# lock folder, pressure file and stub tools.
+# run, the xcodebuild/swiftc/swift wrappers cap -jobs/-j to leave cores free, and the Mac's
+# pressure (pressure.json, written by the service) sets the slots: two at OK, one when busy,
+# none new when overloaded, one with a stale file; builds share half the cores at OK and a
+# quarter while busy. Runs against a private lock folder, pressure file and stub tools.
 source "$(dirname "$0")/lib/test-hygiene.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -112,18 +112,17 @@ pressure() {
   mv "$CHATTERBOX_PRESSURE_FILE.tmp" "$CHATTERBOX_PRESSURE_FILE"
 }
 
-echo "== OK: three builds at once"
+echo "== OK: two builds at once"
 pressure ok
 log="$fixture/ok.log"
 "$fixture/worker.sh" A "$log" 2 2> "$fixture/okA.err" & a=$!
 "$fixture/worker.sh" B "$log" 2 2> "$fixture/okB.err" & b=$!
-"$fixture/worker.sh" C "$log" 2 2> "$fixture/okC.err" & c=$!
 sleep 0.3
-"$fixture/worker.sh" D "$log" 0.2 2> "$fixture/okD.err" & d=$!
-wait "$a" "$b" "$c" "$d"
-[[ "$(most "$log")" == 3 ]] || fail "OK: not three at once: $(cat "$log")"
-grep -q "; 3 at a time" "$fixture/okD.err" || fail "OK: the fourth didn't wait, saying 3 at a time: $(cat "$fixture/okD.err")"
-pass "OK: three builds ran together; a fourth waited"
+"$fixture/worker.sh" C "$log" 0.2 2> "$fixture/okC.err" & c=$!
+wait "$a" "$b" "$c"
+[[ "$(most "$log")" == 2 ]] || fail "OK: not two at once: $(cat "$log")"
+grep -q "; 2 at a time" "$fixture/okC.err" || fail "OK: the third didn't wait, saying 2 at a time: $(cat "$fixture/okC.err")"
+pass "OK: two builds ran together; a third waited"
 
 echo "== busy: one build at a time"
 pressure busy
@@ -164,39 +163,46 @@ grep -q "build slot free after" "$fixture/overB.err" || fail "B didn't say when 
 [[ -z "$(ls "$fixture/lock" 2>/dev/null)" ]] || fail "overloaded: slots left behind"
 pass "overloaded: A finished, B waited (saying why) while overloaded and built once the Mac was only busy"
 
-echo "== a stale pressure file is ignored: two at a time"
+echo "== a stale pressure file is ignored: one at a time"
 pressure overloaded 120
 log="$fixture/stale-pressure.log"
 "$fixture/worker.sh" A "$log" 1.5 2> "$fixture/staleA.err" & a=$!
-"$fixture/worker.sh" B "$log" 1.5 2> "$fixture/staleB.err" & b=$!
 sleep 0.3
-"$fixture/worker.sh" C "$log" 0.2 2> "$fixture/staleC.err" & c=$!
-wait "$a" "$b" "$c"
-[[ "$(most "$log")" == 2 ]] || fail "stale: not two at a time: $(cat "$log")"
-grep -q "; 2 at a time" "$fixture/staleC.err" || fail "stale: the third's waiting line: $(cat "$fixture/staleC.err")"
-! grep -q "overloaded\|busy" "$fixture/staleA.err" "$fixture/staleB.err" "$fixture/staleC.err" || fail "stale: a waiting line mentions pressure"
+"$fixture/worker.sh" B "$log" 0.2 2> "$fixture/staleB.err" & b=$!
+wait "$a" "$b"
+[[ "$(most "$log")" == 1 ]] || fail "stale: not one at a time: $(cat "$log")"
+grep -q "; 1 at a time" "$fixture/staleB.err" || fail "stale: the second's waiting line: $(cat "$fixture/staleB.err")"
+! grep -q "overloaded\|busy" "$fixture/staleA.err" "$fixture/staleB.err" || fail "stale: a waiting line mentions pressure"
 pressure overloaded
 CHATTERBOX_BUILD_IGNORE_PRESSURE=1 "$fixture/worker.sh" C "$fixture/ignore.log" 0.1 2> "$fixture/ignore.err"
 grep -q "end C" "$fixture/ignore.log" || fail "CHATTERBOX_BUILD_IGNORE_PRESSURE didn't build"
 rm -f "$CHATTERBOX_PRESSURE_FILE"
-pass "stale (2 min old): ignored, two ran together, a third waited; CHATTERBOX_BUILD_IGNORE_PRESSURE=1 builds while overloaded"
+pass "stale (2 min old): ignored, one ran at a time, a second waited; CHATTERBOX_BUILD_IGNORE_PRESSURE=1 builds while overloaded"
 
-echo "== xcodebuild's -jobs shares the cores among the builds running; export and queries get none"
+echo "== xcodebuild's -jobs shares half the cores (quarter while busy); export and queries get none"
 mkdir -p "$fixture/bin"
 printf '#!/bin/bash\necho "$*"\n' > "$fixture/bin/xcodebuild"; chmod +x "$fixture/bin/xcodebuild"
 cores=$(sysctl -n hw.ncpu)
-share() { local j=$(( cores / $1 )); (( j < 4 )) && j=4; printf '%s' "$j"; }
+share() {
+  local budget=$(( cores / 2 )); (( budget < 2 )) && budget=2
+  local j=$(( budget / $1 )); (( j < 2 )) && j=2
+  printf '%s' "$j"
+}
+busy_share() {
+  local budget=$(( cores / 4 )); (( budget < 2 )) && budget=2
+  printf '%s' "$budget"
+}
 jobs_line=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild -scheme Chatterbox build")
 [[ "$jobs_line" == "-jobs $(share 1) -scheme Chatterbox build" ]] || fail "alone, build got: $jobs_line"
-# Two other builds running (live owners): this one gets a third of the cores.
-sleep 30 & other1=$!; sleep 30 & other2=$!
-mkdir -p "$fixture/lock/slot-1" "$fixture/lock/slot-2"
-echo "$other1" > "$fixture/lock/slot-1/pid"; echo "$other2" > "$fixture/lock/slot-2/pid"
+# One other build running (live owner): this one gets half of the build budget.
+sleep 30 & other1=$!
+mkdir -p "$fixture/lock/slot-1"
+echo "$other1" > "$fixture/lock/slot-1/pid"
 pressure ok
-three=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild build")
-kill "$other1" "$other2" 2>/dev/null || true; wait "$other1" "$other2" 2>/dev/null || true
-rm -rf "$fixture/lock/slot-1" "$fixture/lock/slot-2"
-[[ "$three" == "-jobs $(share 3) build" ]] || fail "beside two others, build got: $three"
+two=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild build")
+kill "$other1" 2>/dev/null || true; wait "$other1" 2>/dev/null || true
+rm -rf "$fixture/lock/slot-1"
+[[ "$two" == "-jobs $(share 2) build" ]] || fail "beside one other, build got: $two"
 export_line=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild -exportArchive -archivePath x")
 [[ "$export_line" == "-exportArchive -archivePath x" ]] || fail "export got: $export_line"
 chosen=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 CHATTERBOX_BUILD_JOBS=3 bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild build")
@@ -204,8 +210,8 @@ chosen=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 CHATTERBOX_BUILD_J
 pressure busy
 busy_line=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild build")
 rm -f "$CHATTERBOX_PRESSURE_FILE"
-[[ "$busy_line" == "-jobs $(share 4) build" ]] || fail "busy build got: $busy_line"
-pass "xcodebuild: -jobs $(share 1) alone, $(share 3) beside two others, $(share 4) while busy; none for -exportArchive; CHATTERBOX_BUILD_JOBS wins"
+[[ "$busy_line" == "-jobs $(busy_share) build" ]] || fail "busy build got: $busy_line"
+pass "xcodebuild: -jobs $(share 1) alone, $(share 2) beside another, $(busy_share) while busy; none for -exportArchive; CHATTERBOX_BUILD_JOBS wins"
 
 echo "== builds use the shared compilation cache, with this checkout's root mapped"
 cached=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild -scheme Chatterbox build")
@@ -256,6 +262,20 @@ ver_out=$(PATH="$fixture/bin:$PATH" CHATTERBOX_BUILD_SLOTS=1 bash -c "source '$r
 rm -rf "$fixture/lock/slot-1"
 [[ "$ver_out" == "--version" ]] || fail "swiftc --version got: $ver_out"
 pass "swiftc: WMO gets -num-threads $(share 1), multi-file non-WMO gets -j $(share 1), explicit flags kept, --version skips lock"
+
+echo "== swift build and swift test get -j; explicit -j/--jobs and --help are preserved"
+printf '#!/bin/sh\necho "$*"\n' > "$fixture/bin/swift"; chmod +x "$fixture/bin/swift"
+sb_out=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; swift build -c release")
+[[ "$sb_out" == "build -j $(share 1) -c release" ]] || fail "swift build got: $sb_out"
+st_out=$(PATH="$fixture/bin:$PATH" zsh -c "source '$root/scripts/lib/build-lock.sh'; swift test --filter Foo")
+[[ "$st_out" == "test -j $(share 1) --filter Foo" ]] || fail "swift test got: $st_out"
+sb_explicit=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh'; swift build --jobs 2")
+[[ "$sb_explicit" == "build --jobs 2" ]] || fail "swift build explicit --jobs got: $sb_explicit"
+mkdir -p "$fixture/lock/slot-1"; echo $$ > "$fixture/lock/slot-1/pid"; echo /elsewhere > "$fixture/lock/slot-1/worktree"
+sb_help=$(PATH="$fixture/bin:$PATH" CHATTERBOX_BUILD_SLOTS=1 bash -c "source '$root/scripts/lib/build-lock.sh'; swift build --help")
+rm -rf "$fixture/lock/slot-1"
+[[ "$sb_help" == "build --help" ]] || fail "swift build --help got: $sb_help"
+pass "swift: build and test get -j $(share 1) (bash and zsh), explicit --jobs kept, --help skips lock"
 
 echo "== two builds into one DerivedData folder take turns (two phone suites from one checkout)"
 printf '#!/bin/bash\necho "start $$" >> "%s"; sleep 1; echo "end $$" >> "%s"\n' "$fixture/dd.log" "$fixture/dd.log" > "$fixture/bin/xcodebuild"; chmod +x "$fixture/bin/xcodebuild"

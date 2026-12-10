@@ -60,14 +60,15 @@ Studios (`~/Chatterbox Dev/Studios`), ports (phone 47421, Bonjour `_chatterbox-d
   then offers as Chatterbox.
 - **A few builds at a time, across every worktree, as the Mac's pressure allows.**
   `scripts/lib/build-lock.sh` (sourced by the build scripts and, through `test-hygiene.sh`, by
-  every test) makes `xcodebuild`, `swiftc` and `swift build` wait for a shared slot in
+  every test) makes `xcodebuild`, `swiftc` and `swift build`/`test` wait for a shared slot in
   `~/Library/Caches/Chatterbox/build-lock`, printing "waiting for another build (pid N, worktree
-  X)". The slot count follows the service's pressure level (`pressure.json`): 3 at OK, 1 at Busy,
-  none new at Overloaded (running builds finish); 2 when there's no current reading. xcodebuild's
-  `-jobs` is max(4, cores / builds running), so three builds share the 16 cores instead of each
-  taking 8 (4 at Busy). Unbounded builds plus simulator suites once took the Mac to a load average
-  of 120. `CHATTERBOX_BUILD_SLOTS=N` overrides the count (not Overloaded's hold);
-  `CHATTERBOX_BUILD_JOBS=N` sets `-jobs`. A build run by hand should go through the lock too:
+  X)". The slot count follows the service's pressure level (`pressure.json`): 2 at OK, 1 at Busy,
+  none new at Overloaded (running builds finish); 1 when there's no current reading. Builds share
+  a capped core budget so live chats and the Mac UI stay responsive: half the cores at OK (8 on
+  16 cores: 8 alone, 4 each for two builds) and a quarter at Busy (4 on 16 cores), floor 2.
+  Unbounded builds plus simulator suites once took the Mac to a load average of 120.
+  `CHATTERBOX_BUILD_SLOTS=N` overrides the count (not Overloaded's hold);
+  `CHATTERBOX_BUILD_JOBS=N` sets `-jobs`/`-j`. A build run by hand should go through the lock too:
   `source scripts/lib/build-lock.sh` first.
 - **New worktrees start warm.** `git worktree add` (yours, or a work thread's) runs
   `scripts/warm-worktree.sh` through a post-checkout hook in the shared `.git/hooks`: it clones

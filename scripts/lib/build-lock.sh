@@ -4,10 +4,11 @@
 # load average of 120 on 16 cores.
 #
 # Sourced by the build scripts and, through test-hygiene.sh, by every scripts/test-*.sh. Once
-# sourced, `xcodebuild`, `swiftc` and `swift build` in that script wait for a free build slot
-# before running (a visible "waiting for another build (pid N, worktree X)" line), and
-# xcodebuild gets `-jobs` set so the builds running share the cores: max(4, cores / builds
-# running), counting itself (16 cores: 16 alone, 8 beside one other, 5 beside two; 4 while busy).
+# sourced, `xcodebuild`, `swiftc` and `swift build`/`test` in that script wait for a free build
+# slot before running (a visible "waiting for another build (pid N, worktree X)" line), and share
+# a capped budget of cores so live chats and the Mac UI stay responsive while builds run: half
+# the cores at OK (matching MacPressure.buildJobs), a quarter while busy, divided across the
+# builds running with a floor of 2 (16 cores: 8 alone, 4 beside one other; 4 while busy).
 # `xcodebuild test-without-building` builds nothing and doesn't wait: simulator test runs build
 # with build-for-testing (under the slot), then run on a device booted under a simulator slot
 # (sim-lock.sh), so the build slot is free while XCUITests drive the app.
@@ -18,14 +19,14 @@
 #
 #   CHATTERBOX_BUILD_SLOTS=N     allow N builds at once, whatever the pressure (but none new
 #                                while the Mac is overloaded)
-#   CHATTERBOX_BUILD_JOBS=N      xcodebuild -jobs (default: shared, as above)
+#   CHATTERBOX_BUILD_JOBS=N      xcodebuild -jobs / swiftc / swift -j (default: shared, as above)
 #   CHATTERBOX_BUILD_LOCK_DIR=…  where the slots live (default ~/Library/Caches/Chatterbox/build-lock)
 #
 # The Mac's pressure (the background service writes ~/Library/Caches/Chatterbox/pressure.json
-# every 10 s; ChatterboxDaemon/PressureMonitor.swift) sets how many builds may run: 3 while it's
+# every 10 s; ChatterboxDaemon/PressureMonitor.swift) sets how many builds may run: 2 while it's
 # OK, 1 while it's busy, and while it's overloaded none new (running ones carry on; nothing is
 # ever stopped). The waiting line says why. With no file, or one older than a minute (the service
-# isn't running), 2.
+# isn't running), 1.
 #   CHATTERBOX_PRESSURE_FILE=…           read this instead (tests)
 #   CHATTERBOX_BUILD_IGNORE_PRESSURE=1   build whatever the pressure
 #
@@ -77,13 +78,13 @@ _build_lock_pressure() {
   return 0
 }
 
-# How many builds may run now: CHATTERBOX_BUILD_SLOTS, else by the pressure (3 OK, 1 busy; 2
+# How many builds may run now: CHATTERBOX_BUILD_SLOTS, else by the pressure (2 OK, 1 busy; 1
 # without a current reading). Overloaded is handled by build_lock (none new).
 _build_lock_slot_count() {
   if [[ -n "${CHATTERBOX_BUILD_SLOTS:-}" ]]; then printf '%s' "$CHATTERBOX_BUILD_SLOTS"; return; fi
   if [[ "$_build_lock_level" == busy ]]; then printf 1
-  elif (( _build_lock_fresh )); then printf 3
-  else printf 2; fi
+  elif (( _build_lock_fresh )); then printf 2
+  else printf 1; fi
 }
 
 # How many live slots are held (any slot, whatever the slot count), counting this script's own
@@ -224,16 +225,22 @@ with_derived_data_lock() {
   unset _build_lock_dd_held
 }
 
-# xcodebuild -jobs, once this build has its slot: the builds running share the cores,
-# max(4, cores / builds running, this one included); a quarter of the cores (4 at least) while the
-# Mac is under pressure; unless the caller chose.
+# xcodebuild -jobs / swiftc / swift -j, once this build has its slot: reserve half the cores
+# for live chats and the Mac UI (a quarter of the cores while under pressure, matching
+# MacPressure.buildJobs), and split that budget across the builds running, floor 2; unless the
+# caller chose CHATTERBOX_BUILD_JOBS.
 _build_lock_jobs() {
   if [[ -n "${CHATTERBOX_BUILD_JOBS:-}" ]]; then printf '%s' "$CHATTERBOX_BUILD_JOBS"; return; fi
-  local cores running jobs; cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
+  local cores running budget jobs; cores=$(sysctl -n hw.ncpu 2>/dev/null || echo 8)
   _build_lock_pressure
   running=$(_build_lock_count mine); (( running < 1 )) && running=1
-  [[ "$_build_lock_level" != ok ]] && (( running < 4 )) && running=4
-  jobs=$(( cores / running )); (( jobs < 4 )) && jobs=4
+  if [[ "$_build_lock_level" != ok ]]; then
+    budget=$(( cores / 4 ))
+  else
+    budget=$(( cores / 2 ))
+  fi
+  (( budget < 2 )) && budget=2
+  jobs=$(( budget / running )); (( jobs < 2 )) && jobs=2
   printf '%s' "$jobs"
 }
 
@@ -346,7 +353,26 @@ swiftc() {
 
 swift() {
   case "${1:-}" in
-    build|test|run) with_build_lock command swift "$@" ;;
+    build|test)
+      local sub=$1; shift
+      local arg explicit=0 help=0
+      for arg in "$@"; do
+        case "$arg" in
+          -j|--jobs|-j[0-9]*|--jobs=*) explicit=1 ;;
+          -h|--help) help=1 ;;
+        esac
+      done
+      if (( help )); then command swift "$sub" "$@"; return; fi
+      if (( ! explicit )); then
+        local had=$_build_lock_held rc=0 n
+        build_lock
+        n=$(_build_lock_jobs)
+        with_build_lock command swift "$sub" -j "$n" "$@" || rc=$?
+        [[ -z "$had" ]] && build_unlock
+        return $rc
+      fi
+      with_build_lock command swift "$sub" "$@" ;;
+    run) with_build_lock command swift "$@" ;;
     *) command swift "$@" ;;
   esac
 }
