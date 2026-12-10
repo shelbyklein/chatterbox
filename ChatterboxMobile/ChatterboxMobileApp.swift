@@ -195,6 +195,7 @@ struct ChatterboxTabs: View {
     static let desk = "desk"
     static let legacyAssistants = "assistants"
     @Environment(MobileStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
     /// A fresh install opens on Agents; afterwards, on the tab last used.
     @AppStorage("mobileChatListPage") private var tab = ChatterboxTabs.agents
     /// Chats or All, on the Chats tab.
@@ -217,14 +218,15 @@ struct ChatterboxTabs: View {
             tab = next
         })) {
             Group {
-                if showingDesk {
+                if showingDesk && sizeClass != .regular {
                     MobileDeskView(initialFilter: deskFilter, onBack: { showingDesk = false })
                 } else {
-                    ChatListView(fixedPage: .agents, isSelected: selectedTab == Self.agents && !showingDesk,
+                    ChatListView(fixedPage: .agents, isSelected: selectedTab == Self.agents && !(showingDesk && sizeClass != .regular),
                                  onOpenDesk: { filter in
                                      deskFilter = filter
                                      showingDesk = true
-                                 })
+                                 },
+                                 initialDeskFilter: deskFilter)
                 }
             }
             .environment(\.railTab, Self.agents)
