@@ -2199,7 +2199,7 @@ final class HomeNavTests: XCTestCase {
   return phone.exists ? phone : app.buttons.matching(NSPredicate(format:"label == %@","Agents")).firstMatch
  }
  var approve: String { "desk-allow-"+deskID("approval") }
- static let deskColumns=["todo","working","ready","done"]
+ static let deskColumns=["todo","active","waiting","done"]
  /// The board one column at a time, under tabs (a phone), rather than side by side.
  @MainActor func deskPhone(_ app:XCUIApplication) -> Bool { app.buttons["desk-tab-todo"].exists }
  /// A column's header, side by side (wide).
@@ -2578,7 +2578,7 @@ final class HomeNavTests: XCTestCase {
   try await fixture("reset")
   let app=deskApp(); app.launch()
   XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
-  deskColumn("working",app)
+  deskColumn("active",app) // To do, Active, Waiting, Done since 2026-12-09
   let galley=app.buttons["desk-working-"+deskID("Galley")]
   XCTAssertTrue(galley.waitForExistence(timeout:8)); galley.tap()
   let box=field("messageComposer",app)
@@ -2619,6 +2619,10 @@ final class HomeNavTests: XCTestCase {
   let prompt2=app.buttons["And the footer links"]
   XCTAssertTrue(prompt1.waitForExistence(timeout:5) && prompt2.exists, "tapping header bar expands both prompts")
   XCTAssertTrue(prompt1.isHittable && prompt2.isHittable, "expanded queue grows tall enough to show both prompts without clipping")
+  // Top-aligned rows (Shelby, 2026-12-09): the ⋯ sits on the prompt's first line, not its middle.
+  let firstMore=app.buttons.matching(identifier:"queued-item-more").firstMatch
+  XCTAssertLessThan(abs(firstMore.frame.midY-(prompt1.frame.minY+10)), 8,
+                    "⋯ lines up with the first line (⋯ midY \(firstMore.frame.midY), prompt top \(prompt1.frame.minY))")
   capture("queued-multi-expanded", app)
 
   // Tap ⋯ on Row 1: inline action pills slide open directly below the prompt text without covering it.
