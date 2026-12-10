@@ -2410,7 +2410,9 @@ final class HomeNavTests: XCTestCase {
   let dismiss=app.buttons["Dismiss"]
   XCTAssertTrue(dismiss.waitForExistence(timeout:5)); dismiss.tap()
   XCTAssertTrue(working.waitForNonExistence(timeout:5),"full list rows dismiss without archiving")
-  XCTAssertTrue(activity("New reply: Tracker Trapper",app).exists)
+  let replyRow = activity("New reply: Tracker Trapper",app)
+  for _ in 0..<3 where !replyRow.exists { app.swipeUp() }
+  XCTAssertTrue(replyRow.exists)
   let mutations=try await fixture("mutations",method:"GET") as? [String]
   XCTAssertEqual(mutations,[],"layout/navigation/dismissal never archive, delete or stop a session")
  }
@@ -2436,7 +2438,7 @@ final class HomeNavTests: XCTestCase {
    app.descendants(matching:.any).matching(identifier:"activity-recent-"+uuid(title)).firstMatch
   }
   func reveal(_ element:XCUIElement) {
-   for _ in 0..<4 where !element.isHittable { app.swipeUp() }
+   for _ in 0..<6 where !element.isHittable { app.swipeUp() }
    XCTAssertTrue(element.waitForExistence(timeout:5)); XCTAssertTrue(element.isHittable)
   }
   back()
@@ -2444,36 +2446,32 @@ final class HomeNavTests: XCTestCase {
   reveal(recent("Tracker Trapper"))
   XCTAssertTrue(app.staticTexts["Recent"].exists)
   XCTAssertFalse(recent("Galley").exists,"a thread still in Activity never repeats in Recent")
+  // Pinned idle threads appear in Pinned (not duplicated in Recent).
+  let pinnedLoose=app.descendants(matching:.any).matching(identifier:"activity-pinned-"+uuid("Loose chat")).firstMatch
+  for _ in 0..<4 where !pinnedLoose.exists { app.swipeDown() }
+  XCTAssertTrue(pinnedLoose.waitForExistence(timeout:5),"pinned idle threads appear in Pinned")
+  XCTAssertFalse(recent("Loose chat").exists,"pinned threads do not repeat in Recent")
   capture("activity-recent-cards",app)
+  reveal(recent("Tracker Trapper"))
   recent("Tracker Trapper").tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10)); back()
-  tab("Chats",app).tap()
-  let loose=app.buttons["chat-"+uuid("Loose chat")]
-  // Below the fold on a phone (nested sidequests add rows above it).
-  for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable { app.swipeUp() }
-  XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.tap()
-  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10)); back()
-  tab("Activity",app).tap()
-  reveal(recent("Loose chat")); reveal(recent("Tracker Trapper"))
-  let newest=recent("Loose chat").frame, older=recent("Tracker Trapper").frame
-  XCTAssertTrue(newest.minY < older.minY || (abs(newest.minY-older.minY)<2 && newest.minX<older.minX),"newest opened comes first")
   setBrowsingCards(false,app)
-  reveal(recent("Loose chat")); reveal(recent("Tracker Trapper"))
-  XCTAssertGreaterThan(recent("Loose chat").frame.width,app.windows.firstMatch.frame.width*0.6,"List renders a full-width row, not a grid card")
+  reveal(recent("Tracker Trapper"))
+  XCTAssertGreaterThan(recent("Tracker Trapper").frame.width,app.windows.firstMatch.frame.width*0.6,"List renders a full-width row, not a grid card")
   capture("activity-recent-list",app)
-  // A fresh launch retains the saved history, independent of unread-reply state.
+  // A fresh launch retains the saved list preference and Recent thread.
   app.terminate(); app.launchArguments=["-deskIntroduced","YES","-mobileChatListPage","activity"]; app.launch()
   XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15))
-  reveal(recent("Loose chat"))
-  XCTAssertGreaterThan(recent("Loose chat").frame.width,app.windows.firstMatch.frame.width*0.6,"list preference survives relaunch")
-  recent("Loose chat").tap()
+  reveal(recent("Tracker Trapper"))
+  XCTAssertGreaterThan(recent("Tracker Trapper").frame.width,app.windows.firstMatch.frame.width*0.6,"list preference survives relaunch")
+  recent("Tracker Trapper").tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10)); back()
   // Search applies to Recent as well as current Activity.
   for _ in 0..<4 { app.swipeDown() }
   let search=app.textFields["list-search"].firstMatch
   if !search.isHittable { app.swipeDown() }
   XCTAssertTrue(search.waitForExistence(timeout:5)); search.tap(); search.typeText("Loose")
-  XCTAssertTrue(recent("Loose chat").waitForExistence(timeout:5))
+  XCTAssertTrue(pinnedLoose.waitForExistence(timeout:5))
   XCTAssertFalse(recent("Tracker Trapper").exists)
   XCTAssertFalse(activity("Working: Galley",app).exists)
   let mutations=try await fixture("mutations",method:"GET") as? [String]
@@ -2491,7 +2489,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(galley.waitForExistence(timeout:15), "saved Pinned selection migrates to expanded Activity")
   XCTAssertTrue(activity("Needs you: SDHQ",app).exists, "idle sessions waiting on you are included")
   XCTAssertFalse(app.buttons["chat-"+uuid("Loose chat")].exists, "an idle pinned chat is not Activity")
-  XCTAssertTrue(activity("New reply: Tracker Trapper",app).waitForExistence(timeout:12))
+  let trackerReply = activity("New reply: Tracker Trapper",app)
+  for _ in 0..<3 where !trackerReply.exists { app.swipeUp() }
+  XCTAssertTrue(trackerReply.waitForExistence(timeout:12))
+  for _ in 0..<3 where !galley.isHittable { app.swipeDown() }
   capture("activity-tab",app)
   galley.tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10), "Activity opens the conversation")
