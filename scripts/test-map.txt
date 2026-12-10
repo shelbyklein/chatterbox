@@ -28,7 +28,15 @@ scripts/lib/mac-install.sh      test-mac-install.sh
 scripts/lib/build-lock.sh       test-mac-install.sh
 tests/mac-install/              test-mac-install.sh
 Core/Chatterbox/Views/DeskView.swift        test-mac-desk.sh
-Core/ChatterboxMobile/MobileDesk.swift     test-mobile-home-nav.sh
+Core/Chatterbox/Views/DeskModel.swift       test-mac-desk.sh
+Core/Chatterbox/Views/DeskRowsAndSheets.swift test-mac-desk.sh
+Core/Chatterbox/Views/DeskAgentsUI.swift    test-mac-desk.sh
+Core/ChatterboxMobile/MobileDesk*.swift     test-mobile-home-nav.sh
+Core/ChatterboxMobile/ChatList*.swift       test-mobile-home-nav.sh
+Core/ChatterboxMobile/ChatDetail*.swift     test-mobile-home-nav.sh
+Core/ChatterboxMobile/ChatDetailTranscriptViews.swift test-mobile-images.sh test-mobile-scroll.sh
+Core/Chatterbox/Views/ContentSidebarComponents.swift test-archived-view.sh
+Core/Chatterbox/Views/ChatQueuedTray.swift  test-queued-tray.sh
 Core/ChatterboxMobile/MobileStore.swift    test-mobile-home-nav.sh
 Core/Shared/WidgetSnapshot.swift          test-widget.sh
 Core/ChatterboxMobile/MobileWidgetSync.swift test-widget.sh test-mobile-home-nav.sh

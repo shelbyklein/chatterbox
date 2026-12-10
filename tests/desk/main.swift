@@ -18,64 +18,98 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let until = Date().addingTimeInterval(seconds)
     while !done() { if Date() > until { throw RuntimeFailure("Timed out: \(what)") }; try await Task.sleep(for: .milliseconds(20)) }
 }
-@MainActor func run() async throws {
-    let root = RuntimePaths.data
-    precondition(root.path.hasPrefix("/tmp/chatterbox-test-desk."))
-    let nowhere = root.appendingPathComponent("no-agent").path
-    AppPreferences.defaults.setVolatileDomain(["companionEnabled": true, "mobilePushEnabled": false, "keepMacAwake": false,
-                                               "claudePath": nowhere, "codexPath": nowhere, "codexFolder": root.path,
-                                               "easyCLIProxyEnabled": false, "remoteControlClaudeChats": false,
-                                               // The phone's settings list the PC's models: not from the real PC.
-                                               "pcSSHHost": "chatterbox-test-no-pc.invalid"],
-                                              forName: UserDefaults.argumentDomain)
-    let runtime = try ConversationRuntime(root: root), model = DaemonContext(runtime), server = CompanionServer.shared
-    server.model = model
-    let desk = DeskStore.shared
-    RuntimeHooks.sourceCheckComplete = { DeskStore.shared.sourceCheckResult($0)?.complete == true }
+@MainActor final class DeskSuite {
+    let root: URL
+    let runtime: ConversationRuntime
+    let model: DaemonContext
+    let server: CompanionServer
+    let desk: DeskStore
     var sent: [(chat: UUID, text: String)] = []
-    // What each message went out on: switching a continued session comes first.
     var sentOn: [String] = []
-    desk.sendFirstMessage = { session, text in
-        sent.append((session.id, text))
-        sentOn.append("\(session.record.backend.rawValue) \(session.record.backend == .codex ? session.record.codex?.model ?? "" : session.record.model) \(session.record.backend == .codex ? session.record.codex?.effort ?? "" : session.record.effort)")
-        _ = session.appendItem(DisplayItem(kind: .user, text: text))
-    }
     var announced: [Companion.Desk] = []
-    desk.onChange = { announced.append($0) }
-    // No model runs in tests; nothing starts by itself until the confidence checks turn it on.
     var quickScores: [String: Companion.DeskConfidence] = [:]
-    desk.scoreTask = { request, _ in quickScores[request.text] }
-    desk.autoStartOverride = false
+    var archery: Studio!
+    var playcase: Studio!
+    var old: Studio!
+    var dogearRecord: ConversationRecord!
+    var dogear: ChatSession!
+    let goalTitle = "PlayCase Holiday 2026 Facebook ads"
+    var token: String = ""
+    var auth: [String: String] = [:]
+    var retried: Companion.DeskRequest!
+    var unrelated: Companion.DeskRequest!
+    var plan: ChatSession!
+    var busy: ChatSession!
+    var socketTodo: Companion.DeskRequest!
+    var wrapUpLater: ChatSession!
+    var socket: RuntimeServer!
+    var ui: RuntimeClient!
+    var agent: RuntimeClient!
+    var changes: [Companion.Desk] = []
 
-    // Places: two Studios (and an archived one), a project with a brief, its Sidechat.
+    init() throws {
+        root = RuntimePaths.data
+        precondition(root.path.hasPrefix("/tmp/chatterbox-test-desk."))
+        let nowhere = root.appendingPathComponent("no-agent").path
+        AppPreferences.defaults.setVolatileDomain(["companionEnabled": true, "mobilePushEnabled": false, "keepMacAwake": false,
+                                                   "claudePath": nowhere, "codexPath": nowhere, "codexFolder": root.path,
+                                                   "easyCLIProxyEnabled": false, "remoteControlClaudeChats": false,
+                                                   // The phone's settings list the PC's models: not from the real PC.
+                                                   "pcSSHHost": "chatterbox-test-no-pc.invalid"],
+                                                  forName: UserDefaults.argumentDomain)
+        runtime = try ConversationRuntime(root: root)
+        model = DaemonContext(runtime)
+        server = CompanionServer.shared
+        server.model = model
+        desk = DeskStore.shared
+        RuntimeHooks.sourceCheckComplete = { DeskStore.shared.sourceCheckResult($0)?.complete == true }
+        desk.sendFirstMessage = { [weak self] session, text in
+            guard let self else { return }
+            self.sent.append((session.id, text))
+            self.sentOn.append("\(session.record.backend.rawValue) \(session.record.backend == .codex ? session.record.codex?.model ?? "" : session.record.model) \(session.record.backend == .codex ? session.record.codex?.effort ?? "" : session.record.effort)")
+            _ = session.appendItem(DisplayItem(kind: .user, text: text))
+        }
+        desk.onChange = { [weak self] in self?.announced.append($0) }
+        desk.scoreTask = { [weak self] request, _ in self?.quickScores[request.text] }
+        desk.autoStartOverride = false
+
+        // Places: two Studios (and an archived one), a project with a brief, its Sidechat.
+        var archery = Studio(name: "USA Archery", folder: try folder("USA Archery"))
+        archery.instructions = "Website, print and marketing for USA Archery: banners, flyers, guides and the homepage."
+        var playcase = Studio(name: "PlayCase Arcade", folder: try folder("PlayCase Arcade"))
+        playcase.instructions = "The PlayCase Arcade iOS games, levels, App Store builds and TestFlight."
+        var old = Studio(name: "Old Studio", folder: try folder("Old Studio")); old.archivedAt = Date()
+        try runtime.updateStudios([archery, playcase, old])
+        self.archery = archery
+        self.playcase = playcase
+        self.old = old
+        var dogearRec = record("Dogear", items: [DisplayItem(kind: .user, text: "Ship it"), DisplayItem(kind: .assistant, text: "Shipped.", phase: .final)])
+        dogearRec.projectFolder = try folder("Dogear"); dogearRec.projectNickname = "Dogear"
+        dogearRec.brief = "A reading app for iPhone: highlights, bookmarks and the book import."
+        self.dogearRecord = dogearRec
+        self.dogear = try runtime.insert(dogearRec)
+        _ = try model.newSidechat(of: dogear)
+
+        let paired = request("POST", "/v1/pair", try Companion.encoder.encode(Companion.PairRequest(code: server.pairingCode, deviceName: "Desk fixture")), [:])
+        try check(paired.status == 200, "a phone pairs")
+        token = try Companion.decoder.decode(Companion.PairResponse.self, from: paired.body).token
+        auth = [Companion.tokenHeader.lowercased(): token]
+    }
+
     func folder(_ name: String) throws -> String {
         let url = root.appendingPathComponent(name); try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true); return url.path
     }
-    var archery = Studio(name: "USA Archery", folder: try folder("USA Archery"))
-    archery.instructions = "Website, print and marketing for USA Archery: banners, flyers, guides and the homepage."
-    var playcase = Studio(name: "PlayCase Arcade", folder: try folder("PlayCase Arcade"))
-    playcase.instructions = "The PlayCase Arcade iOS games, levels, App Store builds and TestFlight."
-    var old = Studio(name: "Old Studio", folder: try folder("Old Studio")); old.archivedAt = Date()
-    try runtime.updateStudios([archery, playcase, old])
     func record(_ title: String, studio: Studio? = nil, items: [DisplayItem] = []) -> ConversationRecord {
         var r = ConversationRecord(model: "opus", effort: "medium", personality: .pragmatic)
         r.title = title; r.studioID = studio?.id; r.studioFolder = studio?.folder; r.items = items
         return r
     }
-    var dogearRecord = record("Dogear", items: [DisplayItem(kind: .user, text: "Ship it"), DisplayItem(kind: .assistant, text: "Shipped.", phase: .final)])
-    dogearRecord.projectFolder = try folder("Dogear"); dogearRecord.projectNickname = "Dogear"
-    dogearRecord.brief = "A reading app for iPhone: highlights, bookmarks and the book import."
-    let dogear = try runtime.insert(dogearRecord)
-    _ = try model.newSidechat(of: dogear)
-
-    // The phone's routes need a paired token.
+    func reply(_ text: String, daysAgo: Double = 0) -> [DisplayItem] {
+        [DisplayItem(kind: .user, text: "Go"), DisplayItem(kind: .assistant, timestamp: Date().addingTimeInterval(-daysAgo * 86_400), text: text, phase: .final)]
+    }
     func request(_ method: String, _ path: String, _ body: Data = Data(), _ headers: [String: String], query: [String: String] = [:]) -> HTTPResponse {
         server.respond(to: HTTPRequest(method: method, path: path, query: query, headers: headers, body: body))
     }
-    let paired = request("POST", "/v1/pair", try Companion.encoder.encode(Companion.PairRequest(code: server.pairingCode, deviceName: "Desk fixture")), [:])
-    try check(paired.status == 200, "a phone pairs")
-    let token = try Companion.decoder.decode(Companion.PairResponse.self, from: paired.body).token
-    let auth = [Companion.tokenHeader.lowercased(): token]
     func call(_ method: String, _ path: String, _ body: Data = Data(), query: [String: String] = [:]) -> HTTPResponse { request(method, path, body, auth, query: query) }
     func encode<T: Encodable>(_ value: T) throws -> Data {
         let e = JSONEncoder(); e.outputFormatting = .sortedKeys; e.dateEncodingStrategy = .iso8601; return try e.encode(value)
@@ -84,6 +118,45 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     func add(_ text: String, place: String? = nil, note: String? = nil) throws -> HTTPResponse {
         call("POST", "/v1/desk", try encode(Companion.DeskAddRequest(text: text, place: place, note: note)))
     }
+    func makeTask(_ chat: ChatSession, _ text: String? = nil) throws -> Companion.Desk {
+        let response = call("POST", "/v1/desk/task", try encode(Companion.DeskTaskRequest(chatID: chat.id, text: text)))
+        try check(response.status == 200, "make a task answers with the Desk")
+        return try deskOf(response)
+    }
+    func newChat(_ request: Companion.NewChatRequest) throws -> ChatSession {
+        let response = call("POST", "/v1/chats", try encode(request))
+        try check(response.status == 200, "a new chat answers with its detail")
+        let detail = try Companion.decoder.decode(Companion.ChatDetail.self, from: response.body)
+        return runtime.session(detail.summary.id)!
+    }
+    func runDeskCLI(_ args: [String], chat: UUID? = nil) async throws -> (Int32, String, String) {
+        let cli = Process(), out = Pipe(), err = Pipe()
+        cli.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        cli.arguments = ["-I", FileManager.default.currentDirectoryPath + "/bin/desk"] + args
+        cli.environment = ProcessInfo.processInfo.environment.merging(["CHATTERBOX_DATA_DIR": root.path]) { _, new in new }
+        if let chat { cli.environment?["CHATTERBOX_CHAT_ID"] = chat.uuidString }
+        else { cli.environment?.removeValue(forKey: "CHATTERBOX_CHAT_ID") }
+        cli.standardOutput = out; cli.standardError = err
+        try cli.run(); try await wait("desk CLI") { !cli.isRunning }
+        return (cli.terminationStatus,
+                String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    func runAll() async throws {
+        try runRateLimitRetry()
+        try await runProposalsAndBoard()
+        try await runSocketAndSources()
+        defer { socket.stop(); ui.stop(); agent.stop() }
+        try await runConfidenceAndSocketTasks()
+        try await runHoldAndSourceIngest()
+        try await runCLITrackAndGoals()
+        try runAgentsAndDone()
+        try check(runtime.sessions.allSatisfy { $0.claudeProcess == nil } && !CodexAppServer.shared.isRunning, "still no agent started")
+        runtime.waitForSaves()
+    }
+
+    func runRateLimitRetry() throws {
 
     let retryFile = root.appendingPathComponent("retry-attachment.txt")
     try Data("Original attachment".utf8).write(to: retryFile)
@@ -140,6 +213,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(limitedSession.rateLimitedRequest == nil, "manually switching away from a failed provider hides the old offer")
     limitedSession.remoteCommand = nil
     try runtime.remove(limitedSession.id)
+    }
+
+    func runProposalsAndBoard() async throws {
 
     try check(request("GET", "/v1/desk", Data(), [:]).status == 401, "the Desk needs a paired token")
     try check(request("POST", "/v1/desk", try encode(Companion.DeskAddRequest(text: "x")), [:]).status == 401 && desk.requests.isEmpty, "adding needs one too")
@@ -196,14 +272,14 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let once = try encode(Companion.DeskAddRequest(text: "Retry me"))
     let first = request("POST", "/v1/desk", once, envelope), again = request("POST", "/v1/desk", once, envelope)
     try check(first.status == 200 && again.body == first.body && desk.requests.filter { $0.text == "Retry me" }.count == 1, "a retried add replays, once")
-    let retried = desk.requests.first { $0.text == "Retry me" }!
+    self.retried = desk.requests.first { $0.text == "Retry me" }!
 
     // Needs you: an approval, a plan, questions, a question in a reply; Working: what's running.
     var deployItem = DisplayItem(kind: .approval, text: "Run deploy.sh", approvalState: .pending)
     deployItem.detail = "./deploy.sh --env production\n--force"
     let approval = try runtime.insert(record("Deploy the site", studio: archery, items: [DisplayItem(kind: .user, text: "Deploy"), deployItem]))
     approval.isRunning = true
-    let plan = try runtime.insert(record("Plan the levels", items: [
+    self.plan = try runtime.insert(record("Plan the levels", items: [
         DisplayItem(kind: .user, text: "Plan"), DisplayItem(kind: .approval, text: "Claude has a plan. Start building?", approvalState: .pending, approvalStyle: .plan)]))
     let asking = try runtime.insert(record("Banner sizes", studio: archery, items: [
         DisplayItem(kind: .user, text: "Banners"),
@@ -215,7 +291,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let oldQuestion = try runtime.insert(record("Old question", items: [
         DisplayItem(kind: .user, text: "Hi"), DisplayItem(kind: .assistant, timestamp: Date().addingTimeInterval(-3 * 86_400), text: "Shall I go on?", phase: .final)]))
     let finished = try runtime.insert(record("Finished", items: [DisplayItem(kind: .user, text: "Hi"), DisplayItem(kind: .assistant, text: "All done. The flyers are in the folder.", phase: .final)]))
-    let busy = try runtime.insert(record("Render the poster", studio: playcase, items: [DisplayItem(kind: .user, text: "Render")]))
+    self.busy = try runtime.insert(record("Render the poster", studio: playcase, items: [DisplayItem(kind: .user, text: "Render")]))
     busy.isRunning = true
     let sidechat = try model.newSidechat(of: dogear)
     sidechat.isRunning = true
@@ -247,11 +323,6 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(now.needsYou.allSatisfy { $0.task == nil } && now.working.isEmpty && (now.ready ?? []).isEmpty,
               "threads with no task: only in Needs you (marked as not a task), never Working or Ready")
     // Make this a task: a new task, already linked; then it's on the board by its thread's state.
-    func makeTask(_ chat: ChatSession, _ text: String? = nil) throws -> Companion.Desk {
-        let response = call("POST", "/v1/desk/task", try encode(Companion.DeskTaskRequest(chatID: chat.id, text: text)))
-        try check(response.status == 200, "make a task answers with the Desk")
-        return try deskOf(response)
-    }
     _ = try makeTask(busy)
     let tasked = try makeTask(sidechat, "Highlights pass")
     try check(tasked.working.map(\.id).sorted { $0.uuidString < $1.uuidString } == [busy.id, sidechat.id].sorted { $0.uuidString < $1.uuidString }
@@ -391,11 +462,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     // The board (plans/desk-board.md). Working says what each is doing.
     try check(answered.working.first { $0.id == busy.id }?.activity == "Working\u{2026}", "working: what it's doing now")
     // The board's tasks done with for what follows.
-    for chat in [busy, branch] { if let task = desk.openTask(for: chat.id) { try desk.unlink(task.id); try desk.ignore(task.id) } }
+    for chat in [busy!, branch] { if let task = desk.openTask(for: chat.id) { try desk.unlink(task.id); try desk.ignore(task.id) } }
     // Review: a thread with a task, idle, asking nothing, however long ago.
-    func reply(_ text: String, daysAgo: Double = 0) -> [DisplayItem] {
-        [DisplayItem(kind: .user, text: "Go"), DisplayItem(kind: .assistant, timestamp: Date().addingTimeInterval(-daysAgo * 86_400), text: text, phase: .final)]
-    }
     let weekOld = try runtime.insert(record("Last month's flyers", items: reply("Done.", daysAgo: 8)))
     let sixDays = try runtime.insert(record("Camp schedule", studio: archery, items: reply("The schedule is posted.", daysAgo: 6)))
     var questRecord = record("A sidequest", items: reply("Found it.")); questRecord.sidequestOf = finished.id
@@ -408,7 +476,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     stillGoing.isRunning = true
     let untasked = try deskOf(call("GET", "/v1/desk"))
     try check(untasked.ready?.isEmpty == true && untasked.working.isEmpty, "finished threads with no task aren't Ready (or Working)")
-    for chat in [finished, weekOld, sixDays, stillGoing, dogear] { _ = try makeTask(chat) }
+    for chat in [finished, weekOld, sixDays, stillGoing, dogear!] { _ = try makeTask(chat) }
     try check(call("POST", "/v1/desk/task", try encode(Companion.DeskTaskRequest(chatID: quest.id))).status == 409
               && call("POST", "/v1/desk/task", try encode(Companion.DeskTaskRequest(chatID: run.id))).status == 409
               && call("POST", "/v1/desk/task", try encode(Companion.DeskTaskRequest(chatID: shelved.id))).status == 404,
@@ -486,7 +554,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(desk.tasks.first { $0.id == sixDaysTask }?.chatID == nil && desk.requests.contains { $0.id == sixDaysTask },
               "and its deletion unlinks it for good")
     try desk.ignore(sixDaysTask)
-    for chat in [weekOld, dogear] { if let task = desk.openTask(for: chat.id) { try desk.unlink(task.id); try desk.ignore(task.id) } }
+    for chat in [weekOld, dogear!] { if let task = desk.openTask(for: chat.id) { try desk.unlink(task.id); try desk.ignore(task.id) } }
     // Older phones and services: bodies without the board still decode, and older ones ignore it.
     let olderDesk = try Companion.decoder.decode(Companion.Desk.self, from: Data(#"{"revision":3,"needsYou":[],"incoming":[],"working":[{"id":"\#(UUID().uuidString)","title":"Galley","place":null}]}"#.utf8))
     try check(olderDesk.ready == nil && olderDesk.done == nil && olderDesk.working.first?.activity == nil, "a Desk from an older service decodes, without the board's columns")
@@ -568,7 +636,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let close = try deskOf(add("Fix the highlight sync", place: "Dogear")).incoming[0]
     let closeThreads = try threadsOf(call("GET", "/v1/desk/\(close.id)/threads"))
     try check(closeThreads.count >= 2 && closeThreads.allSatisfy { $0.match == "possible" }, "two as likely: neither is a clear match: \(closeThreads.map { "\($0.title) \($0.match)" })")
-    let unrelated = try deskOf(add("Buy coffee filters", place: "Dogear")).incoming[0]
+    self.unrelated = try deskOf(add("Buy coffee filters", place: "Dogear")).incoming[0]
     try check(try threadsOf(call("GET", "/v1/desk/\(unrelated.id)/threads")).isEmpty, "nothing like it: no threads")
     try check(threads.first?.task == highlights.text && threads.first { $0.id == branch.id }?.task == nil, "a thread carrying an open task says which")
     // Link a thread (from a To do card): every thread in the place, best matches first.
@@ -676,17 +744,19 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "propose_work: on the Desk from Claude, with the place it fits: \(proposed)")
     let (nowhereText, nowhereFailed) = await ConnectorTools.call("propose_work", arguments: ["text": "Something", "place": "Nowhere"], token: token)
     try check(nowhereFailed && nowhereText.contains("Places:") && nowhereText.contains("Project Dogear"), "propose_work to an unknown place lists the real ones")
+    }
 
+    func runSocketAndSources() async throws {
     // The service socket: the app does everything, an agent looks and proposes; desk.changed.
-    let socketTodo = try desk.add(.init(text: "Print the camp email", place: "loose"))
-    let wrapUpLater = try runtime.insert(record("Camp email", items: [DisplayItem(kind: .user, text: "Write it"), DisplayItem(kind: .assistant, text: "Written.", phase: .final)]))
-    let socket = RuntimeServer(runtime: runtime)
+    self.socketTodo = try desk.add(.init(text: "Print the camp email", place: "loose"))
+    self.wrapUpLater = try runtime.insert(record("Camp email", items: [DisplayItem(kind: .user, text: "Write it"), DisplayItem(kind: .assistant, text: "Written.", phase: .final)]))
+    self.socket = RuntimeServer(runtime: runtime)
     try socket.start()
-    defer { socket.stop() }
-    desk.onChange = { runtime.publishUIRequest("desk.changed", payload: (try? JSON.value($0)) ?? .null) }
-    let ui = RuntimeClient(socketName: "daemon.sock"), agent = RuntimeClient(socketName: "daemon.sock")
-    var changes: [Companion.Desk] = []
-    ui.onEvent = { event in if event.kind == "desk.changed", let desk = try? event.payload?.decode(Companion.Desk.self) { changes.append(desk) } }
+    desk.onChange = { [weak self] in self?.runtime.publishUIRequest("desk.changed", payload: (try? JSON.value($0)) ?? .null) }
+    self.ui = RuntimeClient(socketName: "daemon.sock")
+    self.agent = RuntimeClient(socketName: "daemon.sock")
+    self.changes = []
+    ui.onEvent = { [weak self] event in if event.kind == "desk.changed", let desk = try? event.payload?.decode(Companion.Desk.self) { self?.changes.append(desk) } }
     ui.start(role: "ui"); agent.start(role: "agent")
     try await wait("both connect") { ui.connected && agent.connected }
     let got = try await agent.request("desk", body: ["action": "get"]).decode(Companion.Desk.self)
@@ -905,6 +975,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(reusedReply["addition"]?["created"]?.bool == true && secondReply["addition"]?["created"]?.bool == false
               && reusedReply["addition"]?["id"] == secondReply["addition"]?["id"], "socket reports created versus reused with the same task ID")
     try desk.ignore(UUID(uuidString: secondReply["addition"]!["id"]!.string!)!)
+    }
+
+    func runConfidenceAndSocketTasks() async throws {
     // Confidence (plans/desk-confidence.md): scored Yes/No with a reason when added; Yes with a
     // place starts by itself, two at a time; No, no place, or a disagreeing source waits.
     let parsed = DeskStore.parseScore("Sure: {\"canRunAlone\": false, \"reason\": \"Needs your pick between the two marks\"}", at: Date())
@@ -1065,12 +1138,6 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(true, "a session's change to Working is announced")
     // Put on the Desk as a thread is made (New Chat's toggle): a task linked to it, in its
     // place, named from its first message and then with the thread.
-    func newChat(_ request: Companion.NewChatRequest) throws -> ChatSession {
-        let response = call("POST", "/v1/chats", try encode(request))
-        try check(response.status == 200, "a new chat answers with its detail")
-        let detail = try Companion.decoder.decode(Companion.ChatDetail.self, from: response.body)
-        return runtime.session(detail.summary.id)!
-    }
     let fresh = try newChat(.init(studio: archery.id, desk: true))
     let freshTask = desk.openTask(for: fresh.id)
     try check(freshTask?.followsThread == true && freshTask?.proposed?.id == archery.id && freshTask?.source == "you",
@@ -1100,6 +1167,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     macNew.setTitle("App icons")
     _ = desk.snapshot()
     try check(desk.openTask(for: macNew.id)?.text == "App icons", "and it follows the thread's name")
+    }
+
+    func runHoldAndSourceIngest() async throws {
     // On hold preserves task identity, links and completed preparation through refresh/restart.
     let heldSession = try runtime.insert(record("Prepared budget", studio: archery, items: [
         DisplayItem(kind: .user, text: "Prepare the budget"),
@@ -1318,22 +1388,14 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let (partialStatus, partialCLIReceipt) = try await runIngestCLI(partial, chat: partialCLI.id, explicit: true)
     try check(partialStatus == 2 && !partialCLIReceipt.complete && partialCLI.record.archivedAt == nil,
               "CLI reports partial ingestion distinctly and supports an explicit run ID for either agent")
+    partialCLI.isRunning = false
+    sourceRun.isRunning = false
+    invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false
+    }
 
+    func runCLITrackAndGoals() async throws {
     // Tracking an existing running session on the Desk via `desk track` or `desk add --this-thread`
     // links that session directly and never auto-starts a duplicate thread.
-    func runDeskCLI(_ args: [String], chat: UUID? = nil) async throws -> (Int32, String, String) {
-        let cli = Process(), out = Pipe(), err = Pipe()
-        cli.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        cli.arguments = ["-I", FileManager.default.currentDirectoryPath + "/bin/desk"] + args
-        cli.environment = ProcessInfo.processInfo.environment.merging(["CHATTERBOX_DATA_DIR": root.path]) { _, new in new }
-        if let chat { cli.environment?["CHATTERBOX_CHAT_ID"] = chat.uuidString }
-        else { cli.environment?.removeValue(forKey: "CHATTERBOX_CHAT_ID") }
-        cli.standardOutput = out; cli.standardError = err
-        try cli.run(); try await wait("desk CLI") { !cli.isRunning }
-        return (cli.terminationStatus,
-                String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
-    }
     let adsSession = try runtime.insert(record("Playcase ads", studio: playcase))
     let (idleTrackStatus, _, idleTrackErr) = try await runDeskCLI(["track", "Ad review"], chat: adsSession.id)
     try check(idleTrackStatus != 0 && idleTrackErr.contains("only add to the Desk"),
@@ -1378,7 +1440,6 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
 
     // Combined goals: tasks added with a goal wait in To do (never auto-starting without Shelby),
     // carry their goal into started threads and all board lanes, and can be edited via API or CLI.
-    let goalTitle = "PlayCase Holiday 2026 Facebook ads"
     let goalText = "Finalize carousel creative together, verify Meta draft, and publish live"
     quickScores[goalTitle] = .init(canRunAlone: true, reason: "Would have auto-started without a combined goal", by: "quick pass")
     desk.autoStartOverride = true
@@ -1428,7 +1489,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && Prompts.instructionsUpdate(from: 25, workThreads: false).contains("desk track")
               && Prompts.agentInstructions(.neutral, workThreads: false).contains("--goal"),
               "Studio and loose sessions receive Desk tracking and combined goal instructions")
+    }
 
+    func runAgentsAndDone() throws {
+    let autoBeforeTrack = desk.autoStartOverride
     // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
     let archeryStudio = Studio(name: "USA Archery", folder: try folder("usa-archery"))
     try runtime.updateStudios(runtime.studios + [archeryStudio])
@@ -1560,7 +1624,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     // Agent delegation via tell: validates scope, attributes sender to the persistent Agent,
     // allows >3 delegations per sweep, blocks out-of-scope/archived targets, and records in summary.
     let prevAgentTell = RuntimeHooks.agentTell
-    RuntimeHooks.agentTell = { try desk.prepareAgentDelegation(agentID: $0, to: $1) }
+    RuntimeHooks.agentTell = { [desk] in try desk.prepareAgentDelegation(agentID: $0, to: $1) }
     defer { RuntimeHooks.agentTell = prevAgentTell }
     let archeryRun = try model.newChat(in: archeryStudio)
     archeryRun.record.agentID = archeryAgent.id
@@ -1641,15 +1705,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && !snapWithAgent.working.contains { $0.id == permAgentSession.id }
               && !(snapWithAgent.ready ?? []).contains { $0.id == permAgentSession.id },
               "permanent Agent sessions never appear as Desk task cards")
-
-    partialCLI.isRunning = false
-    sourceRun.isRunning = false
-    invalidRun.isRunning = false; existingOnlyRun.isRunning = false; brokenRun.isRunning = false
-    try check(runtime.sessions.allSatisfy { $0.claudeProcess == nil } && !CodexAppServer.shared.isRunning, "still no agent started")
-    ui.stop(); agent.stop()
-    runtime.waitForSaves()
+    }
 }
 Task { @MainActor in
-    do { try await run(); exit(0) } catch { print("FAIL: \(error.localizedDescription)"); exit(1) }
+    do { try await DeskSuite().runAll(); exit(0) } catch { print("FAIL: \(error.localizedDescription)"); exit(1) }
 }
 RunLoop.main.run()
