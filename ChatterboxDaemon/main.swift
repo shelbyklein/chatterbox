@@ -85,6 +85,7 @@ Task { @MainActor in
         RuntimeHooks.clearSourceCheck={DeskStore.shared.clearSourceCheck($0)}
         RuntimeHooks.agentRunEnded={DeskStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
         RuntimeHooks.agentTell={try DeskStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
+        RuntimeHooks.applyScopeApproval={try DeskStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in
             AgentWatcherEngine.shared.handleTurnEnded(session)
             NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands);session.automaticTurn=false

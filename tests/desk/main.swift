@@ -1701,6 +1701,55 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try check(generalMulti.isGeneralScope && generalMulti.scopeKind == "general" && generalMulti.displayScopeLabel == "General",
                   "updateAgent with empty scopes switches Agent cleanly to General")
     }
+
+    // Approval-gated Agent scope requests: nothing changes until Shelby taps Allow.
+    let prevApplyScope = RuntimeHooks.applyScopeApproval
+    RuntimeHooks.applyScopeApproval = { [desk] in try desk.applyApprovedScopeChange($0) }
+    defer { RuntimeHooks.applyScopeApproval = prevApplyScope }
+    try desk.updateAgent(multiAgent.id, .init(scopes: [
+        .init(kind: "studio", scopeID: archeryStudio.id.uuidString, label: archeryStudio.name)
+    ]))
+    let multiSession = model.sessions.first { $0.id == multiAgent.sessionID }!
+    // Cannot request switching to General or removing the last scope.
+    var generalRefused = false
+    do { _ = try desk.requestAgentScopeChange(agentID: multiAgent.id, operation: "add", place: "General", reason: nil) } catch { generalRefused = true }
+    try check(generalRefused, "requestAgentScopeChange refuses switching to General via prompt")
+    var removeLastRefused = false
+    do { _ = try desk.requestAgentScopeChange(agentID: multiAgent.id, operation: "remove", place: archeryStudio.name, reason: nil) } catch { removeLastRefused = true }
+    try check(removeLastRefused, "requestAgentScopeChange refuses removing the Agent's last remaining scope")
+    // Request adding PlayCase: creates pending .scope approval card; scopes unchanged until Allow.
+    let addReq = try desk.requestAgentScopeChange(agentID: multiAgent.id, operation: "add", place: playcase.name, reason: "Shelby asked to watch PlayCase here too")
+    let addItemID = UUID(uuidString: addReq["itemID"]?.string ?? "")!
+    try check(desk.agent(id: multiAgent.id)?.effectiveScopes.count == 1,
+              "pending scope request does not change Agent scopes before Allow")
+    // Turn-end expiration must NOT expire Chatterbox-owned scope approvals.
+    multiSession.expirePendingApprovals()
+    try check(multiSession.record.items.first(where: { $0.id == addItemID })?.approvalState == .pending,
+              "scope approval card stays pending across turn-end expirePendingApprovals")
+    // Denying leaves scopes unchanged.
+    multiSession.resolveApproval(addItemID, .denied)
+    try check(desk.agent(id: multiAgent.id)?.effectiveScopes.count == 1
+              && multiSession.record.items.first(where: { $0.id == addItemID })?.approvalState == .denied,
+              "denying a scope approval card leaves Agent scopes unchanged")
+    // Re-requesting and tapping Allow adds the scope.
+    let addReq2 = try desk.requestAgentScopeChange(agentID: multiAgent.id, operation: "add", place: playcase.name, reason: "Approved")
+    let addItemID2 = UUID(uuidString: addReq2["itemID"]?.string ?? "")!
+    multiSession.resolveApproval(addItemID2, .approved)
+    try check(desk.agent(id: multiAgent.id)?.effectiveScopes.count == 2
+              && desk.agent(id: multiAgent.id)?.matchesPlaceName(playcase.name) == true
+              && multiSession.record.items.first(where: { $0.id == addItemID2 })?.approvalState == .approved,
+              "allowing a scope approval card adds the requested Studio to the Agent's scopes")
+    // Requesting removal and tapping Allow removes PlayCase cleanly.
+    let rmReq = try desk.requestAgentScopeChange(agentID: multiAgent.id, operation: "remove", place: playcase.name, reason: "No longer needed")
+    let rmItemID = UUID(uuidString: rmReq["itemID"]?.string ?? "")!
+    multiSession.resolveApproval(rmItemID, .approved)
+    try check(desk.agent(id: multiAgent.id)?.effectiveScopes.count == 1
+              && desk.agent(id: multiAgent.id)?.matchesPlaceName(playcase.name) == false,
+              "allowing a remove scope approval card removes the Studio cleanly")
+    let scopesInfo = try desk.operation(["action": "agentScopes", "agentID": .string(multiAgent.id.uuidString)], agent: true)
+    try check((scopesInfo["available"]?.array ?? []).count >= 2,
+              "agentScopes read-only action returns current scopes and available Studios/Projects")
+
     try desk.deleteAgent(multiAgent.id)
     desk.autoStartOverride = autoBeforeTrack
 

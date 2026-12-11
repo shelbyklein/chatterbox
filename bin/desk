@@ -180,6 +180,16 @@ def main():
     notify.add_argument("text")
     notify.add_argument("--urgent", action="store_true", help="needs her now, or due within 48 hours")
     notify.add_argument("--task", help="the Desk task ID it concerns")
+    scope_cmd = commands.add_parser("scope", help="inspect this Agent's scopes or request adding/removing one (shows Shelby an Allow/Deny approval card)")
+    scope_sub = scope_cmd.add_subparsers(dest="scope_action", required=True)
+    scope_list = scope_sub.add_parser("list", help="list this Agent's current scopes and available Studios/Projects")
+    scope_list.add_argument("--json", action="store_true", help="output raw JSON")
+    scope_add = scope_sub.add_parser("add", help="request adding a Studio or Project to this Agent's scopes (requires Shelby's Allow)")
+    scope_add.add_argument("place", help="Studio or Project name")
+    scope_add.add_argument("--reason", help="why this scope should be added")
+    scope_rm = scope_sub.add_parser("remove", help="request removing a Studio or Project from this Agent's scopes (requires Shelby's Allow)")
+    scope_rm.add_argument("place", help="Studio or Project name")
+    scope_rm.add_argument("--reason", help="why this scope should be removed")
     args = parser.parse_args()
     agent_id = os.environ.get("CHATTERBOX_AGENT_ID") or os.environ.get("CHATTERBOX_ASSISTANT_ID")
     chat_id = os.environ.get("CHATTERBOX_CHAT_ID")
@@ -399,6 +409,39 @@ def main():
                 for t in past_threads[:20]:
                     task_note = f" [task {t['taskID']}]" if t.get("taskID") else ""
                     print(f"- {t.get('title')} ({t.get('id')}){task_note}")
+    elif args.command == "scope":
+        if not agent_id:
+            fail("`desk scope` can only be run by a Desk Agent session (CHATTERBOX_AGENT_ID is unset).")
+        if args.scope_action == "list":
+            res = service.request("desk", {"action": "agentScopes", "agentID": agent_id}) or {}
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return
+            name = res.get("agentName") or "Agent"
+            if res.get("isGeneral"):
+                print(f"{name} scopes: General (all studios & projects)")
+            else:
+                cur = res.get("scopes") or []
+                print(f"{name} scopes:")
+                for idx, s in enumerate(cur):
+                    tag = " (primary)" if idx == 0 and len(cur) > 1 else ""
+                    print(f"- {s.get('kind')}: {s.get('label')}{tag}")
+            avail = res.get("available") or []
+            if avail:
+                print("\nAvailable Studios & Projects:")
+                for a in avail:
+                    print(f"- {a.get('kind')}: {a.get('label')}")
+        else:
+            body = {
+                "action": "requestScopeChange",
+                "agentID": agent_id,
+                "operation": args.scope_action,
+                "place": args.place,
+            }
+            if args.reason and args.reason.strip():
+                body["reason"] = args.reason.strip()
+            res = service.request("desk", body) or {}
+            print(res.get("message") or f"Requested approval from Shelby to {args.scope_action} {args.place}.")
     else:
         for p in service.request("desk", {"action": "places"}) or []:
             detail = f" — {p['detail']}" if p.get("detail") else ""
