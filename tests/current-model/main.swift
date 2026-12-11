@@ -28,6 +28,41 @@ struct Entry:View {
  precondition(ClaudeModels.addingNewer([listed,fable51]).count==2,"once Claude Code lists it, nothing is added")
  precondition(ClaudeModels.addingNewer([opus]).count==1,"no Fable 5.1, nothing to follow")
  print("PASS Fable 5.2 added above Fable 5.1")
+ // Codex catalog: GPT-6.2 at the top, excludes Gemini & image models, deduplicates effort-suffixed Claude proxy variants.
+ let rawCodex: [CodexModelInfo] = [
+  .init(model: "gpt-6.1-sol", displayName: "gpt-6.1-sol", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: true),
+  .init(model: "gpt-6-luna", displayName: "gpt-6-luna", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: false),
+  .init(model: "gpt-6.1-terra", displayName: "gpt-6.1-terra", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: false),
+  .init(model: "gpt-6.2-astra", displayName: "gpt-6.2-astra", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: false),
+  .init(model: "gpt-6.2-sol", displayName: "gpt-6.2-sol", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: false),
+  .init(model: "gpt-6-chat-thinking", displayName: "gpt-6-chat-thinking", defaultEffort: "medium", efforts: ["low", "high"], hidden: false, isDefault: false),
+  .init(model: "gemini-4-carbon-high", displayName: "gemini-4-carbon-high", defaultEffort: "medium", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "gemini-3.1-flash-image", displayName: "gemini-3.1-flash-image", defaultEffort: "high", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "claude-fable-5-2", displayName: "claude-fable-5-2", defaultEffort: "medium", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "claude-opus-5-5", displayName: "claude-opus-5-5", defaultEffort: "medium", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "claude-opus-5-5-high", displayName: "claude-opus-5-5-high", defaultEffort: "high", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "claude-sonnet-5-5", displayName: "claude-sonnet-5-5", defaultEffort: "medium", efforts: ["high"], hidden: false, isDefault: false),
+  .init(model: "claude-haiku-5-5", displayName: "claude-haiku-5-5", defaultEffort: "medium", efforts: ["high"], hidden: false, isDefault: false),
+ ]
+ let codexEntries = CodexModelCatalog.entries(rawCodex)
+ precondition(!codexEntries.contains(where: { $0.model.model.hasPrefix("gemini") }), "Gemini models excluded from Codex list")
+ let codexCurrent = codexEntries.filter(\.isCurrent)
+ precondition(codexCurrent.filter { !$0.isClaude }.map(\.name) == ["GPT-6.2-Sol", "GPT-6.2-Astra", "GPT-6.1-Sol", "GPT-6.1-Terra", "GPT-6-Luna"],
+              "GPT current list sorted newest first with pretty names: \(codexCurrent.filter { !$0.isClaude }.map(\.name))")
+ precondition(codexCurrent.filter(\.isClaude).map(\.name) == ["Fable 5.2", "Opus 5.5", "Sonnet 5.5", "Haiku 5.5"],
+              "Claude proxy current list deduplicated: \(codexCurrent.filter(\.isClaude).map(\.name))")
+ // Claude catalog partition keeps Default + newest of each family in primary list and tucks older versions away.
+ let claudeSample: [ClaudeCodeModel] = [
+  .init(value: "default", resolvedModel: "claude-opus-5-5", displayName: "Default (recommended)", detail: "Opus 5.5", efforts: ["high"]),
+  .init(value: "opus", resolvedModel: "claude-opus-5-5", displayName: "Opus 5.5", detail: "", efforts: ["high"]),
+  .init(value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable 5.2", detail: "", efforts: ["high"]),
+  .init(value: "claude-fable-5-1", resolvedModel: "claude-fable-5-1", displayName: "Fable 5.1", detail: "", efforts: ["high"]),
+  .init(value: "claude-opus-4-8", resolvedModel: "claude-opus-4-8", displayName: "Opus 4.8", detail: "", efforts: ["high"]),
+ ]
+ let claudeSplit = ClaudeModels.partition(claudeSample)
+ precondition(claudeSplit.current.map(\.value) == ["default", "opus", "fable"] && claudeSplit.older.map(\.value) == ["claude-fable-5-1", "claude-opus-4-8"],
+              "Claude partition splits current vs older models")
+ print("PASS Codex GPT-6.2/Claude deduplication and Claude current/older partition")
  let preset=ModelPreset(title:"Arty",backend:.codex,model:"gpt-6-astra",effort:"medium")
  let presets=try JSONEncoder().encode([preset,
   ModelPreset(title:"Smarty",backend:.claude,model:"sonnet",effort:"medium"),
