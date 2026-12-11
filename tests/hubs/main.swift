@@ -233,6 +233,21 @@ func check(_ ok: Bool, _ label: String) {
     check(!deskStore.sessionMatchesAgent(sandboxSession, agent: hubAgent), "Hub-scoped Agent excludes unrelated project")
     check(ToolScopes.agentParentScopes(for: hubAgent).contains(.hub(playcaseHub.id)), "Hub-scoped Agent inherits Hub ToolScopes")
 
+    // 7e. Verify native Hub Space threads (hubID + spaceFolder, projectFolder == nil) stay out of Projects
+    //     while keeping their Space cwd, Kits, Hub + Kit secrets, Hub mounts, and Hub Agent visibility.
+    let spaceHubThread = model.newChat(in: playcaseHub, spaceFolder: arcadeFolder)
+    check(spaceHubThread.record.hubID == playcaseHub.id && spaceHubThread.record.projectFolder == nil, "Hub Space thread has hubID and no projectFolder")
+    check(!model.sidebarProjects.contains(where: { $0.id == spaceHubThread.id }), "Hub Space thread does not appear in Projects sidebar")
+    check(spaceHubThread.record.boundFolder == arcadeFolder && spaceHubThread.record.threadFolder == arcadeFolder, "Hub Space thread uses Space folder as boundFolder & threadFolder")
+    let spaceResolved = Hubs.resolved(for: spaceHubThread, hubs: [playcaseHub, iphoneHub], tagRegistry: reg)
+    check(!spaceResolved.isHubRoot && Set(spaceResolved.all.map(\.id)) == Set([playcaseHub.id, iphoneHub.id]),
+          "Hub Space thread resolves both vertical Hub and Smart Hub without Hub-root restriction")
+    check(Hubs.extraMountDirectories(for: spaceResolved).contains(playcaseHub.folder), "Hub Space thread mounts parent Hub folder")
+    check(ContextTags.resolvedSlugs(for: spaceHubThread, registry: reg) == ["ios-app"], "Hub Space thread inherits Space Kits")
+    check(ToolScopes.scopes(for: spaceHubThread).contains(.hub(playcaseHub.id)) && ToolScopes.scopes(for: spaceHubThread).contains(.project(arcadeFolder)),
+          "Hub Space thread inherits Hub and Space folder ToolScopes")
+    check(deskStore.sessionMatchesAgent(spaceHubThread, agent: hubAgent), "Hub-scoped Agent matches native Hub Space thread")
+
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
     model.showingHubs = true
