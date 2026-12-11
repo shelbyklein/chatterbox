@@ -12,10 +12,12 @@ typealias AppModel=DaemonContext
     var companionListRevision:Int{runtime.state.sequence}
     func companionRevision(of id:UUID)->Int{runtime.state.revisions[id.uuidString] ?? 0}
     var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
-    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.sidechatOf==nil}}
+    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.hubID==nil && $0.record.sidechatOf==nil}}
     var sidebarAgents:[ChatSession]{activeSessions.filter{$0.record.agentID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
+    var activeHubs:[Hub]{Hub.ordered(runtime.hubs.filter{$0.archivedAt==nil})}
+    func hub(_ id:UUID)->Hub?{runtime.hubs.first{$0.id==id}}
     func chats(in studio:Studio)->[ChatSession]{
         let active=activeSessions
         let parents=Set(active.map(\.id)),converted=Set(active.compactMap{$0.record.convertedProjectFolder})
@@ -131,6 +133,17 @@ typealias AppModel=DaemonContext
         session.record.studioFolder = studio.folder
         PermissionModes.applyNewStudioDefaults(to: &session.record, folder: studio.folder)
         session.record.codex?.folder = studio.folder
+        session.onChange?(session)
+        try runtime.flush()
+        return session
+    }
+    func newChat(in hub: Hub, backend: Backend? = nil) throws -> ChatSession {
+        hub.ensureFolderStructure()
+        let session = try newChat(backend: backend, kind: .studios)
+        session.record.hubID = hub.id
+        session.record.hubFolder = hub.folder
+        PermissionModes.applyNewStudioDefaults(to: &session.record, folder: hub.folder)
+        session.record.codex?.folder = hub.folder
         session.onChange?(session)
         try runtime.flush()
         return session

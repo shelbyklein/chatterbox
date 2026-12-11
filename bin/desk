@@ -120,7 +120,8 @@ def main():
     track = commands.add_parser("track", help="put THIS ongoing session on the Desk as a linked task (no new thread)")
     track.add_argument("text", nargs="?", help="optional task title (defaults to this session's title)")
     track.add_argument("--goal", help="the combined goal for this task (what done looks like together)")
-    track.add_argument("--place", help="optional Studio or project name (defaults to this session's place)")
+    track.add_argument("--place", help="optional Studio, Hub, or project name (defaults to this session's place)")
+    track.add_argument("--hub", dest="hub", help="optional Hub name (shorthand for --place)")
     track.add_argument("--note", help="a line about it: where it came from, a link, a deadline")
     track.add_argument("--source", dest="origin", help="clickup:<task id or link>, or email:<message id>")
     track.add_argument("--source-title", dest="origin_title", help="the ClickUp task's name or the email's subject")
@@ -134,7 +135,8 @@ def main():
     add = commands.add_parser("add", help="put a NEW, separate request on the Desk (use `desk track` or `--this-thread` for work already underway in this session)")
     add.add_argument("text")
     add.add_argument("--goal", help="the combined goal for this task (what done looks like together; waits in To do unless --confidence yes is given)")
-    add.add_argument("--place", help="a Studio's or project's name to propose")
+    add.add_argument("--place", help="a Studio's, Hub's, or project's name to propose")
+    add.add_argument("--hub", dest="hub", help="a Hub's name to propose (shorthand for --place)")
     add.add_argument("--note", help="a line about it: where it came from, a link, a deadline")
     add.add_argument("--source", dest="origin", help="clickup:<task id or link>, or email:<message id>")
     add.add_argument("--source-title", dest="origin_title", help="the ClickUp task's name or the email's subject")
@@ -214,7 +216,7 @@ def main():
             service,
             chat_id=args.chat,
             text=args.text,
-            place=args.place,
+            place=args.hub or args.place,
             note=args.note,
             goal=args.goal,
             origin=args.origin,
@@ -244,7 +246,7 @@ def main():
                 service,
                 chat_id=args.chat or os.environ.get("CHATTERBOX_CHAT_ID"),
                 text=args.text,
-                place=args.place,
+                place=args.hub or args.place,
                 note=args.note,
                 goal=args.goal,
                 origin=args.origin,
@@ -262,8 +264,8 @@ def main():
                 body["chatID"] = chat_id
         if args.goal:
             body["goal"] = args.goal
-        if args.place:
-            body["place"] = args.place
+        if args.hub or args.place:
+            body["place"] = args.hub or args.place
         if args.note:
             body["note"] = args.note
         if args.origin:

@@ -1,0 +1,203 @@
+@testable import ChatterboxTestEngine
+import AppKit
+import Foundation
+import SwiftUI
+
+// Phase 2 + Mac Hubs view test: Hub/HubSpoke persistence, Vertical & Tag-Backed resolution,
+// Option A write-boundary isolation (Claude/Gemini extraMountDirectories & Codex writable_roots),
+// mid-session diffing, Hub-scoped Tools & Secrets, and HubsView screenshot render.
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+
+var failures = 0
+func check(_ ok: Bool, _ label: String) {
+    if !ok {
+        failures += 1
+        print("FAIL: \(label)")
+    } else {
+        print("PASS: \(label)")
+    }
+}
+
+@MainActor func render(_ view: some View, _ size: NSSize, _ path: String) async throws {
+    let window = NSWindow(contentRect: NSRect(origin: .init(x: 40, y: 40), size: size), styleMask: [.titled], backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: .darkAqua)
+    window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark).background(Color(white: 0.11)))
+    window.orderFrontRegardless()
+    try await Task.sleep(for: .milliseconds(400))
+    let v = window.contentView!
+    v.layoutSubtreeIfNeeded()
+    let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
+    v.cacheDisplay(in: v.bounds, to: rep)
+    try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: path))
+    window.orderOut(nil)
+}
+
+@MainActor func run() async throws {
+    let root = ProcessInfo.processInfo.environment["CHATTERBOX_DATA_DIR"]!
+    precondition(root.hasPrefix("/tmp/chatterbox-hubs."))
+    let fm = FileManager.default
+
+    // 1. Create sample projects, studio, and Context Tags
+    let webFolder = root + "/playcase.gg"
+    let arcadeFolder = root + "/playcase-arcade"
+    let otherIOSFolder = root + "/duo-files"
+    let unrelatedFolder = root + "/sandbox"
+    for dir in [webFolder, arcadeFolder, otherIOSFolder, unrelatedFolder] {
+        try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    }
+
+    let wpTag = ContextTag(id: "wordpress", name: "WordPress", summary: "SKD Studio CLI & RunCloud servers")
+    let iosTag = ContextTag(id: "ios-app", name: "iOS App", summary: "App Store Connect API key uploads", isHubSurface: true, hubTitle: "iPhone Apps")
+    let metaTag = ContextTag(id: "meta-ads", name: "Meta Ads", summary: "Meta Ads approval gates")
+    wpTag.ensureFolderAndContextFile()
+    iosTag.ensureFolderAndContextFile()
+    metaTag.ensureFolderAndContextFile()
+
+    var reg = ContextTagRegistry(tags: [wpTag, iosTag, metaTag], projectTags: [:])
+    reg.toggleTag("wordpress", forProject: webFolder)
+    reg.toggleTag("ios-app", forProject: arcadeFolder)
+    reg.toggleTag("ios-app", forProject: otherIOSFolder)
+    try ContextTags.save(reg)
+
+    let model = AppModel()
+    var marketingStudio = Studio(name: "PlayCase", folder: root + "/studio-playcase")
+    marketingStudio.tags = ["meta-ads"]
+    try fm.createDirectory(atPath: marketingStudio.folder, withIntermediateDirectories: true)
+    model.studios = [marketingStudio]
+
+    // 2. Create Vertical Hub (PlayCase) and Tag-Backed Hub (iPhone Apps)
+    let playcaseHub = Hub(
+        name: "PlayCase",
+        kind: .vertical,
+        spokes: [
+            HubSpoke(kind: .project, target: webFolder, role: "Website", domainFile: "domains/web.md"),
+            HubSpoke(kind: .studio, target: marketingStudio.id.uuidString, role: "Marketing & Product", domainFile: "domains/marketing.md"),
+            HubSpoke(kind: .project, target: arcadeFolder, role: "iOS App", domainFile: "domains/arcade.md"),
+        ],
+        summary: "Magnetic gaming phone case brand: playcase.gg, product/marketing, and PlayCase Arcade."
+    )
+    let iphoneHub = Hub(
+        name: "iPhone Apps",
+        kind: .tagBacked,
+        folder: iosTag.folder,
+        tagSlug: "ios-app",
+        summary: "Fleet of iOS apps sharing App Store Connect upload & TestFlight playbooks."
+    )
+    playcaseHub.ensureFolderStructure()
+    iphoneHub.ensureFolderStructure()
+    try fm.createDirectory(atPath: playcaseHub.workDirectory + "/arcade-1-2-launch", withIntermediateDirectories: true)
+    try fm.createDirectory(atPath: playcaseHub.workDirectory + "/holiday-ad-refresh", withIntermediateDirectories: true)
+
+    check(fm.fileExists(atPath: playcaseHub.contextFile) && fm.fileExists(atPath: playcaseHub.brandDirectory) && fm.fileExists(atPath: playcaseHub.workDirectory),
+          "PlayCase Hub folder structure materialized")
+
+    model.hubs = [playcaseHub, iphoneHub]
+    model.saveHubs()
+    let reloadedHubs = Hubs.load(from: URL(fileURLWithPath: root))
+    check(reloadedHubs.count == 2 && reloadedHubs[0].spokes.count == 3, "Hubs.json persisted & decoded cleanly")
+
+    // 3. Create sessions: Hub-root, Arcade spoke, Web spoke, Other iOS spoke, Unrelated
+    var webRec = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    webRec.projectFolder = webFolder
+    webRec.title = "playcase.gg"
+    let webSession = model.insertSession(webRec)
+
+    var arcadeRec = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    arcadeRec.projectFolder = arcadeFolder
+    arcadeRec.title = "playcase-arcade"
+    let arcadeSession = model.insertSession(arcadeRec)
+
+    var otherRec = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    otherRec.projectFolder = otherIOSFolder
+    otherRec.title = "Duo Files"
+    let otherIOSSession = model.insertSession(otherRec)
+
+    var sandboxRec = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    sandboxRec.projectFolder = unrelatedFolder
+    sandboxRec.title = "sandbox"
+    let sandboxSession = model.insertSession(sandboxRec)
+
+    let hubRootSession = model.newChat(in: playcaseHub)
+    hubRootSession.record.title = "Arcade 1.2 Launch Plan"
+
+    // 4. Verify Hub resolution & Option A write boundaries
+    let rootResolved = Hubs.resolved(for: hubRootSession)
+    check(rootResolved.isHubRoot && rootResolved.primary?.id == playcaseHub.id, "Hub-root session resolves as isHubRoot for PlayCase")
+    check(hubRootSession.record.boundFolder == playcaseHub.folder, "Hub-root boundFolder points to Hub folder")
+    check(!hubRootSession.record.isInProject, "Hub-root session is not marked isInProject")
+    check(Hubs.extraMountDirectories(for: rootResolved).isEmpty, "Option A: Hub-root mounts zero spoke repos")
+    check(Hubs.codexWritableRoots(for: rootResolved).isEmpty, "Option A: Hub-root Codex writable_roots excludes spoke repos")
+    let rootNote = Prompts.hubNote(rootResolved)
+    check(rootNote.contains("Write Boundary (Option A)") && rootNote.contains(playcaseHub.workDirectory), "Hub-root prompt states Option A write boundary")
+
+    let arcadeResolved = Hubs.resolved(for: arcadeSession)
+    check(!arcadeResolved.isHubRoot && Set(arcadeResolved.all.map(\.id)) == Set([playcaseHub.id, iphoneHub.id]),
+          "playcase-arcade spoke resolves BOTH PlayCase (vertical) and iPhone Apps (tag-backed)")
+    let arcadeMounts = Hubs.extraMountDirectories(for: arcadeResolved)
+    check(arcadeMounts.contains(playcaseHub.folder) && arcadeMounts.contains(iphoneHub.folder) && !arcadeMounts.contains(webFolder),
+          "Spoke mounts parent Hub folders without mounting sibling spoke repo")
+    let arcadeCodexRoots = Hubs.codexWritableRoots(for: arcadeResolved)
+    check(arcadeCodexRoots.contains(playcaseHub.workDirectory) && !arcadeCodexRoots.contains(webFolder),
+          "Spoke Codex writable_roots mounts parent Hub work/ without sibling spoke repos")
+
+    let webResolved = Hubs.resolved(for: webSession)
+    check(webResolved.all.map(\.id) == [playcaseHub.id], "playcase.gg resolves PlayCase only")
+
+    let otherIOSResolved = Hubs.resolved(for: otherIOSSession)
+    check(otherIOSResolved.all.map(\.id) == [iphoneHub.id], "Duo Files dynamically resolves Tag-Backed iPhone Apps Hub via #ios-app")
+
+    let sandboxResolved = Hubs.resolved(for: sandboxSession)
+    check(sandboxResolved.isEmpty, "Unrelated sandbox project resolves zero Hubs")
+
+    // 5. Mid-session Hub update diffing
+    arcadeSession.record.sentHubKey = ""
+    let hubUpdate = arcadeSession.takeHubContextUpdate()
+    check(hubUpdate?.contains("PlayCase") == true && hubUpdate?.contains("iPhone Apps") == true, "takeHubContextUpdate emits <app_note> on change")
+    check(arcadeSession.takeHubContextUpdate() == nil, "takeHubContextUpdate is silent when unchanged")
+
+    // 6. Hub-scoped Secrets & ToolScopes inheritance
+    let vault = SecretVault(directory: URL(fileURLWithPath: root))
+    let brandSecret = SecretEntry(name: "PlayCase Brand Key", variable: "PLAYCASE_HUB_KEY", note: "Shared across PlayCase", hubs: [playcaseHub.id])
+    try vault.save(brandSecret, value: "super-secret-brand-token")
+    check(!brandSecret.isEverywhere, "Hub-scoped secret is not everywhere")
+    check(vault.entries(for: hubRootSession).map(\.variable) == ["PLAYCASE_HUB_KEY"], "Hub-root receives Hub-scoped secret")
+    check(vault.entries(for: arcadeSession).map(\.variable) == ["PLAYCASE_HUB_KEY"], "Linked spoke receives Hub-scoped secret")
+    check(vault.entries(for: sandboxSession).isEmpty, "Unrelated session does NOT receive Hub-scoped secret")
+
+    let hubServer = ToolServer(name: "brand-assets", kind: .command, command: "brand-mcp")
+    try ToolScopes.save([
+        ToolScope.chatterbox.key: ToolSet(off: [ToolKey.skill("brand-skill")]),
+        ToolScope.hub(playcaseHub.id).key: ToolSet(servers: [hubServer], on: [ToolKey.skill("brand-skill")]),
+    ])
+    let scopesArcade = ToolScopes.scopes(for: arcadeSession)
+    let tagIdx = scopesArcade.firstIndex(of: .tag("ios-app"))!
+    let hubIdx = scopesArcade.firstIndex(of: .hub(playcaseHub.id))!
+    let projIdx = scopesArcade.firstIndex(of: .project(arcadeFolder))!
+    check(tagIdx < hubIdx && hubIdx < projIdx, "ToolScopes order: .tag < .hub < .project")
+    let effArcade = ToolScopes.effective(for: arcadeSession)
+    check(effArcade.servers.map(\.name) == ["brand-assets"] && !effArcade.isOff(ToolKey.skill("brand-skill")), "Spoke inherits Hub server and 'on' override")
+    check(ToolScopes.effective(for: sandboxSession).servers.isEmpty, "Unrelated project does not inherit Hub tools")
+
+    // 7. Render top-level Mac HubsView
+    model.selectedHubID = playcaseHub.id
+    try await render(HubsView().environment(model), NSSize(width: 1120, height: 820), root + "/hubs-view.png")
+    check(fm.fileExists(atPath: root + "/hubs-view.png"), "HubsView rendered screenshot")
+
+    if failures > 0 {
+        print("\(failures) failed")
+        exit(1)
+    }
+    print("All Phase 2 Hubs checks passed.")
+}
+
+Task { @MainActor in
+    do {
+        try await run()
+        exit(0)
+    } catch {
+        print("ERROR: \(error)")
+        exit(1)
+    }
+}
+RunLoop.main.run()
