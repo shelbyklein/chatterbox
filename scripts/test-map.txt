@@ -83,3 +83,6 @@ ChatterboxRuntime/ConversationIndex.swift         test-lazy-daemon-startup.sh
 Core/Chatterbox/Views/ChatView.swift  test-queued-tray.sh
 Chatterbox/Support/HostProtocol.swift test-host-frames.sh test-host-handoff.sh
 Chatterbox/Engine/HostClient.swift test-host-write-stall.sh
+Core/ChatterboxRuntime/ContextTag.swift test-context-tags.sh test-secret-scopes.sh test-tools-settings.sh
+Core/Chatterbox/Views/ContextTagsSettingsView.swift test-context-tags.sh
+Core/Chatterbox/Engine/Prompts.swift test-context-tags.sh test-desk.sh

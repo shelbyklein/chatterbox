@@ -384,6 +384,7 @@ targets:
     - path: Core/ChatterboxRuntime/RuntimePeer.swift
     - path: Core/ChatterboxRuntime/RuntimeClient.swift
     - path: Core/ChatterboxRuntime/Studio.swift
+    - path: Core/ChatterboxRuntime/ContextTag.swift
     - path: Core/Chatterbox/Engine/CompanionServer.swift
     - path: Core/Chatterbox/Engine/ConnectorServer.swift
     - path: Core/Chatterbox/Engine/ConnectorTools.swift
