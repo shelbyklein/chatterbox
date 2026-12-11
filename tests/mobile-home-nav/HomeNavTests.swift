@@ -2539,7 +2539,7 @@ final class HomeNavTests: XCTestCase {
   try await fixture("reset")
   let app=deskApp(); app.launch()
   XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
-  deskColumn("active",app) // To do, Active, Waiting, Done since 2026-12-09
+  deskColumn("working",app) // To do, Working, Ready, Waiting, Done since 2026-12-11
   let galley=app.buttons["desk-working-"+deskID("Galley")]
   XCTAssertTrue(galley.waitForExistence(timeout:8)); galley.tap()
   let box=field("messageComposer",app)
