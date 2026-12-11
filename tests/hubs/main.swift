@@ -135,7 +135,7 @@ func check(_ ok: Bool, _ label: String) {
     check(Hubs.extraMountDirectories(for: rootResolved).isEmpty, "Option A: Hub-root mounts zero spoke repos")
     check(Hubs.codexWritableRoots(for: rootResolved).isEmpty, "Option A: Hub-root Codex writable_roots excludes spoke repos")
     let rootNote = Prompts.hubNote(rootResolved)
-    check(rootNote.contains("Write Boundary (Option A)") && rootNote.contains(playcaseHub.workDirectory), "Hub-root prompt states Option A write boundary")
+    check(rootNote.contains("Write Boundary:") && rootNote.contains(playcaseHub.workDirectory), "Hub-root prompt states write boundary")
 
     let arcadeResolved = Hubs.resolved(for: arcadeSession)
     check(!arcadeResolved.isHubRoot && Set(arcadeResolved.all.map(\.id)) == Set([playcaseHub.id, iphoneHub.id]),

@@ -52,7 +52,7 @@ func check(_ ok: Bool, _ label: String) {
 
     // 2. Thin L0 Capabilities shelf
     let capDir = Prompts.ensureCapabilitiesShelf()
-    let expectedFiles = ["snippet.md", "sidequest-and-tell.md", "agent-browser.md", "desk.md", "pc-errand.md", "work-threads.md"]
+    let expectedFiles = ["snippet.md", "sidequest-and-tell.md", "agent-browser.md", "desk.md", "work-threads.md", "a2ui.md"]
     for file in expectedFiles {
         let p = capDir.appendingPathComponent(file).path
         let content = (try? String(contentsOfFile: p, encoding: .utf8)) ?? ""
