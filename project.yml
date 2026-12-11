@@ -342,6 +342,7 @@ targets:
     - path: Core/Chatterbox/Engine/ChatSession+Work.swift
     - path: Core/Chatterbox/Engine/ChatSession+Pressure.swift
     - path: Core/Chatterbox/Engine/ChatSession+Tools.swift
+    - path: Core/Chatterbox/Engine/SkillCatalog.swift
     - path: Core/Chatterbox/Engine/ToolScopes.swift
     - path: Core/Chatterbox/Engine/ToolDiscovery.swift
     - path: Core/Chatterbox/Engine/ThreadTools.swift

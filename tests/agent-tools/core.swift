@@ -246,6 +246,61 @@ func digest(_ path:String) -> String {
     try check(ToolScopes.scopes(for: plain) == [.chatterbox, .chats, .chat(plain.id)], "a standalone chat layers Chatterbox → All Chats → Chat")
     try check(Set(plainEffective.servers.map(\.name)) == ["notes", "scratch"], "standalone chat inherits All Chats and applies its own per-chat overrides")
 
+    // T10: Canonical Skills Directory (SkillCatalog) + scope selection & provider delivery
+    let createdVoice = try SkillCatalog.createSkill(
+        slug: "shelby-voice",
+        name: "Shelby Voice",
+        description: "Write messages in Shelby's voice.",
+        categories: ["Core"],
+        body: "Keep it warm and concise."
+    )
+    let createdIOS = try SkillCatalog.createSkill(
+        slug: "mobilebuildmcp-cli",
+        name: "MobileBuildMCP CLI",
+        description: "Build and test iOS apps.",
+        categories: ["iOS & Mac", "Dev"],
+        body: "Use mobilebuildmcp."
+    )
+    try check(createdVoice.id == "shelby-voice" && createdVoice.categories == ["Core"], "SkillCatalog creates flat skill folder + category metadata")
+    try check(SkillCatalog.resolvePath(id: "shelby-voice") == createdVoice.folderPath, "SkillCatalog resolves canonical path by slug")
+    try check(SkillCatalog.resolvePath(id: "../etc") == nil, "SkillCatalog blocks path traversal slugs")
+    let importedPack = try SkillCatalog.importFolder(from: RuntimePaths.data.appendingPathComponent("SkillLibrary/dev"), categories: ["Dev"])
+    try check(importedPack.map(\.id) == ["dev-plan"] && importedPack[0].categories == ["Dev"], "SkillCatalog imports a pack folder into flat slugs with category tag")
+    try check(Set(SkillCatalog.entries(inCategory: "Dev").map(\.id)) == ["dev-plan", "mobilebuildmcp-cli"], "SkillCatalog filters entries by category")
+    try SkillCatalog.renameCategory(from: "Core", to: "Essentials")
+    try check(SkillCatalog.entry(id: "shelby-voice")?.categories == ["Essentials"], "SkillCatalog renames category across Skills.json without changing skill slug")
+
+    // Layering: Global (.chatterbox) -> Playbook (.tag) -> Project (.project) with off/on & provider filters
+    let catalogSets: [String: ToolSet] = [
+        ToolScope.chatterbox.key: ToolSet(skills: ["shelby-voice", "dev-plan"]),
+        ToolScope.tag("ios-app").key: ToolSet(skills: ["mobilebuildmcp-cli"], skillAgents: ["mobilebuildmcp-cli": [.claude, .gemini]]),
+        ToolScope.project(project).key: ToolSet(off: [ToolKey.skill("dev-plan")]),
+    ]
+    let layered = ToolScopes.effective([.chatterbox, .tag("ios-app"), .project(project)], sets: catalogSets)
+    try check(ChatSession.activeSkillPaths(layered, for: .claude).map(\.0) == ["shelby-voice", "mobilebuildmcp-cli"],
+              "Claude receives Global + Playbook catalog skills minus Project off")
+    try check(ChatSession.activeSkillPaths(layered, for: .codex).map(\.0) == ["shelby-voice"],
+              "Codex respects per-skill agent filter while receiving Global catalog skills")
+    try check(ChatSession.activeSkillPaths(layered, for: .gemini).map(\.0) == ["shelby-voice", "mobilebuildmcp-cli"],
+              "Gemini receives Global + Playbook catalog skills identically")
+    let claudeCatalogPlugin = projectChat.claudeToolsPluginDir(layered)!
+    try check(fm.fileExists(atPath: claudeCatalogPlugin + "/skills/shelby-voice/SKILL.md")
+              && fm.fileExists(atPath: claudeCatalogPlugin + "/skills/mobilebuildmcp-cli/SKILL.md"),
+              "Claude plugin dir links canonical catalog skills")
+    let codexCatalogCfg = projectChat.codexToolsConfig(layered, codexServers: [])
+    let codexSkillArr = codexCatalogCfg["skills.config"]?.array ?? []
+    try check(codexSkillArr.contains { $0["path"]?.string == createdVoice.skillFilePath && $0["enabled"]?.bool == true },
+              "Codex skills.config points directly at ~/Chatterbox/Skills/<slug>/SKILL.md")
+    let geminiCatalogStage = projectChat.geminiToolsSkillDir(layered)!
+    try check(fm.fileExists(atPath: geminiCatalogStage + "/.agents/skills/mobilebuildmcp-cli/SKILL.md"),
+              "Gemini stages canonical catalog skills under .agents/skills/")
+    // Fingerprint responds to catalog skill changes
+    try ToolScopes.save([ToolScope.project(project).key: ToolSet(skills: ["shelby-voice"])])
+    let fp1 = ToolScopes.fingerprint(for: projectChat)
+    try ToolScopes.save([ToolScope.project(project).key: ToolSet(skills: ["shelby-voice", createdIOS.id])])
+    let fp2 = ToolScopes.fingerprint(for: projectChat)
+    try check(!fp1.isEmpty && fp1 != fp2, "Adding a catalog skill changes the session fingerprint")
+
     try check(digest(home)+digest(project)==before,"the agents' own config files are untouched")
     for s in runtime.sessions {s.shutdown()};try runtime.flush()
     print("PASS agent tools")
