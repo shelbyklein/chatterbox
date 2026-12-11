@@ -213,6 +213,26 @@ func check(_ ok: Bool, _ label: String) {
     check(subPrompt.contains("## Thread folder: banner-fall") && subPrompt.contains(bannerCtx!), "studioNote injects thread folder and CONTEXT.md")
     check(bannerThread.takeStudioInstructionsUpdate()?.contains("## Thread folder: banner-fall") == true, "Mid-session thread folder update emits <app_note>")
 
+    // 7d. Verify Hub-scoped Agent: memory resolves at <hub>/agent/, cwd is Hub root, and Hub scope covers all linked Spaces
+    let deskStore = DeskStore(file: URL(fileURLWithPath: root + "/desk.json"))
+    CompanionServer.shared.model = model
+    let hubAgent = try deskStore.createAgent(.init(
+        name: "Playbot",
+        scopeKind: "hub",
+        scopeID: playcaseHub.id.uuidString,
+        scopeLabel: playcaseHub.name,
+        scopes: [Companion.DeskAgentScope(kind: "hub", scopeID: playcaseHub.id.uuidString, label: playcaseHub.name)]
+    ))
+    let agentMemDir = DeskMemory.forAgent(hubAgent.id).directory.path
+    check(agentMemDir == playcaseHub.folder + "/agent", "Hub-scoped Agent memory resolves to <hub>/agent/")
+    check(fm.fileExists(atPath: agentMemDir + "/instructions.md") && fm.fileExists(atPath: agentMemDir + "/projects.md"), "Hub Agent memory files seeded inside <hub>/agent/")
+    let agentSession = model.sessions.first { $0.id == hubAgent.sessionID }
+    check(agentSession?.record.hubID == playcaseHub.id && agentSession?.record.boundFolder == playcaseHub.folder, "Hub-scoped Agent session cwd is Hub root")
+    check(deskStore.sessionMatchesAgent(webSession, agent: hubAgent), "Hub-scoped Agent matches linked Project Space thread")
+    check(deskStore.sessionMatchesAgent(bannerThread, agent: hubAgent), "Hub-scoped Agent matches linked Studio Space thread")
+    check(!deskStore.sessionMatchesAgent(sandboxSession, agent: hubAgent), "Hub-scoped Agent excludes unrelated project")
+    check(ToolScopes.agentParentScopes(for: hubAgent).contains(.hub(playcaseHub.id)), "Hub-scoped Agent inherits Hub ToolScopes")
+
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
     model.showingHubs = true
