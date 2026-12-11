@@ -189,6 +189,22 @@ func check(_ ok: Bool, _ label: String) {
     let spaceCtx = playcaseHub.ensureSpaceContextFile(for: playcaseHub.spokes[0], displayName: "playcase.gg")
     check(fm.fileExists(atPath: spaceCtx.path) && spaceCtx.relativeDomainFile == "domains/web.md", "Space CONTEXT.md materialized inside Hub domains/")
 
+    // 7b. Verify SpaceIcons symbol persistence
+    let iconKey = SpaceIcons.key(studioID: marketingStudio.id, projectFolder: nil)
+    SpaceIcons.shared.setSymbol("gamecontroller", forKey: iconKey)
+    SpaceIcons.shared.reload()
+    check(SpaceIcons.shared.symbol(forKey: iconKey) == "gamecontroller", "SpaceIcons persists custom SF Symbol")
+
+    // 7c. Verify Subspace creation, CONTEXT.md, and prompt injection
+    model.setStudioSubspaces(true, for: marketingStudio.id)
+    check(model.studio(marketingStudio.id)?.usesSubspaces == true, "Studio subspacesEnabled persists")
+    let subCreated = model.newSubspaceChat(in: model.studio(marketingStudio.id)!, named: "Banner Fall")
+    check(subCreated.session.record.subspaceName == "banner-fall", "Subspace slugifies folder name")
+    check(fm.fileExists(atPath: subCreated.contextFile), "Subspace CONTEXT.md created on disk")
+    let subPrompt = Prompts.studioNote(model.studio(marketingStudio.id)!, subspaceFolder: subCreated.session.record.subspaceFolder)
+    check(subPrompt.contains("## Subspace: banner-fall") && subPrompt.contains(subCreated.contextFile), "studioNote injects Subspace folder and CONTEXT.md")
+    check(subCreated.session.takeStudioInstructionsUpdate()?.contains("## Subspace: banner-fall") == true, "Mid-session Subspace update emits <app_note>")
+
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
     model.showingHubs = true
