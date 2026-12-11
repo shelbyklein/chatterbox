@@ -85,6 +85,8 @@ Chatterbox/Support/HostProtocol.swift test-host-frames.sh test-host-handoff.sh
 Chatterbox/Engine/HostClient.swift test-host-write-stall.sh
 Core/ChatterboxRuntime/ContextTag.swift test-context-tags.sh test-secret-scopes.sh test-tools-settings.sh
 Core/ChatterboxRuntime/Hub.swift test-hubs.sh test-secret-scopes.sh test-tools-settings.sh test-desk.sh
+Core/ChatterboxRuntime/ChatCategory.swift test-chat-categories.sh
+Core/Chatterbox/Views/ChatCategoriesView.swift test-chat-categories.sh
 Core/Chatterbox/Views/ContextTagsSettingsView.swift test-context-tags.sh
 Core/Chatterbox/Views/HubsView.swift test-hubs.sh
 Core/Chatterbox/Engine/Prompts.swift test-context-tags.sh test-hubs.sh test-desk.sh

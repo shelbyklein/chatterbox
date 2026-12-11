@@ -86,7 +86,7 @@ import CoreFoundation
                 peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }
             guard let role=roles[peer.id] else {throw RuntimeFailure("handshake_required")}
-            if ["approve","answer","studios","hubs","metadata","delete","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
+            if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
                 throw RuntimeFailure("permission_denied")
             }
             let result:JSON
@@ -112,6 +112,7 @@ import CoreFoundation
                 })
             case "getStudios":result=try .value(runtime.studios)
             case "getHubs":result=try .value(runtime.hubs)
+            case "getChatCategories":result=try .value(runtime.chatCategories)
             case "getPins":result=try .value(PinStore.shared.pins)
             case "getPreferences":
                 guard role=="ui" else{throw RuntimeFailure("permission_denied")}
@@ -420,6 +421,9 @@ import CoreFoundation
         case "hubs":
             guard role=="ui",let raw=r.body["hubs"] else{throw RuntimeFailure("permission_denied")}
             try runtime.updateHubs(raw.decode([Hub].self))
+        case "chatCategories":
+            guard role=="ui",let raw=r.body["chatCategories"] else{throw RuntimeFailure("permission_denied")}
+            try runtime.updateChatCategories(raw.decode(ChatCategoryConfig.self))
         case "metadata":
             // A whole record (older apps) sets every metadata field; `fields` sets only those it
             // names (plans/mac-outbox.md), so the Mac's stale copy of the rest can't undo a change
@@ -565,6 +569,8 @@ import CoreFoundation
         if has("studioFolder"){s.record.studioFolder=incoming.studioFolder}
         if has("hubID"){s.record.hubID=incoming.hubID}
         if has("hubFolder"){s.record.hubFolder=incoming.hubFolder}
+        if has("chatFolder"){s.record.chatFolder=incoming.chatFolder}
+        if has("chatCategoryID"){s.record.chatCategoryID=incoming.chatCategoryID}
         if has("sidechatOf"){s.record.sidechatOf=incoming.sidechatOf}
         if has("sidechatFolder"){s.record.sidechatFolder=incoming.sidechatFolder}
         if has("sidechatProjectFolder"){s.record.sidechatProjectFolder=incoming.sidechatProjectFolder}

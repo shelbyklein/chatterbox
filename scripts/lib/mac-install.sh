@@ -5,6 +5,77 @@ MAC_DERIVED_DATA=build/DerivedData
 # replies several times slower (Shelby, 2026-11-19). MAC_CONFIGURATION=Debug installs Debug.
 MAC_CONFIGURATION="${MAC_CONFIGURATION:-Release}"
 BUILD="$MAC_DERIVED_DATA/Build/Products/$MAC_CONFIGURATION/Chatterbox.app"
+# Shared path across all worktrees so any checkout sees the commit currently installed in /Applications/Chatterbox.app.
+mac_installed_commit_file() {
+  local common
+  common=$(git rev-parse --git-common-dir 2>/dev/null || true)
+  if [[ -n "$common" && -d "$common" ]]; then
+    printf '%s/chatterbox-installed-commit\n' "$common"
+  else
+    printf 'build/previous/installed-commit\n'
+  fi
+}
+
+# Refuses to overwrite /Applications/Chatterbox.app if another checkout or worktree installed a commit
+# that isn't in this checkout's history, or if origin/main (root or Core) has moved ahead of HEAD.
+# Set CHATTERBOX_ALLOW_OVERWRITE=1 to bypass intentionally (e.g. scripts/rollback.sh).
+mac_check_no_overwrite() {
+  if [[ "${CHATTERBOX_ALLOW_OVERWRITE:-0}" == 1 ]]; then
+    return 0
+  fi
+  local cur_root cur_core installed_file installed_line inst_root inst_core
+  cur_root=$(git rev-parse --short HEAD 2>/dev/null || true)
+  cur_core=$(git -C Core rev-parse --short HEAD 2>/dev/null || true)
+
+  installed_file=$(mac_installed_commit_file)
+  if [[ -f "$installed_file" ]]; then
+    installed_line=$(cat "$installed_file" 2>/dev/null || true)
+  elif [[ -f build/previous/installed-commit ]]; then
+    installed_line=$(cat build/previous/installed-commit 2>/dev/null || true)
+  else
+    installed_line=""
+  fi
+
+  if [[ -n "$installed_line" ]]; then
+    inst_root=$(printf '%s\n' "$installed_line" | awk '{print $1}')
+    inst_core=$(printf '%s\n' "$installed_line" | sed -n 's/.*(Core \([^)]*\)).*/\1/p')
+    if [[ -n "$inst_root" ]] && git cat-file -e "${inst_root}^{commit}" 2>/dev/null; then
+      if ! git merge-base --is-ancestor "$inst_root" HEAD 2>/dev/null; then
+        echo "Refusing to overwrite /Applications/Chatterbox.app: installed commit '$installed_line' is not in this checkout's history (HEAD is $cur_root / Core $cur_core). Pull/rebase main first, or pass CHATTERBOX_ALLOW_OVERWRITE=1." >&2
+        return 1
+      fi
+    fi
+    if [[ -n "$inst_core" ]] && git -C Core cat-file -e "${inst_core}^{commit}" 2>/dev/null; then
+      if ! git -C Core merge-base --is-ancestor "$inst_core" HEAD 2>/dev/null; then
+        echo "Refusing to overwrite /Applications/Chatterbox.app: installed Core commit '$inst_core' is not in this checkout's Core history (Core HEAD is $cur_core). Pull/rebase Core main first, or pass CHATTERBOX_ALLOW_OVERWRITE=1." >&2
+        return 1
+      fi
+    fi
+  fi
+
+  # Best-effort fetch so stale local refs don't hide a newer push; offline falls back to local origin/main.
+  if [[ "${CHATTERBOX_SKIP_FETCH:-0}" != 1 ]]; then
+    git fetch --quiet origin main 2>/dev/null || true
+    git -C Core fetch --quiet origin main 2>/dev/null || true
+  fi
+  if git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    if ! git merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+      local remote_root
+      remote_root=$(git rev-parse --short origin/main 2>/dev/null || echo origin/main)
+      echo "Refusing to ship/install: origin/main ($remote_root) has commits not in this checkout ($cur_root). Pull/rebase first, or pass CHATTERBOX_ALLOW_OVERWRITE=1." >&2
+      return 1
+    fi
+  fi
+  if git -C Core rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    if ! git -C Core merge-base --is-ancestor origin/main HEAD 2>/dev/null; then
+      local remote_core
+      remote_core=$(git -C Core rev-parse --short origin/main 2>/dev/null || echo origin/main)
+      echo "Refusing to ship/install: Core origin/main ($remote_core) has commits not in this checkout ($cur_core). Pull/rebase Core first, or pass CHATTERBOX_ALLOW_OVERWRITE=1." >&2
+      return 1
+    fi
+  fi
+}
+
 mac_build() {
   local extra=()
   # Local Release installs stay -O optimized while using incremental singlefile compilation and
@@ -25,6 +96,7 @@ mac_build() {
 }
 
 mac_install_bundle() {
+  mac_check_no_overwrite || return 1
   osascript -e 'tell application "Chatterbox" to quit' 2>/dev/null || true
   # Up to 30 s: quitting can wait on windows saving. One that never quits keeps running the
   # old version, and opening it again only brings that copy forward (reported at the end).
@@ -48,7 +120,14 @@ mac_install_bundle() {
   rm -rf /Applications/Chatterbox.app
   ditto "$BUILD" /Applications/Chatterbox.app
   mkdir -p build/previous
-  echo "${MAC_INSTALL_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null) (Core $(git -C Core rev-parse --short HEAD 2>/dev/null))}" > build/previous/installed-commit || true
+  local recorded_commit
+  recorded_commit="${MAC_INSTALL_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null) (Core $(git -C Core rev-parse --short HEAD 2>/dev/null))}"
+  printf '%s\n' "$recorded_commit" > build/previous/installed-commit || true
+  local shared_commit_file
+  shared_commit_file=$(mac_installed_commit_file)
+  if [[ "$shared_commit_file" != "build/previous/installed-commit" ]]; then
+    printf '%s\n' "$recorded_commit" > "$shared_commit_file" 2>/dev/null || true
+  fi
   # Chats' agents publish web snippets with `snippet` (bin/snippet), from their shell's PATH.
   mkdir -p "$HOME/.local/bin"
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/snippet "$HOME/.local/bin/snippet"

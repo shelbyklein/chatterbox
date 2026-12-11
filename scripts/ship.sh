@@ -19,6 +19,7 @@ fi
 # The Xcode project must match project.yml, and the service's source lists must be sound.
 ./scripts/check-sources.sh
 mac_ship() {
+  mac_check_no_overwrite
   mac_build
   if ! git diff --cached --quiet; then
     git commit -m "$1"

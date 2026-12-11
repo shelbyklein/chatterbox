@@ -81,6 +81,7 @@
 		326F9D82B49737E5AFCDA262 /* FilePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6BB9C35A1CEC6C889F7D4D /* FilePaths.swift */; };
 		32DA4519D8A6AF10EFEF00BD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B55108B3057B43E6116C7F3E /* Assets.xcassets */; };
 		3364132C33A32561189E914C /* MobileDeskCardsAndSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F115BF8197706288BEC22A /* MobileDeskCardsAndSheets.swift */; };
+		33F4E582D59D28114C3B27A9 /* ChatCategoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D22B748C36EA893416C0D117 /* ChatCategoriesView.swift */; };
 		3453C4E8264324D032F40A73 /* GitHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6AEF5454AAA03F422E2A83 /* GitHub.swift */; };
 		34E187B4E84CA3E7045D7930 /* ChatPromotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAAD27DCABFFA6219C3B56F /* ChatPromotion.swift */; };
 		35161F836B65A58025A4701C /* DeskScopeColor.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BF6C2749F2D5E7C93F1F6E3 /* DeskScopeColor.swift */; };
@@ -140,10 +141,12 @@
 		57D138F3E0F30EAC4F1EF78D /* Host.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06B1A8FD57BD2D2C11BC4B51 /* Host.swift */; };
 		5832EF2321E145BFF16680CF /* CompanionRetry.swift in Sources */ = {isa = PBXBuildFile; fileRef = F09D02B8DF46CBC8EC8DA18F /* CompanionRetry.swift */; };
 		59195F258EBFC06595C7CBA3 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E2EAD6E5E9A45856F6E8311 /* ChatView.swift */; };
+		597CB55B4A9BAFBF24D0CF4A /* ChatCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4D2E16C3A180B7711C6991 /* ChatCategory.swift */; };
 		5A603897A9E87CC8D5BA7122 /* MobileHTMLPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A73BD0BC4502C3B3EDEDC9F /* MobileHTMLPreview.swift */; };
 		5C370CFBF0CCE7801A39C0DE /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080FC1114275CCF21740784E /* Models.swift */; };
 		5CBA568F9E452EC4F458EF03 /* ChatQueuedTray.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67393ECBD89F6FA3BC9DCC39 /* ChatQueuedTray.swift */; };
 		5CBC37DD0167C0D78291D969 /* CloneFromGitHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5320CE9CF68399C5A7BDC4C6 /* CloneFromGitHubView.swift */; };
+		5CF6485973E969F1B5BAD7CA /* ChatCategory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C4D2E16C3A180B7711C6991 /* ChatCategory.swift */; };
 		5D00F20A745A0E22FEEA4F32 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74CCA840006E275E68387C6D /* ActivityView.swift */; };
 		5DBF4C3467CBA37C2D3BEDAF /* A2UISurfaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A49D9AAFA08A4A8FE342468 /* A2UISurfaceView.swift */; };
 		5DD3A64579ACC51B4A5F4E50 /* ReviewNotes.swift in Sources */ = {isa = PBXBuildFile; fileRef = B37F8CD28A917B63AD2EF6E1 /* ReviewNotes.swift */; };
@@ -411,10 +414,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -434,10 +437,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -537,6 +540,7 @@
 		5A73BD0BC4502C3B3EDEDC9F /* MobileHTMLPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHTMLPreview.swift; sourceTree = "<group>"; };
 		5B57D508A3ABB0885915F0B1 /* ToolsSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ToolsSettingsView.swift; sourceTree = "<group>"; };
 		5C416E26D0B74B6CF2F9BFCE /* MobileDeskAgentsUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileDeskAgentsUI.swift; sourceTree = "<group>"; };
+		5C4D2E16C3A180B7711C6991 /* ChatCategory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCategory.swift; sourceTree = "<group>"; };
 		5F02305CEDD843C4F7102555 /* ChatCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommands.swift; sourceTree = "<group>"; };
 		5F7CFA4DFCADDED57AED96B5 /* MobileTranscriptCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileTranscriptCache.swift; sourceTree = "<group>"; };
 		5FA891062C71DAC451F97FFF /* ChatterboxWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatterboxWidget.swift; sourceTree = "<group>"; };
@@ -646,6 +650,7 @@
 		CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendDelayVisuals.swift; sourceTree = "<group>"; };
 		CF9340FA80FF7F326D72A011 /* ChatterboxMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = ChatterboxMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D07846B056A3EC031B8C536B /* Diagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diagnostics.swift; sourceTree = "<group>"; };
+		D22B748C36EA893416C0D117 /* ChatCategoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCategoriesView.swift; sourceTree = "<group>"; };
 		D23F411A39522520E8F10339 /* ModelPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPicker.swift; sourceTree = "<group>"; };
 		D3AE88BF63DE274A9EC0194F /* Backend.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Backend.swift; sourceTree = "<group>"; };
 		D4106AF31671C4B436D36224 /* ChatSession+Bedrock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatSession+Bedrock.swift"; sourceTree = "<group>"; };
@@ -737,6 +742,7 @@
 		1824A168C645EF6FDBB77F10 /* ChatterboxRuntime */ = {
 			isa = PBXGroup;
 			children = (
+				5C4D2E16C3A180B7711C6991 /* ChatCategory.swift */,
 				3CAAD27DCABFFA6219C3B56F /* ChatPromotion.swift */,
 				BFFA1527DD8F13A94382764C /* ChatSession+Media.swift */,
 				A0537A59E8C755ED107EDDE7 /* ContextTag.swift */,
@@ -1029,6 +1035,7 @@
 				DA7B261809F485895B247E18 /* ArchivedThreadsView.swift */,
 				47C730A3C46C1BA05DCD3159 /* AutomationsSheet.swift */,
 				0178EBFCFA5C2E01B6F03C72 /* BackgroundWorkBar.swift */,
+				D22B748C36EA893416C0D117 /* ChatCategoriesView.swift */,
 				12CB314DEA89B87998298D8B /* ChatColumns.swift */,
 				6E57E2544477255ECD5EE480 /* ChatColumnWidths.swift */,
 				5F02305CEDD843C4F7102555 /* ChatCommands.swift */,
@@ -1369,6 +1376,8 @@
 				B610247C948A51EC4F05324A /* BedrockModels.swift in Sources */,
 				8D339F907E333924E928B632 /* BrowserTabListLayout.swift in Sources */,
 				3F9174D10D228C48E3E9A741 /* Changelog.swift in Sources */,
+				33F4E582D59D28114C3B27A9 /* ChatCategoriesView.swift in Sources */,
+				597CB55B4A9BAFBF24D0CF4A /* ChatCategory.swift in Sources */,
 				B8D903B35D82ECB4C76BF4CD /* ChatColumnWidths.swift in Sources */,
 				AB708721BCC8467087735CED /* ChatColumns.swift in Sources */,
 				EFB541351775E9D69EF1DB32 /* ChatCommands.swift in Sources */,
@@ -1640,6 +1649,7 @@
 				62A8710D3A01763ADF5B0D92 /* Backend.swift in Sources */,
 				0A64724F5E82293ED71B97B7 /* BackgroundTasks.swift in Sources */,
 				FC8AFA8C11A3B37B56B85502 /* BedrockModels.swift in Sources */,
+				5CF6485973E969F1B5BAD7CA /* ChatCategory.swift in Sources */,
 				C794786D4F9D8290B05A4C21 /* ChatComputer.swift in Sources */,
 				546986B117BCCF07EBC7DC43 /* ChatPromotion.swift in Sources */,
 				1577BF5FDFF08D608EA692EE /* ChatSession+Bedrock.swift in Sources */,

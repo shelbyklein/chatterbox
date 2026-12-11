@@ -19,7 +19,7 @@ ditto -x -k "$kept" "$restore"
 [[ -d "$restore/Chatterbox.app" ]] || { echo "The kept build is damaged." >&2; exit 1; }
 codesign --verify --deep --strict "$restore/Chatterbox.app"
 # Install it like a build, then remove the unpacked copy (macOS would offer it as Chatterbox).
-BUILD="$restore/Chatterbox.app" MAC_INSTALL_COMMIT="$(cat build/previous/previous-commit 2>/dev/null || echo 'a kept build')" \
+BUILD="$restore/Chatterbox.app" CHATTERBOX_ALLOW_OVERWRITE=1 MAC_INSTALL_COMMIT="$(cat build/previous/previous-commit 2>/dev/null || echo 'a kept build')" \
   mac_install_bundle
 rm -rf "$restore"
 scripts/restart-service.sh

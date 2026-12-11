@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 source scripts/lib/build-lock.sh
 source scripts/lib/mac-install.sh
 mac_install() {
+  mac_check_no_overwrite
   mac_build
   mac_install_bundle "$@"
 }
