@@ -943,6 +943,41 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     model.showStudiosOverview()
     check(StudioSelection.saved == .pinned && model.showingHome && !model.showingDesk, "Command Center's Studios opens the Studios page, not the Desk")
 
+    // Animated Desk toolbar tooltip detector: status moves, additions, in-place updates, and streaming-noise suppression.
+    let taskMoveID = UUID()
+    let taskChatID = UUID()
+    let snap1 = Companion.Desk(
+        revision: 1,
+        needsYou: [],
+        incoming: [Companion.DeskRequest(id: taskMoveID, text: "Update JCC forms", source: "you", createdAt: now, proposed: nil)],
+        working: []
+    )
+    let snap2 = Companion.Desk(
+        revision: 2,
+        needsYou: [],
+        incoming: [],
+        working: [Companion.DeskWorking(id: taskChatID, title: "Update JCC forms", place: "SKD", activity: "Reading HTML", task: taskMoveID, taskText: "Update JCC forms")]
+    )
+    let snap3 = Companion.Desk(
+        revision: 3,
+        needsYou: [],
+        incoming: [],
+        working: [Companion.DeskWorking(id: taskChatID, title: "Update JCC forms", place: "SKD", activity: "Editing CSS", task: taskMoveID, taskText: "Update JCC forms")]
+    )
+    let snap4 = Companion.Desk(
+        revision: 4,
+        needsYou: [],
+        incoming: [],
+        working: [],
+        ready: [Companion.DeskReady(id: taskChatID, title: "Update JCC forms", place: "SKD", text: "Forms mapped and drafted.", finishedAt: now, task: taskMoveID, taskText: "Update JCC forms")]
+    )
+    let moveEvents = DeskUpdateDetector.diff(from: snap1, to: snap2)
+    check(moveEvents.count == 1 && moveEvents[0].fromStatus == .todo && moveEvents[0].toStatus == .working, "DeskUpdateDetector catches To do -> Working move")
+    let noiseEvents = DeskUpdateDetector.diff(from: snap2, to: snap3)
+    check(noiseEvents.isEmpty, "DeskUpdateDetector ignores live streaming activity noise")
+    let readyEvents = DeskUpdateDetector.diff(from: snap3, to: snap4)
+    check(readyEvents.count == 1 && readyEvents[0].fromStatus == .working && readyEvents[0].toStatus == .ready, "DeskUpdateDetector catches Working -> Review move")
+
     panel.orderOut(nil)
     print(failures == 0 ? "PASS: the Desk — the board: five columns, counts and empty lines, local Needs you and Working, service To do, replies, Ready and Done, Open/Approve/Ignore/Silence/Mark complete/Reopen/Start there/Add, desk.changed, older service. Proof: \(root.path)"
                         : "FAIL: \(failures) checks failed. Renders: \(root.path)")

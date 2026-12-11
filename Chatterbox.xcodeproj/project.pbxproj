@@ -81,6 +81,7 @@
 		326F9D82B49737E5AFCDA262 /* FilePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6BB9C35A1CEC6C889F7D4D /* FilePaths.swift */; };
 		32DA4519D8A6AF10EFEF00BD /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B55108B3057B43E6116C7F3E /* Assets.xcassets */; };
 		3364132C33A32561189E914C /* MobileDeskCardsAndSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5F115BF8197706288BEC22A /* MobileDeskCardsAndSheets.swift */; };
+		33E6C9DC9FE98FF64F7E45AE /* DeskUpdateTooltip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47AEEB933B1909D750DF841D /* DeskUpdateTooltip.swift */; };
 		33F4E582D59D28114C3B27A9 /* ChatCategoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D22B748C36EA893416C0D117 /* ChatCategoriesView.swift */; };
 		3453C4E8264324D032F40A73 /* GitHub.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6AEF5454AAA03F422E2A83 /* GitHub.swift */; };
 		34E187B4E84CA3E7045D7930 /* ChatPromotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CAAD27DCABFFA6219C3B56F /* ChatPromotion.swift */; };
@@ -414,10 +415,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -437,10 +438,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -520,6 +521,7 @@
 		440736B6996B651E0CC77FAE /* ChatSession+Tasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "ChatSession+Tasks.swift"; sourceTree = "<group>"; };
 		44CB087C33DC73A1CD510AEC /* ProjectIcons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectIcons.swift; sourceTree = "<group>"; };
 		44DA4B023806E1DA1F6C4174 /* ActivitySpinner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivitySpinner.swift; sourceTree = "<group>"; };
+		47AEEB933B1909D750DF841D /* DeskUpdateTooltip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskUpdateTooltip.swift; sourceTree = "<group>"; };
 		47C730A3C46C1BA05DCD3159 /* AutomationsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationsSheet.swift; sourceTree = "<group>"; };
 		499506AD5BC0D2785F115FFA /* Tools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tools.swift; sourceTree = "<group>"; };
 		4ABAE1B34A7039850D52C275 /* WebPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPane.swift; sourceTree = "<group>"; };
@@ -1061,6 +1063,7 @@
 				DEFDE7B8B1661E8291D4EA3C /* DeskAgentsUI.swift */,
 				E69A3AADBA49AD5F6FF3BA06 /* DeskModel.swift */,
 				9F17AF3E47626BFC9FEC5D20 /* DeskRowsAndSheets.swift */,
+				47AEEB933B1909D750DF841D /* DeskUpdateTooltip.swift */,
 				093A6E7F6F501DBB039702A3 /* DeskView.swift */,
 				F590872692259FADBC73667E /* DocumentViewer.swift */,
 				B1C78CCD40D63AF4DE7EF42C /* HTMLPreview.swift */,
@@ -1442,6 +1445,7 @@
 				EB82043472D72B9F476514CE /* DeskRowsAndSheets.swift in Sources */,
 				73C16038E9EF312FA5032613 /* DeskScopeColor.swift in Sources */,
 				43474A6FC94DC6CECF2258E6 /* DeskStore.swift in Sources */,
+				33E6C9DC9FE98FF64F7E45AE /* DeskUpdateTooltip.swift in Sources */,
 				A5F4E7330D056D0E7F5E14EB /* DeskView.swift in Sources */,
 				226C099F0EB00B00AC94C34F /* DeskWatchers.swift in Sources */,
 				1427E101AA293DA9FA6DF32A /* Diagnostics.swift in Sources */,

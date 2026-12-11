@@ -22,6 +22,8 @@ struct ChatterboxApp: App {
         }
         .commands {
             CommandGroup(after: .help) {
+                Button("Preview Desk Status Animation") { DeskModel.shared.triggerPreviewUpdate() }
+                    .keyboardShortcut("k", modifiers: [.shift, .option, .command])
                 Button("Report a Freeze") { Diagnostics.shared.reportFreeze() }
                     .keyboardShortcut("d", modifiers: [.control, .option, .command])
             }
