@@ -277,6 +277,47 @@ func check(_ ok: Bool, _ label: String) {
     check(phoneSpaceThread.record.hubID == playcaseHub.id && phoneSpaceThread.record.threadFolder == arcadeFolder && phoneSpaceThread.record.projectFolder == nil,
           "Companion POST /v1/chats with hub + spaceFolder creates native Hub Space thread")
 
+    // 7g. Scale & index checks: simulate a large Hub (25 Spaces, 400 sessions) and verify
+    // cached path normalization, O(1) SessionIndex Hub/folder lookups, and fast Companion /v1/hubs.
+    var largeSpokes: [HubSpoke] = []
+    let largeHubFolder = root + "/Hubs/LargeHub"
+    for i in 0..<25 {
+        let spFolder = largeHubFolder + "/space-\(i)"
+        try fm.createDirectory(atPath: spFolder, withIntermediateDirectories: true)
+        largeSpokes.append(HubSpoke(kind: .project, target: spFolder, label: "Space \(i)", role: "Site"))
+    }
+    let largeHub = Hub(name: "LargeHub", kind: .vertical, folder: largeHubFolder, spokes: largeSpokes)
+    largeHub.ensureFolderStructure()
+    model.hubs.append(largeHub)
+    for i in 0..<400 {
+        let spIdx = i % 25
+        let spFolder = RuntimePaths.normalize(largeHubFolder + "/space-\(spIdx)")
+        let s = model.newChat(in: largeHub, spaceFolder: spFolder + "/thread-\(i)")
+        s.setTitle("Large Thread \(i)")
+    }
+    let rebuildsBefore = model.sessionIndexRebuilds
+    let t0 = CFAbsoluteTimeGetCurrent()
+    var matchedTotal = 0
+    for _ in 0..<5 {
+        for spoke in largeHub.spokes {
+            matchedTotal += model.nonStudioSessions(underNormalizedFolder: spoke.normalizedTarget).count
+        }
+        _ = CompanionMapper.hubList(model)
+    }
+    let elapsedMs = (CFAbsoluteTimeGetCurrent() - t0) * 1000
+    check(matchedTotal == 5 * 400, "Indexed folder lookup finds all 400 Space threads across 25 Spaces (got \(matchedTotal))")
+    check(model.sessionIndexRebuilds == rebuildsBefore + 1 || model.sessionIndexRebuilds == rebuildsBefore,
+          "Repeated Hub/Space lookups do not rebuild SessionIndex (before=\(rebuildsBefore), after=\(model.sessionIndexRebuilds))")
+    check(elapsedMs < 1500, "5x full large-Hub (25 Spaces, 400 threads) indexed + /v1/hubs passes finish fast (\(Int(elapsedMs)) ms)")
+
+    // Verify dynamic folder attachment invalidates SessionIndex via ConversationRecord.Place.
+    let looseHubThread = model.newChat(in: largeHub)
+    let targetSpaceFolder = RuntimePaths.normalize(largeHubFolder + "/space-0")
+    let beforeAttachCount = model.nonStudioSessions(underNormalizedFolder: targetSpaceFolder).count
+    looseHubThread.record.studioWorkingFolder = targetSpaceFolder + "/attached-later"
+    let afterAttachCount = model.nonStudioSessions(underNormalizedFolder: targetSpaceFolder).count
+    check(afterAttachCount == beforeAttachCount + 1, "Attaching a thread folder refreshes SessionIndex folder lookup")
+
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
     model.showingHubs = true

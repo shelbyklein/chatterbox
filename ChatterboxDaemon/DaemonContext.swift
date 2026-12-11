@@ -27,12 +27,16 @@ typealias AppModel=DaemonContext
         }
     }
     func chats(in hub: Hub) -> [ChatSession] {
-        let active = activeSessions
-        let parents = Set(active.map(\.id))
-        return active.filter { chat in
-            let r = chat.record
-            return r.agentID == nil && r.hubID == hub.id && !(r.sidechatOf.map(parents.contains) ?? false)
-        }.sorted { $0.record.updatedAt > $1.record.updatedAt }
+        indexedHubSessions(in: hub).sorted { $0.record.updatedAt > $1.record.updatedAt }
+    }
+    func indexedHubSessions(in hub: Hub) -> [ChatSession] {
+        let idx = family()
+        return (idx.hubSessions[hub.id] ?? []).filter { chat in
+            !(chat.record.sidechatOf.map(idx.activeIDs.contains) ?? false)
+        }
+    }
+    func nonStudioSessions(underNormalizedFolder normalizedFolder: String) -> [ChatSession] {
+        family().nonStudioUnderFolder[normalizedFolder] ?? []
     }
     func worktrees(of project:ChatSession)->[ChatSession]{(project.record.projectFolder ?? project.record.convertedProjectFolder).flatMap{family().worktrees[$0]} ?? []}
     func worktreeParent(of session:ChatSession)->ChatSession?{
@@ -40,25 +44,74 @@ typealias AppModel=DaemonContext
               parent.id != session.id, parent.record.studioID == session.record.studioID else { return nil }
         return parent
     }
-    /// Sidechats by parent and worktrees by project folder, worked out once per runtime change
-    /// (every change publishes an event). The phone's list asks for every session's, and
-    /// filtering all sessions for each one held the main thread.
-    private var familyIndex:(sequence:Int,count:Int,sidechats:[UUID:[ChatSession]],worktrees:[String:[ChatSession]],projects:[String:ChatSession])?
-    private func family()->(sidechats:[UUID:[ChatSession]],worktrees:[String:[ChatSession]],projects:[String:ChatSession]) {
-        if let index=familyIndex,index.sequence==runtime.state.sequence,index.count==sessions.count {return (index.sidechats,index.worktrees,index.projects)}
-        var sidechats:[UUID:[ChatSession]]=[:],worktrees:[String:[ChatSession]]=[:],projects:[String:ChatSession]=[:]
+    private static func ancestorPaths(of normalizedPath: String) -> [String] {
+        guard !normalizedPath.isEmpty, normalizedPath != "/" else { return [] }
+        var paths: [String] = [normalizedPath]
+        var current = normalizedPath
+        while let slash = current.lastIndex(of: "/"), slash > current.startIndex {
+            current = String(current[..<slash])
+            paths.append(current)
+        }
+        return paths
+    }
+    /// Sidechats by parent, worktrees by project folder, and Hub/Space folder sessions, worked out
+    /// once per runtime change (every change publishes an event). The phone's list asks for every
+    /// session's and Hub's, and filtering all sessions for each one held the main thread.
+    private struct FamilyIndex {
+        var sequence: Int
+        var count: Int
+        var activeIDs: Set<UUID>
+        var sidechats: [UUID: [ChatSession]]
+        var worktrees: [String: [ChatSession]]
+        var projects: [String: ChatSession]
+        var hubSessions: [UUID: [ChatSession]]
+        var nonStudioUnderFolder: [String: [ChatSession]]
+    }
+    private var familyIndex: FamilyIndex?
+    private func family() -> FamilyIndex {
+        if let index = familyIndex, index.sequence == runtime.state.sequence, index.count == sessions.count { return index }
+        var activeIDs = Set<UUID>()
+        var sidechats: [UUID: [ChatSession]] = [:], worktrees: [String: [ChatSession]] = [:], projects: [String: ChatSession] = [:]
+        var hubSessions: [UUID: [ChatSession]] = [:], nonStudioUnderFolder: [String: [ChatSession]] = [:]
         for s in activeSessions {
-            let r=s.record
-            if let parent=r.sidechatOf{sidechats[parent,default:[]].append(s)}
-            if let folder=r.worktreeOf{worktrees[folder,default:[]].append(s)}
+            activeIDs.insert(s.id)
+            let r = s.record
+            if let parent = r.sidechatOf { sidechats[parent, default: []].append(s) }
+            if let folder = r.worktreeOf { worktrees[folder, default: []].append(s) }
             else if r.sidechatOf == nil {
-                if let folder=r.projectFolder, projects[folder] == nil { projects[folder] = s }
-                if let folder=r.convertedProjectFolder, projects[folder] == nil { projects[folder] = s }
+                if let folder = r.projectFolder, projects[folder] == nil { projects[folder] = s }
+                if let folder = r.convertedProjectFolder, projects[folder] == nil { projects[folder] = s }
+            }
+            if r.agentID == nil {
+                if let hid = r.hubID { hubSessions[hid, default: []].append(s) }
+                if r.studioID == nil {
+                    let primary = (r.worktreeOf ?? r.projectFolder ?? r.threadFolder).map(RuntimePaths.normalize)
+                    if let primary {
+                        for ancestor in Self.ancestorPaths(of: primary) {
+                            nonStudioUnderFolder[ancestor, default: []].append(s)
+                        }
+                    }
+                    if let pf = r.projectFolder.map(RuntimePaths.normalize), pf != primary {
+                        for ancestor in Self.ancestorPaths(of: pf) {
+                            nonStudioUnderFolder[ancestor, default: []].append(s)
+                        }
+                    }
+                }
             }
         }
-        for key in sidechats.keys{sidechats[key]!.sort{$0.record.updatedAt>$1.record.updatedAt}}
-        familyIndex=(runtime.state.sequence,sessions.count,sidechats,worktrees,projects)
-        return (sidechats,worktrees,projects)
+        for key in sidechats.keys { sidechats[key]!.sort { $0.record.updatedAt > $1.record.updatedAt } }
+        let built = FamilyIndex(
+            sequence: runtime.state.sequence,
+            count: sessions.count,
+            activeIDs: activeIDs,
+            sidechats: sidechats,
+            worktrees: worktrees,
+            projects: projects,
+            hubSessions: hubSessions,
+            nonStudioUnderFolder: nonStudioUnderFolder
+        )
+        familyIndex = built
+        return built
     }
     /// Starts on what `kind` last used (see ModelSelection).
     func newChat(backend:Backend?=nil,kind:SessionKind = .chats) throws ->ChatSession {
