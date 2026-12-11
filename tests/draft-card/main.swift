@@ -109,7 +109,32 @@ app.setActivationPolicy(.accessory)
  committed=false
  ActiveDraftEditors.commitAll()
  precondition(!committed,"ActiveDraftEditors.commitAll clears registry after commit")
- print("PASS subject apart, plain and formatted copies, mail link, inline edit replacement, pendingDraftEdits <app_note> injection, and auto-commit")
+ // Original message support: parsed cleanly for reference without leaking into Copy/Mail/Edit.
+ let replyWithOriginal="""
+ Subject: Re: JCC website forms
+
+ Hey Justin, happy Friday!
+
+ Thanks,
+ Shelby
+
+ ---original---
+ From: Justin <justin@jccrochester.org>
+ Date: Dec 11, 2026 at 11:42 AM
+
+ Hey Shelby, please route Contact and Membership Cancellation to membership@jccrochester.org.
+ """
+ let origCard=DraftCard(draft:replyWithOriginal)
+ precondition(origCard.parts.subject=="Re: JCC website forms","reply subject parsed with original present")
+ precondition(origCard.parts.body=="Hey Justin, happy Friday!\n\nThanks,\nShelby","outgoing body excludes original message")
+ precondition(origCard.originalMessage?.from=="Justin <justin@jccrochester.org>","original From parsed")
+ precondition(origCard.originalMessage?.date=="Dec 11, 2026 at 11:42 AM","original Date parsed")
+ precondition(origCard.originalMessage?.body.contains("membership@jccrochester.org")==true,"original body parsed")
+ precondition(!DraftCard.strippingOriginal(replyWithOriginal).contains("---original---"),"strippingOriginal drops original block")
+ let recomposedWithOrig=DraftCard.compose(subject:"Re: JCC website forms",body:"Sounds good!",original:origCard.originalMessage?.raw)
+ let recomposedCard=DraftCard(draft:recomposedWithOrig)
+ precondition(recomposedCard.parts.body=="Sounds good!" && recomposedCard.originalMessage?.from=="Justin <justin@jccrochester.org>","editing draft preserves original message")
+ print("PASS subject apart, plain and formatted copies, mail link, inline edit replacement, original message block, pendingDraftEdits <app_note> injection, and auto-commit")
  let panel=NSPanel(contentRect:NSRect(x:40,y:80,width:640,height:520),styleMask:[.titled],backing:.buffered,defer:false)
  panel.appearance=NSAppearance(named:.darkAqua)
  panel.contentView=NSHostingView(rootView:MarkdownText(text:reply).environment(\.onEditDraft,{_,_ in}).padding(20).frame(width:640,alignment:.topLeading).background(Color(white:0.1)).environment(\.colorScheme,.dark))
