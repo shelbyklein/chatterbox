@@ -50,7 +50,7 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
                                              "sidebarProjectsCollapsed": false, "sidebarChatsCollapsed": false,
                                              "mainSidebarWidth": 250.0], forName: UserDefaults.argumentDomain)
     // Every section open, so the screenshot shows them all; the sidebar shown.
-    UserDefaults.standard.set("status,place,work,outputs,notes,tools,runs", forKey: "threadSidebarSections")
+    UserDefaults.standard.set("status,place,work,outputs,skills,tools", forKey: "threadSidebarSections")
     UserDefaults.standard.set(true, forKey: "threadSidebarOpen")
     let model = AppModel()
 
@@ -141,13 +141,13 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
     check(all.allSatisfy { seen[$0] != nil }, "a busy thread shows every section (\(all.filter { seen[$0] == nil }))")
     let order = all.compactMap { role in seen[role].map { (role, $0.minY) } }
     check(order.map(\.1) == order.map(\.1).sorted(by: >) || order.map(\.1) == order.map(\.1).sorted(),
-          "sections run in order: Status, Where, Task & work, Outputs, Notes, Tools, Runs here")
+          "sections run in order: Status, Where, Task & work, Outputs, Skills used, Tools")
     for button in ["files", "terminal", "images"] { check(seen["threadSidebar:header:\(button)"] != nil, "header has \(button.capitalized)") }
     check(seen["threadSidebar:workThreads"] != nil, "Task & work lists the work threads")
     let skillUses = ThreadSkillUse.collect(galley.items)
     check(skillUses.map(\.name) == ["imagegen", "dev-plan"] && skillUses.last?.count == 2,
           "Skills used: each skill once, newest first, with its count (\(skillUses.map { "\($0.name)×\($0.count)" }))")
-    check(seen["threadSidebar:start"] != nil, "Task & work has the start actions (work thread, sidequest, sidechat, presets)")
+    check(seen["threadSidebar:start"] != nil, "Task & work has the start actions (work thread, sidequest, sidechat)")
     check(seen["threadSidebar:model"] != nil, "Status has the model row")
     check(seen["threadSidebar:context"] != nil, "Status shows context: the session knows it")
     let outputs = ThreadOutputs.collect(galley)
@@ -163,8 +163,8 @@ func check(_ ok: Bool, _ what: String) { print((ok ? "ok   " : "FAIL ") + what);
     // A plain chat: only what it has.
     try await show(plain, dark: false)
     seen = probes(window)
-    check(["status", "place", "work", "notes"].allSatisfy { seen["threadSidebar:\($0)"] != nil }, "a plain chat shows Status, Where, Task & work and Notes")
-    check(["outputs", "tools", "runs"].allSatisfy { seen["threadSidebar:\($0)"] == nil }, "and hides Outputs, Tools and Runs here, which are empty")
+    check(["status", "place", "work"].allSatisfy { seen["threadSidebar:\($0)"] != nil }, "a plain chat shows Status, Where, and Task & work")
+    check(["outputs", "tools"].allSatisfy { seen["threadSidebar:\($0)"] == nil }, "and hides Outputs and Tools, which are empty")
     check(seen["threadSidebar:context"] == nil, "no context bar where the session doesn't know it")
     // Collapsed by default except Status, Task & work and Outputs.
     UserDefaults.standard.set(ThreadSidebarSection.openByDefault, forKey: "threadSidebarSections")
