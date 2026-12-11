@@ -203,15 +203,15 @@ func check(_ ok: Bool, _ label: String) {
     check(labeledReloaded.first?.spokes.first?.trimmedLabel == "Storefront", "HubSpoke custom label persists in Hubs.json")
     try Hubs.save([playcaseHub, iphoneHub], to: URL(fileURLWithPath: root))
 
-    // 7c. Verify Subspace creation, CONTEXT.md, and prompt injection
-    model.setStudioSubspaces(true, for: marketingStudio.id)
-    check(model.studio(marketingStudio.id)?.usesSubspaces == true, "Studio subspacesEnabled persists")
-    let subCreated = model.newSubspaceChat(in: model.studio(marketingStudio.id)!, named: "Banner Fall")
-    check(subCreated.session.record.subspaceName == "banner-fall", "Subspace slugifies folder name")
-    check(fm.fileExists(atPath: subCreated.contextFile), "Subspace CONTEXT.md created on disk")
-    let subPrompt = Prompts.studioNote(model.studio(marketingStudio.id)!, subspaceFolder: subCreated.session.record.subspaceFolder)
-    check(subPrompt.contains("## Subspace: banner-fall") && subPrompt.contains(subCreated.contextFile), "studioNote injects Subspace folder and CONTEXT.md")
-    check(subCreated.session.takeStudioInstructionsUpdate()?.contains("## Subspace: banner-fall") == true, "Mid-session Subspace update emits <app_note>")
+    // 7c. Verify per-thread folder + CONTEXT.md creation and prompt injection (Hub > Space > Thread)
+    let bannerThread = model.newChat(in: marketingStudio)
+    bannerThread.record.title = "Banner Fall"
+    let bannerCtx = model.createThreadFolder(for: bannerThread)
+    check(bannerThread.record.threadFolderName == "banner-fall", "Thread folder slugifies title cleanly")
+    check(bannerCtx != nil && fm.fileExists(atPath: bannerCtx!), "Thread CONTEXT.md created on disk")
+    let subPrompt = Prompts.studioNote(marketingStudio, threadFolder: bannerThread.record.threadFolder)
+    check(subPrompt.contains("## Thread folder: banner-fall") && subPrompt.contains(bannerCtx!), "studioNote injects thread folder and CONTEXT.md")
+    check(bannerThread.takeStudioInstructionsUpdate()?.contains("## Thread folder: banner-fall") == true, "Mid-session thread folder update emits <app_note>")
 
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
