@@ -177,6 +177,14 @@ typealias AppModel=DaemonContext
         let anchor=front.record.sidechatOf.flatMap{id in sessions.first{$0.id==id}} ?? front
         return try runtime.insert(ChatSession.workThreadRecord(of:front,anchor:anchor,title:title))
     }
+    /// A sidechat anchored to `parent`, matching the Mac app's `AppModel.newSidechat(of:)`.
+    func newSidechat(of parent:ChatSession) throws ->ChatSession {
+        let anchor=parent.record.sidechatOf.flatMap{id in sessions.first{$0.id==id}} ?? parent
+        let number=sessions.filter{$0.record.sidechatOf==anchor.id}.count+1
+        let chat=try runtime.insert(ChatSession.sidechatRecord(of:parent,anchor:anchor,number:number))
+        try runtime.flush()
+        return chat
+    }
     /// A PC errand from `parent`: `files` go to the PC first, then a sidequest there on the
     /// parent's own agent (or `backend`) does the task, and its answer and files come back.
     func newPCErrand(of parent:ChatSession,task:String,files:[String],backend:Backend?) async throws ->ChatSession {
