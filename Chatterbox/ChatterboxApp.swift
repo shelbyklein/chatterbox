@@ -68,14 +68,14 @@ struct ChatterboxApp: App {
                 .keyboardShortcut("1")
                 Button("Projects") { model.showView(.projects) }
                 .keyboardShortcut("2")
-                Button("Studios") { model.showView(.studios) }
+                Button("Hubs") { model.showHubs() }
                 .keyboardShortcut("3")
                 Button("Chats") { model.showView(.chats) }
                 .keyboardShortcut("4")
                 Button("Agents") { model.showView(.agents) }
                 .keyboardShortcut("5")
                 Button("Command Center") {
-                    model.showingSettings = false; model.showingHome = false; model.showingActivity = false; model.showingCommandCenter = true
+                    model.showingSettings = false; model.showingHome = false; model.showingHubs = false; model.showingActivity = false; model.showingCommandCenter = true
                 }
                 .keyboardShortcut("6")
                 Divider()

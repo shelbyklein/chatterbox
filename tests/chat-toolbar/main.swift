@@ -196,7 +196,7 @@ func run() async throws {
     check(!hidden("terminal") && window.title == a.title && items() == first, "back from Home: chat items, title and same items")
     model.showingHome = true
     if let group = item("views") as? NSToolbarItemGroup, let action = group.action {
-        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Studios", "Chats", "Agents", "Command Center"], "six navigation views share the group, in order")
+        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Hubs", "Chats", "Agents", "Command Center"], "six navigation views share the group, in order")
         if let automations = item("automations"), let open = automations.action {
             NSApp.sendAction(open, to: automations.target, from: automations)
         } else { check(false, "Automations has its own button") }
