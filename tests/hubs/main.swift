@@ -185,9 +185,26 @@ func check(_ ok: Bool, _ label: String) {
     check(effArcade.servers.map(\.name) == ["brand-assets"] && !effArcade.isOff(ToolKey.skill("brand-skill")), "Spoke inherits Hub server and 'on' override")
     check(ToolScopes.effective(for: sandboxSession).servers.isEmpty, "Unrelated project does not inherit Hub tools")
 
-    // 7. Render top-level Mac HubsView
+    // 7. Verify per-Space CONTEXT.md materialization
+    let spaceCtx = playcaseHub.ensureSpaceContextFile(for: playcaseHub.spokes[0], displayName: "playcase.gg")
+    check(fm.fileExists(atPath: spaceCtx.path) && spaceCtx.relativeDomainFile == "domains/web.md", "Space CONTEXT.md materialized inside Hub domains/")
+
+    // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
-    try await render(HubsView().environment(model), NSSize(width: 1120, height: 820), root + "/hubs-view.png")
+    model.showingHubs = true
+    model.selectedID = hubRootSession.id
+    let previewShell = HStack(spacing: 0) {
+        HubsSidebarView()
+            .frame(width: 440)
+        Divider()
+        VStack(spacing: 8) {
+            Text(hubRootSession.title).font(.title3.weight(.semibold))
+            Text("Wide right view reserved for the open thread")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    try await render(previewShell.environment(model), NSSize(width: 1120, height: 820), root + "/hubs-view.png")
     check(fm.fileExists(atPath: root + "/hubs-view.png"), "HubsView rendered screenshot")
 
     if failures > 0 {
