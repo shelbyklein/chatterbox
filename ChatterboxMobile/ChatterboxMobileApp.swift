@@ -208,6 +208,7 @@ struct ChatterboxTabs: View {
     /// Resolve removed or migrated destinations before TabView resets an unknown selection.
     private var selectedTab: String {
         if tab == "pinned" { return Page.activity.rawValue }
+        if tab == "studios" { return Page.hubs.rawValue }
         if tab == Self.desk || tab == Self.legacyAssistants { return Self.agents }
         return tab
     }
@@ -308,6 +309,7 @@ struct ChatterboxTabs: View {
             return
         }
         if tab == "pinned" { tab = Page.activity.rawValue }
+        else if tab == "studios" { tab = Page.hubs.rawValue }
         else if tab == Page.all.rawValue { chatsScope = Page.all.rawValue; tab = Page.chats.rawValue }
         else if tab == Self.desk || tab == Self.legacyAssistants { tab = Self.agents }
         else if tab != Self.agents, Page(rawValue: tab) == nil { tab = Self.agents }

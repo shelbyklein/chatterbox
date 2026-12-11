@@ -230,6 +230,7 @@
 		945F81C5BE71036A43F84B2C /* ChatterboxMobileApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 810B1E930CEA28FEE5661A03 /* ChatterboxMobileApp.swift */; };
 		94E4D8C8F174C49A974369B5 /* ChatSession+Status.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7786246032F89E4E0C70184 /* ChatSession+Status.swift */; };
 		94F87B32A43F2A3AF38A310D /* MobileTranscriptCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7CFA4DFCADDED57AED96B5 /* MobileTranscriptCache.swift */; };
+		96390F74FF0D1A115AA2BDF2 /* MobileHubsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15E71340768A90E77C8887B9 /* MobileHubsView.swift */; };
 		96757C4FC62A060878D6DFCD /* HostProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8689DF6B99431EBDF5A4BE52 /* HostProtocol.swift */; };
 		986F01927E137E3D463B2830 /* ConversationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B35061342FD756C510C35F2 /* ConversationIndex.swift */; };
 		993DFFA82BE0A9F3C2EE2939 /* MobileNewChat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3672ECCC996A617811EFDB0B /* MobileNewChat.swift */; };
@@ -471,6 +472,7 @@
 		12CB314DEA89B87998298D8B /* ChatColumns.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatColumns.swift; sourceTree = "<group>"; };
 		1358FF8D7EC801AC99C84139 /* MobileSidequests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileSidequests.swift; sourceTree = "<group>"; };
 		14558A0837B25DEDA47B363D /* ModelPresets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPresets.swift; sourceTree = "<group>"; };
+		15E71340768A90E77C8887B9 /* MobileHubsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileHubsView.swift; sourceTree = "<group>"; };
 		178D4801E24EF3B55783AF8A /* PreviewDestination.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewDestination.swift; sourceTree = "<group>"; };
 		186B4DB480F00C74F544E9BD /* CodexModelCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodexModelCatalog.swift; sourceTree = "<group>"; };
 		1AECAB552B28248B3461AC00 /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
@@ -843,6 +845,7 @@
 				5C416E26D0B74B6CF2F9BFCE /* MobileDeskAgentsUI.swift */,
 				C5F115BF8197706288BEC22A /* MobileDeskCardsAndSheets.swift */,
 				5A73BD0BC4502C3B3EDEDC9F /* MobileHTMLPreview.swift */,
+				15E71340768A90E77C8887B9 /* MobileHubsView.swift */,
 				BDB68753D283B424C6C820BC /* MobileImageCache.swift */,
 				D454EF40A6635C026460C23C /* MobileImageTrace.swift */,
 				FECF7D36F90592F7130D3626 /* MobileIssueBoard.swift */,
@@ -1592,6 +1595,7 @@
 				00044C0AA9CEECFD75DE4246 /* MobileDeskAgentsUI.swift in Sources */,
 				3364132C33A32561189E914C /* MobileDeskCardsAndSheets.swift in Sources */,
 				5A603897A9E87CC8D5BA7122 /* MobileHTMLPreview.swift in Sources */,
+				96390F74FF0D1A115AA2BDF2 /* MobileHubsView.swift in Sources */,
 				43B0A3322E761957B18BA06F /* MobileImageCache.swift in Sources */,
 				2646E7E9E27ECFE174A49C61 /* MobileImageTrace.swift in Sources */,
 				02D5BBF6275CE0C50429DD6D /* MobileIssueBoard.swift in Sources */,

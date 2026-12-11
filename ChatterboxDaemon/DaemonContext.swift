@@ -26,6 +26,14 @@ typealias AppModel=DaemonContext
             return r.agentID == nil && r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
         }
     }
+    func chats(in hub: Hub) -> [ChatSession] {
+        let active = activeSessions
+        let parents = Set(active.map(\.id))
+        return active.filter { chat in
+            let r = chat.record
+            return r.agentID == nil && r.hubID == hub.id && !(r.sidechatOf.map(parents.contains) ?? false)
+        }.sorted { $0.record.updatedAt > $1.record.updatedAt }
+    }
     func worktrees(of project:ChatSession)->[ChatSession]{(project.record.projectFolder ?? project.record.convertedProjectFolder).flatMap{family().worktrees[$0]} ?? []}
     func worktreeParent(of session:ChatSession)->ChatSession?{
         guard let folder=session.record.worktreeOf, let parent=family().projects[folder],
@@ -137,13 +145,21 @@ typealias AppModel=DaemonContext
         try runtime.flush()
         return session
     }
-    func newChat(in hub: Hub, backend: Backend? = nil) throws -> ChatSession {
+    func newChat(in hub: Hub, spaceFolder: String? = nil, backend: Backend? = nil) throws -> ChatSession {
         hub.ensureFolderStructure()
         let session = try newChat(backend: backend, kind: .studios)
         session.record.hubID = hub.id
         session.record.hubFolder = hub.folder
-        PermissionModes.applyNewStudioDefaults(to: &session.record, folder: hub.folder)
-        session.record.codex?.folder = hub.folder
+        let workingFolder: String
+        if let spaceFolder, !spaceFolder.isEmpty {
+            let norm = RuntimePaths.normalize(spaceFolder)
+            session.record.studioWorkingFolder = norm
+            workingFolder = norm
+        } else {
+            workingFolder = hub.folder
+        }
+        PermissionModes.applyNewStudioDefaults(to: &session.record, folder: workingFolder)
+        session.record.codex?.folder = workingFolder
         session.onChange?(session)
         try runtime.flush()
         return session

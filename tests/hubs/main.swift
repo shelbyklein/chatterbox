@@ -248,6 +248,35 @@ func check(_ ok: Bool, _ label: String) {
           "Hub Space thread inherits Hub and Space folder ToolScopes")
     check(deskStore.sessionMatchesAgent(spaceHubThread, agent: hubAgent), "Hub-scoped Agent matches native Hub Space thread")
 
+    // 7f. Verify Phase 3 Companion API (/v1/chats Hub groups, /v1/hubs, Space CONTEXT.md, newSession in Hub/Space).
+    let arcadeIconKey = SpaceIcons.key(studioID: nil, projectFolder: arcadeFolder)
+    SpaceIcons.shared.setSymbol("gamecontroller.fill", forKey: arcadeIconKey)
+    SpaceIcons.shared.setName("Arcade App", forKey: arcadeIconKey)
+    let chatList = CompanionMapper.chatList(model)
+    let hubGroup = chatList.groups.first { $0.hubID == playcaseHub.id }
+    check(hubGroup != nil && hubGroup?.kind == .studio, "Companion /v1/chats emits vertical Hub group with backward-compatible kind")
+    let spaceSummary = hubGroup?.chats.first { $0.id == spaceHubThread.id }
+    check(spaceSummary?.hubID == playcaseHub.id && spaceSummary?.hubName == "PlayCase" && spaceSummary?.spaceName == "Arcade App",
+          "Companion ChatSummary carries hubID, hubName, and custom spaceName")
+    let hubList = CompanionMapper.hubList(model)
+    let playcaseSummary = hubList.hubs.first { $0.id == playcaseHub.id }
+    let iphoneSummary = hubList.hubs.first { $0.id == iphoneHub.id }
+    check(playcaseSummary != nil && playcaseSummary?.isPlaybookView == false, "Companion /v1/hubs returns vertical PlayCase Hub")
+    check(iphoneSummary != nil && iphoneSummary?.isPlaybookView == true, "Companion /v1/hubs returns By Playbook view")
+    let arcadeSpaceSummary = playcaseSummary?.spaces.first { $0.folder == arcadeFolder }
+    check(arcadeSpaceSummary?.name == "Arcade App" && arcadeSpaceSummary?.iconSymbol == "gamecontroller.fill",
+          "Companion /v1/hubs Space includes custom name and SF Symbol from SpaceIcons/SpaceNames")
+    check(arcadeSpaceSummary?.threadIDs.contains(spaceHubThread.id) == true, "Companion /v1/hubs Space includes its native Hub Space thread")
+    check(playcaseSummary?.agentIDs?.contains(hubAgent.id) == true, "Companion /v1/hubs includes Hub-scoped Agent ID")
+    let hubDoc = CompanionMapper.hubContextDocument(for: playcaseHub, spaceFolder: nil)
+    let spaceDoc = CompanionMapper.hubContextDocument(for: playcaseHub, spaceFolder: arcadeFolder)
+    check(hubDoc.path == playcaseHub.contextFile && !hubDoc.content.isEmpty, "Companion Hub CONTEXT.md resolves and reads cleanly")
+    check(spaceDoc.subtitle == "PlayCase Space guide" && !spaceDoc.content.isEmpty, "Companion Space CONTEXT.md resolves and reads cleanly")
+    CompanionServer.shared.model = model
+    let phoneSpaceThread = try CompanionServer.shared.newSession(project: nil, studio: nil, hub: playcaseHub.id, spaceFolder: arcadeFolder, backend: nil)
+    check(phoneSpaceThread.record.hubID == playcaseHub.id && phoneSpaceThread.record.threadFolder == arcadeFolder && phoneSpaceThread.record.projectFolder == nil,
+          "Companion POST /v1/chats with hub + spaceFolder creates native Hub Space thread")
+
     // 8. Render 2-tiered monochrome Hubs sidebar beside wide thread pane
     model.selectedHubID = playcaseHub.id
     model.showingHubs = true
