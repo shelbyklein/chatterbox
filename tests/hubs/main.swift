@@ -121,6 +121,12 @@ func check(_ ok: Bool, _ label: String) {
     let hubRootSession = model.newChat(in: playcaseHub)
     hubRootSession.record.title = "Arcade 1.2 Launch Plan"
 
+    var studioThreadRec = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    studioThreadRec.studioID = marketingStudio.id
+    studioThreadRec.studioFolder = marketingStudio.folder
+    studioThreadRec.title = "Meta Ads Creative Refresh"
+    _ = model.insertSession(studioThreadRec)
+
     // 4. Verify Hub resolution & Option A write boundaries
     let rootResolved = Hubs.resolved(for: hubRootSession)
     check(rootResolved.isHubRoot && rootResolved.primary?.id == playcaseHub.id, "Hub-root session resolves as isHubRoot for PlayCase")
