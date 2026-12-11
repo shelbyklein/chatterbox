@@ -17,11 +17,15 @@ Studios (`~/Chatterbox Dev/Studios`), ports (phone 47421, Bonjour `_chatterbox-d
   it and install it for real: `scripts/install.sh` + `scripts/restart-service.sh` on the Mac
   (only when the Mac app or service changed), `scripts/install-phone.sh "Shelby's Duo"` for the
   phone. Say what was installed. A bad Mac install is undone with `scripts/rollback.sh`.
-- **Dev is for risky changes and on request.** Use Chatterbox Dev first when a change touches
-  the service's saved data or its protocol with the hosts or the phone, when it can't be tested
-  and a mistake would break every chat, or when Shelby asks: `scripts/install-dev.sh` builds
-  this checkout, replaces only Chatterbox Dev, restarts only Dev's service (after its replies
-  finish; `--now` doesn't wait) and reopens only Dev's app
+- **Dev is for risky changes, new features/UI screens, and on request (updated December 11).**
+  Use Chatterbox Dev first when a change introduces a new feature or UI screen that Shelby will
+  want to poke around and iterate on (seed realistic sample data/threads in Dev when the screen
+  depends on live data, and stay in Dev through the polish loop so the real window isn't
+  disrupted), when a change touches the service's saved data or its protocol with the hosts or
+  the phone, when it can't be tested and a mistake would break every chat, or when Shelby asks.
+  Small, one-shot fixes and tweaks still go straight to the real app. `scripts/install-dev.sh`
+  builds this checkout, replaces only Chatterbox Dev, restarts only Dev's service (after its
+  replies finish; `--now` doesn't wait) and reopens only Dev's app
   (`scripts/restart-service.sh --dev` restarts Dev's service alone; on the phone,
   `scripts/install-phone.sh --dev "Shelby's Duo"`). Say why it went to Dev, and end the reply
   with a Ship button:
