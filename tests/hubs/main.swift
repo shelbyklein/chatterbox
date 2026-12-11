@@ -195,7 +195,7 @@ func check(_ ok: Bool, _ label: String) {
     model.selectedID = hubRootSession.id
     let previewShell = HStack(spacing: 0) {
         HubsSidebarView()
-            .frame(width: 440)
+            .frame(width: 520)
         Divider()
         VStack(spacing: 8) {
             Text(hubRootSession.title).font(.title3.weight(.semibold))
