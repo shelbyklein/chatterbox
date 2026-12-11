@@ -34,19 +34,24 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let now = Date()
 
     // MARK: Pure logic: the summary line, the columns and their counts.
-    check(DeskSections.summary(needsYou: 2, incoming: 0, active: 5) == "2 need you · 5 active", "summary: 2 need you · 5 active")
-    check(DeskSections.summary(needsYou: 1, incoming: 2, active: 5, waiting: 1) == "1 needs you · 2 to do · 5 active · 1 waiting", "summary: singular, to do, active and waiting")
-    check(DeskSections.summary(needsYou: 0, incoming: 0, active: 0) == "All clear", "summary: nothing at all")
-    check(DeskSections.Section.allCases.map(\.rawValue) == ["To do", "Active", "Waiting", "Done"], "four columns, left to right: To do, Active, Waiting, Done")
+    check(DeskSections.summary(needsYou: 2, incoming: 0, working: 3, ready: 2) == "2 need you · 3 working · 2 ready", "summary: 2 need you · 3 working · 2 ready")
+    check(DeskSections.summary(needsYou: 1, incoming: 2, working: 2, ready: 3, waiting: 1) == "1 needs you · 2 to do · 2 working · 3 ready · 1 waiting", "summary: singular, to do, working, ready and waiting")
+    check(DeskSections.summary(needsYou: 0, incoming: 0, working: 0, ready: 0) == "All clear", "summary: nothing at all")
+    check(DeskSections.Section.allCases.map(\.rawValue) == ["To do", "Working", "Ready", "Waiting for response", "Done"], "five columns, left to right: To do, Working, Ready, Waiting for response, Done")
     var logic = DeskSections()
     check(DeskSections.Section.allCases.allSatisfy { logic.count($0) == 0 } && logic.actionCount == 0, "empty Desk: every column empty")
     logic.working = [Companion.DeskWorking(id: UUID(), title: "Ribbons", place: nil)]
     let sample = Companion.DeskRequest(id: UUID(), text: "x", source: "claude", createdAt: now.addingTimeInterval(-300), proposed: nil)
     logic.incoming = [sample]
-    logic.needsYou = [DeskNeed(waiting: .init(id: UUID(), chatID: UUID(), title: "t", place: nil, kind: "approval", text: "a"))]
+    logic.needsYou = [
+        DeskNeed(waiting: .init(id: UUID(), chatID: UUID(), title: "t", place: nil, kind: "approval", text: "a")),
+        DeskNeed(waiting: .init(id: UUID(), chatID: UUID(), title: "email", place: nil, kind: "reply", text: "Ready to send?"))
+    ]
     logic.ready = [.init(id: UUID(), title: "r", place: nil, text: "Done.", finishedAt: now)]
-    check(logic.count(.todo) == 1 && logic.count(.active) == 3 && logic.count(.waiting) == 0 && logic.count(.done) == 0
-          && logic.actionCount == 2, "counts per column, Active holds needs + working + ongoing; the badge counts needs and to do")
+    check(logic.count(.todo) == 1 && logic.count(.working) == 2 && logic.count(.ready) == 2 && logic.count(.waiting) == 0 && logic.count(.done) == 0
+          && logic.actionCount == 3, "counts per column: Working holds mid-work needs + working; Ready holds reply needs + ready; badge counts needs + to do")
+    check(DeskStore.draftSummary(in: "Here's your email:\n```draft\nSubject: Re: JCC forms\n\nHey Justin!\n```") == "Email draft: Re: JCC forms", "draftSummary extracts Email draft subject")
+    check(DeskStore.draftSummary(in: "```draft\nQuick text message\n```") == "Draft ready", "draftSummary labels non-email drafts")
     check(DeskText.ago(now.addingTimeInterval(-300), now: now) == "5m ago" && DeskText.ago(now, now: now) == "just now", "ages: 5m ago, just now")
     let startedID = UUID()
     check(DeskModel.startedSessionID(["revision": 3, "summary": ["id": .string(startedID.uuidString), "title": "x"]]) == startedID, "start reply: ChatDetail's summary id")
@@ -339,7 +344,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     check(sections.ready.map(\.id) == [proofs.id, lid.id], "Ready: the service's, less one working or archived here since (\(sections.ready.map(\.title)))")
     check(sections.done.map(\.id) == [flyers.id], "Done: the service's, less one unarchived here since")
     check(sections.working.first { $0.id == ribbons.id }?.activity == "Working\u{2026}", "Working says what it's doing")
-    check(sections.summary == "4 need you · 3 to do · 8 active", "header: \(sections.summary)")
+    check(sections.summary == "4 need you · 3 to do · 2 working · 2 ready", "header: \(sections.summary)")
     check(desk.badgeCount(in: model) == 7, "toolbar badge: needs and incoming")
     // Named as the session lists name them: a project's session by its project, its title under that.
     check(byChat[plan.id]?.waiting.title == "Chatterbox" && byChat[plan.id]?.waiting.subtitle == "Mac Desk page",
@@ -459,8 +464,8 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     service.sourcePull = nil; desk.load(service)
     try await Task.sleep(for: .milliseconds(200))
     let columns = keys.compactMap { frame("section:" + $0) }
-    check(columns.count == 3, "the board renders three columns without Waiting (\(columns.count))")
-    check(zip(columns, columns.dropFirst()).allSatisfy { $0.maxX < $1.minX && abs($0.minY - $1.minY) < 1 }, "side by side, left to right: To do, Active, Done")
+    check(columns.count == 4, "the board renders four columns without Waiting (\(columns.count))")
+    check(zip(columns, columns.dropFirst()).allSatisfy { $0.maxX < $1.minX && abs($0.minY - $1.minY) < 1 }, "side by side, left to right: To do, Working, Ready, Done")
     check(columns.allSatisfy { abs($0.width - DeskView.columnWidth) < 1 } && columns.allSatisfy { $0.height > 600 }, "each a fixed width, the page's height (\(columns.map(\.size)))")
     check(keys.allSatisfy { frame("count:" + $0) != nil } && keys.allSatisfy { frame("empty:" + $0) == nil }, "each with its count, none empty")
     // Sources (plans/source-linked-tasks.md): a badge, the amber warning, and its offers.
@@ -485,8 +490,8 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
         guard let card = frame(card), let column = frame("section:" + column) else { return false }
         return card.minX >= column.minX - 0.5 && card.maxX <= column.maxX + 0.5
     }
-    check(inside("request:\(badge.id)", "todo") && inside("working:\(sdhq.id)", "active") && inside("needs:\(approvalID)", "active")
-          && inside("ready:\(proofs.id)", "active") && inside("done:\(flyers.id)", "done"), "each card in its column")
+    check(inside("request:\(badge.id)", "todo") && inside("working:\(sdhq.id)", "working") && inside("needs:\(approvalID)", "working")
+          && inside("ready:\(proofs.id)", "ready") && inside("done:\(flyers.id)", "done"), "each card in its column")
     check(["ignore:\(badge.id)", "allow:\(approvalID)", "allowSession:\(approvalID)", "deny:\(approvalID)", "command:\(approvalID)", "open:\(approvalID)", "silence:\(approvalID)", "complete:\(proofs.id)", "readyMenu:\(proofs.id)", "reopen:\(flyers.id)", "dismissDone:\(flyers.id)", "clearDone"]
             .allSatisfy { key in frame(key).map { button in columns.contains { $0.minX <= button.minX && button.maxX <= $0.maxX } } ?? false },
           "every card's buttons stay inside its column")
@@ -516,10 +521,10 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     let rightmost = DeskDebug.frames.values.map(\.maxX).max() ?? 0
     check(rightmost <= 2200 + 1, "nothing clips on the right (\(rightmost))")
     try await render(AnyView(DeskView().background(Color(nsColor: .windowBackgroundColor))), 1740, 900, "desk-light", dark: false)
-    // Narrower: the board scrolls sideways, shown at Active.
+    // Narrower: the board scrolls sideways, shown at Ready (where finished replies wait).
     try await render(AnyView(ContentView()), 1200, 900, "desk-home-narrow")
-    if let activeColumn = frame("section:active"), let todo = frame("section:todo") {
-        check(activeColumn.minX >= 0 && activeColumn.maxX <= 1200 + 1 && todo.minX < activeColumn.minX, "a narrow window scrolls the board to Active (\(activeColumn.minX)...\(activeColumn.maxX))")
+    if let readyColumn = frame("section:ready"), let todo = frame("section:todo") {
+        check(readyColumn.minX >= 0 && readyColumn.maxX <= 1200 + 1 && todo.minX < readyColumn.minX, "a narrow window scrolls the board to Ready (\(readyColumn.minX)...\(readyColumn.maxX))")
     } else { check(false, "columns in the narrow window") }
 
 
@@ -826,20 +831,20 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     try await render(AnyView(ContentView()), 2200, 1000, "desk-calm-working")
     // Empty columns close to a narrow strip by themselves; Active, with cards, stays open.
     func width(_ key: String) -> CGFloat { frame("section:" + key)?.width ?? 0 }
-    check(["todo", "done"].allSatisfy { frame("collapsed:" + $0) != nil && width($0) < 60 }
-          && width("active") > 300 && frame("working:\(sdhq.id)") != nil, "empty columns collapse; Active shows its cards")
+    check(["todo", "ready", "done"].allSatisfy { frame("collapsed:" + $0) != nil && width($0) < 60 }
+          && width("working") > 300 && frame("working:\(sdhq.id)") != nil, "empty columns collapse; Working shows its cards")
     // A click opens an empty column (it says it's empty in a line); its collapse button closes it.
     try await click("collapsed:todo")
     check(width("todo") > 300 && frame("empty:todo") != nil, "a click opens a collapsed column: \(width("todo"))")
     try await click("collapse:todo")
     check(width("todo") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) ?? "" == "", "its collapse button closes it again, back to automatic")
     // A column with cards collapses by hand, and stays so until opened.
-    try await click("collapse:active")
-    check(width("active") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) == "active:closed", "a column with cards collapses by hand")
+    try await click("collapse:working")
+    check(width("working") < 60 && UserDefaults.standard.string(forKey: DeskColumnFolds.key) == "working:closed", "a column with cards collapses by hand")
     try snapshot("desk-columns-collapsed")
-    try await click("collapsed:active")
-    check(width("active") > 300, "and opens again")
-    check(desk.sections(in: model).summary == "2 active", "header: 2 active; the plan's session, answered, carries no task (\(desk.sections(in: model).summary))")
+    try await click("collapsed:working")
+    check(width("working") > 300, "and opens again")
+    check(desk.sections(in: model).summary == "2 working", "header: 2 working; the plan's session, answered, carries no task (\(desk.sections(in: model).summary))")
     ribbons.isRunning = false; sdhq.isRunning = false; plan.isRunning = false; untasked.isRunning = false
     try await render(AnyView(ContentView()), 2200, 1000, "desk-empty")
     check(keys.allSatisfy { (frame("section:" + $0)?.width ?? 999) < 60 } && desk.sections(in: model).summary == "All clear", "nothing at all: every column collapsed, All clear")
@@ -938,7 +943,7 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     // Home's other pages are unchanged: Pinned still opens with its own title.
     UserDefaults.standard.set("pinned", forKey: "macStudioSelection")
     try await render(AnyView(ContentView()), 1500, 950, "studios-pinned-after-desk")
-    check(!model.showingDesk && frame("section:active") == nil && panel.title == "Studios", "Pinned shows the Studios page again (\(panel.title))")
+    check(!model.showingDesk && frame("section:working") == nil && frame("section:ready") == nil && panel.title == "Studios", "Pinned shows the Studios page again (\(panel.title))")
     StudioSelection.save(.desk)
     model.showStudiosOverview()
     check(StudioSelection.saved == .pinned && model.showingHome && !model.showingDesk, "Command Center's Studios opens the Studios page, not the Desk")
