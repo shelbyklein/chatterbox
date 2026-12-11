@@ -189,11 +189,19 @@ func check(_ ok: Bool, _ label: String) {
     let spaceCtx = playcaseHub.ensureSpaceContextFile(for: playcaseHub.spokes[0], displayName: "playcase.gg")
     check(fm.fileExists(atPath: spaceCtx.path) && spaceCtx.relativeDomainFile == "domains/web.md", "Space CONTEXT.md materialized inside Hub domains/")
 
-    // 7b. Verify SpaceIcons symbol persistence
+    // 7b. Verify SpaceIcons symbol & custom name persistence
     let iconKey = SpaceIcons.key(studioID: marketingStudio.id, projectFolder: nil)
     SpaceIcons.shared.setSymbol("gamecontroller", forKey: iconKey)
+    SpaceIcons.shared.setName("PlayCase Studio", forKey: iconKey)
     SpaceIcons.shared.reload()
     check(SpaceIcons.shared.symbol(forKey: iconKey) == "gamecontroller", "SpaceIcons persists custom SF Symbol")
+    check(SpaceIcons.shared.name(forKey: iconKey) == "PlayCase Studio", "SpaceIcons persists custom Space display name")
+    var labeledHub = playcaseHub
+    labeledHub.spokes[0].label = "Storefront"
+    try Hubs.save([labeledHub, iphoneHub], to: URL(fileURLWithPath: root))
+    let labeledReloaded = Hubs.load(from: URL(fileURLWithPath: root))
+    check(labeledReloaded.first?.spokes.first?.trimmedLabel == "Storefront", "HubSpoke custom label persists in Hubs.json")
+    try Hubs.save([playcaseHub, iphoneHub], to: URL(fileURLWithPath: root))
 
     // 7c. Verify Subspace creation, CONTEXT.md, and prompt injection
     model.setStudioSubspaces(true, for: marketingStudio.id)
