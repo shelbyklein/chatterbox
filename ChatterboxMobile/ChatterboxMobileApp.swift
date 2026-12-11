@@ -204,10 +204,10 @@ struct ChatterboxTabs: View {
     @State private var showingDesk = false
     /// Optional scope filter when opening the Desk from a specific Agent card.
     @State private var deskFilter: Companion.DeskTagFilter = .all
-    private let pages = Page.allCases.filter { $0 != .all && $0 != .agents && $0 != .projects }
+    private let pages: [Page] = [.activity, .hubs, .chats, .projects]
     /// Resolve removed or migrated destinations before TabView resets an unknown selection.
     private var selectedTab: String {
-        if tab == "pinned" || tab == "projects" { return Page.activity.rawValue }
+        if tab == "pinned" { return Page.activity.rawValue }
         if tab == "studios" { return Page.hubs.rawValue }
         if tab == Self.desk || tab == Self.legacyAssistants { return Self.agents }
         return tab
@@ -308,7 +308,7 @@ struct ChatterboxTabs: View {
             showingDesk = true
             return
         }
-        if tab == "pinned" || tab == "projects" { tab = Page.activity.rawValue }
+        if tab == "pinned" { tab = Page.activity.rawValue }
         else if tab == "studios" { tab = Page.hubs.rawValue }
         else if tab == Page.all.rawValue { chatsScope = Page.all.rawValue; tab = Page.chats.rawValue }
         else if tab == Self.desk || tab == Self.legacyAssistants { tab = Self.agents }
@@ -330,6 +330,10 @@ struct ChatterboxTabs: View {
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {
-        (store.chatList?.groups ?? []).filter { page.includes($0.kind) }.flatMap(\.chats).filter(\.isWaitingOnYou).count
+        (store.chatList?.groups ?? [])
+            .filter { page == .activity ? ($0.kind != .projects && $0.kind != .agents) : page.includes($0.kind) }
+            .flatMap(\.chats)
+            .filter(\.isWaitingOnYou)
+            .count
     }
 }
