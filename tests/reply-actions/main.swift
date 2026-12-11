@@ -49,6 +49,8 @@ struct Buttons: View {
  var sent:[String]=[]
  let resolver=ReplyActionResolver(items:items) { sent.append($0) }
  check(resolver.context(for:newest.id)?.state==ReplyActions.State.live,"the newest reply's buttons are live")
+ let withQueued = items + [DisplayItem(kind:.user,text:"hold this for later",queued:true)]
+ check(ReplyActionResolver(items:withQueued){_ in}.context(for:newest.id)?.state==ReplyActions.State.live,"an unsent queued prompt keeps the newest reply's buttons live")
  check(resolver.context(for:older.id)?.state==ReplyActions.State.used("looks good, install it"),"an older reply's are used (Shelby typed something else)")
  resolver.context(for:newest.id)?.send("ship")
  check(sent==["ship"],"a button only sends its text")
