@@ -176,16 +176,16 @@ Studios (`~/Chatterbox Dev/Studios`), ports (phone 47421, Bonjour `_chatterbox-d
 - **Phone UI tests have a time limit:** `xcodebuild test-without-building` runs (build-lock.sh)
   give each test 180 s (`CHATTERBOX_TEST_ALLOWANCE=N`), so a hung app fails in about 3 minutes.
   A test that's long by design sets its own `executionTimeAllowance` (up to 600 s), with why.
-- **Routine delivery has standing approval (Shelby, October 10, 2026; updated November 6).**
+- **Routine delivery has standing approval (Shelby, October 10, 2026; updated December 11).**
   After requested work is verified, install it (the real app, as above; Dev for a risky change)
   and queue any needed service restart with the default idle-wait behavior. Build only the platforms
   affected by the change; Mac-only work does not need an iOS build.
   For phone changes, prefer a direct install while Shelby's paired phone is reachable at home:
-  `scripts/install-phone.sh "Shelby's Duo"` (`--dev` for a change being tried in Dev). Do not archive or upload to
-  TestFlight on every delivery. Use the existing internal TestFlight group when Shelby requests
-  TestFlight or remote distribution; an unreachable phone alone is not a reason to upload.
+  `scripts/install-phone.sh "Shelby's Duo"` (`--dev` for a change being tried in Dev). If
+  `"Shelby's Duo"` is not reachable on the network, assume it needs to go to TestFlight and
+  upload using `scripts/testflight.sh` (existing internal TestFlight group).
   Give a brief heads-up before the Mac app reopens and report Mac installation, service status
-  and actual phone installation separately; distinguish installed from merely built.
+  and actual phone installation / TestFlight upload separately; distinguish installed from merely built.
   This does not authorize interrupting active replies, stopping agent hosts, expanding tester
   access, or publishing to the App Store; those still need explicit approval. A later request
   to hold installation or delivery takes precedence.
