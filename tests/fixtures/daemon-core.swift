@@ -251,6 +251,26 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     idleChat.send("recover unsubscribe failure")
     try await wait("failed unsubscribe recovery") { !idleChat.isRunning && idleChat.items.count > beforeFailureResume }
     try check(idleChat.record.codex?.threadId == idleThread && CodexAppServer.shared.isThreadSubscribed(idleThread), "unsubscribe failure preserves history and next-message usability")
+    // A path selector alone does not add a skill to Codex discovery. The server
+    // needs the roots first, then an idle thread must reload its own selection.
+    let skill = try SkillCatalog.createSkill(slug: "local-review", name: "Local Review", description: "Fixture review", categories: [], body: "Review locally.")
+    let oldScopes = ToolScopes.load()
+    var changedScopes = oldScopes
+    changedScopes[ToolScope.chat(idleChat.id).key] = ToolSet(skills: [skill.id])
+    let beforeSkills = try requests().count
+    try ToolScopes.save(changedScopes)
+    idleChat.send("/local-review verify")
+    try await wait("skill refresh") { !idleChat.isRunning }
+    let changes = try requests().dropFirst(beforeSkills)
+    let operations = changes.compactMap { $0["method"]?.string }.filter {
+        ["skills/extraRoots/set", "thread/unsubscribe", "thread/resume", "turn/start"].contains($0)
+    }
+    try check(operations == ["skills/extraRoots/set", "thread/unsubscribe", "thread/resume", "turn/start"],
+              "skill roots registered before reloading the existing Codex thread and sending its turn")
+    try check(idleChat.record.codex?.threadId == idleThread && activeChat.isRunning &&
+              CodexAppServer.shared.isThreadSubscribed(activeThread) && CodexAppServer.shared.hostID == sharedHost,
+              "changing skills leaves another active thread in the same folder undisturbed")
+    try ToolScopes.save(oldScopes)
     _ = try await CodexAppServer.shared.request("fixture/closeThread", ["threadId": .string(idleThread)])
     try await wait("closed thread removed") { !CodexAppServer.shared.loadedThreads.contains(idleThread) }
     try check(!CodexAppServer.shared.loadedThreads.contains(idleThread), "server thread closure clears loaded bookkeeping")

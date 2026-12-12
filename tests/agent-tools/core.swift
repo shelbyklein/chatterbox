@@ -289,7 +289,7 @@ func digest(_ path:String) -> String {
               "Claude plugin dir links canonical catalog skills")
     let codexCatalogCfg = projectChat.codexToolsConfig(layered, codexServers: [])
     let codexSkillArr = codexCatalogCfg["skills.config"]?.array ?? []
-    try check(codexSkillArr.contains { $0["path"]?.string == createdVoice.skillFilePath && $0["enabled"]?.bool == true },
+    try check(codexSkillArr.contains { $0["path"]?.string == ChatSession.codexSkillPath(createdVoice.folderPath) + "/SKILL.md" && $0["enabled"]?.bool == true },
               "Codex skills.config points directly at ~/Chatterbox/Skills/<slug>/SKILL.md")
     let geminiCatalogStage = projectChat.geminiToolsSkillDir(layered)!
     try check(fm.fileExists(atPath: geminiCatalogStage + "/.agents/skills/mobilebuildmcp-cli/SKILL.md"),
@@ -300,6 +300,54 @@ func digest(_ path:String) -> String {
     try ToolScopes.save([ToolScope.project(project).key: ToolSet(skills: ["shelby-voice", createdIOS.id])])
     let fp2 = ToolScopes.fingerprint(for: projectChat)
     try check(!fp1.isEmpty && fp1 != fp2, "Adding a catalog skill changes the session fingerprint")
+
+    // T11: a shared Codex app-server must still give each chat its own list.
+    func codexChat() -> ChatSession {
+        var r = ConversationRecord(model: "default", effort: "", personality: .neutral)
+        r.projectFolder = project
+        r.activeBackend = .codex
+        r.codex = CodexSettings(folder: project, canEdit: false, mode: "readOnly")
+        return ChatSession(record: r)
+    }
+    let first = codexChat(), second = codexChat()
+    let voice = ChatSession.codexSkillPath(createdVoice.folderPath)
+    let plan = ChatSession.codexSkillPath(importedPack[0].folderPath)
+    let linked = ChatSession.codexSkillPath(skillPackDir + "/archery-email")
+    let secondKey = ToolScope.chat(second.id).key
+    var scoped: [String: ToolSet] = [
+        "chatterbox": ToolSet(skills: ["shelby-voice", createdIOS.id, "missing"], skillAgents: [createdIOS.id: [.claude]]),
+        secondKey: ToolSet(off: [ToolKey.skill("shelby-voice")], skills: ["dev-plan"], skillFolders: [linked])
+    ]
+    try ToolScopes.save(scoped)
+    let roots = ChatSession.codexSkillRoots(in: scoped)
+    try check(roots == [voice, plan, linked].sorted(), "only existing Codex-assigned directories are registered, including linked skills")
+    try check(roots.allSatisfy { !$0.hasPrefix("/tmp/") }, "extra roots use Codex’s physical paths for macOS temp directory aliases")
+    let firstRules = ChatSession.codexSkillConfig(ToolScopes.effective(for: first), roots: roots)
+    let secondRules = ChatSession.codexSkillConfig(ToolScopes.effective(for: second), roots: roots)
+    func selectors(_ rules: [JSON], _ enabled: Bool) -> Set<String> {
+        Set(rules.filter { $0["enabled"]?.bool == enabled }.compactMap { $0["path"]?.string })
+    }
+    let allowed = [voice + "/SKILL.md"], others = [plan + "/SKILL.md", linked + "/SKILL.md"]
+    try check(selectors(firstRules, true) == Set(allowed) && selectors(firstRules, false) == Set(others) &&
+              selectors(secondRules, true) == Set(others) && selectors(secondRules, false) == Set(allowed),
+              "same-folder threads explicitly exclude one another's roots")
+    let empty = ChatSession.codexSkillConfig(EffectiveTools(), roots: roots)
+    try check(selectors(empty, false).count == roots.count, "a chat without assignments gets none of the shared roots")
+    try check(first.availableSlashCommands.map(\.name) == ["shelby-voice"] &&
+              second.availableSlashCommands.map(\.name) == ["archery-email", "dev-plan"] &&
+              CompanionMapper.commands(second) == second.availableSlashCommands,
+              "Mac and companion commands are scoped by chat even before a folder lookup")
+    let invoke = UserMessage(text: "/shelby-voice draft the reply", attachments: [])
+    let sent = first.inputs(for: invoke)
+    try check(sent.first?["type"]?.string == "skill" && sent.first?["path"]?.string == allowed[0] &&
+              sent.last?["text"]?.string == "draft the reply" && second.inputs(for: invoke).first?["text"]?.string == invoke.text,
+              "only an enabled slash command becomes a native skill input and its arguments survive")
+    scoped[secondKey]?.off = []
+    try ToolScopes.save(scoped)
+    try check(second.availableSlashCommands.count == 3 && second.inputs(for: invoke) == sent &&
+              first.availableSlashCommands.count == 1, "scope toggles update commands and invocation in the intended thread")
+    second.record.openModel = "local"
+    try check(second.availableSlashCommands.isEmpty, "open models do not receive local Codex skills")
 
     try check(digest(home)+digest(project)==before,"the agents' own config files are untouched")
     for s in runtime.sessions {s.shutdown()};try runtime.flush()
