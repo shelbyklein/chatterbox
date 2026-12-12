@@ -7,15 +7,19 @@ extension HomeNavTests {
         let env = ProcessInfo.processInfo.environment
         continueAfterFailure = false
         app.launchEnvironment = ["RESET_TEST_IDENTITY":"yes", "CHATTERBOX_TEST_HOST":"127.0.0.1", "TEST_DIRECT": fixturePort, "TEST_RELAY":try XCTUnwrap(env["RELAY_PORT"]),
-                                 "TEST_INVITE":try XCTUnwrap(env["RELAY_INVITE"]),
+                                 "TEST_INVITE":try XCTUnwrap(env["OTHER_INVITE"]),
                                  "CHATTERBOX_PREFERENCES_SUITE":"relay-test-" + UUID().uuidString]
         app.launchArguments = ["-mobileChatListPage","projects","-deskIntroduced","YES"]
         app.launch()
         XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 12))
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "use different codes")).firstMatch.waitForExistence(timeout: 8))
+        app.terminate()
+        app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["RELAY_INVITE"])
+        app.launch()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 12))
         capture("dev-pair", app)
-        app.buttons["Paste an invitation instead"].tap()
-        app.buttons["Load fixture invitation"].tap()
-        app.buttons["pair-dev"].tap()
+        app.buttons["scan-dev-code"].tap()
         guard app.buttons["Connection"].waitForExistence(timeout: 18) else {
             capture("pair-failure", app)
             return XCTFail("Pairing failed. \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
@@ -67,9 +71,7 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["Pair securely"].waitForExistence(timeout: 8))
         capture("existing-pairing", app)
         app.buttons["Pair securely"].tap()
-        app.buttons["Paste an invitation instead"].tap()
-        app.buttons["Load fixture invitation"].tap()
-        app.buttons["pair-dev"].tap()
+        app.buttons["scan-dev-code"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 15))
         app.terminate()
         app.launchEnvironment["CHATTERBOX_TEST_PAIR_TOKEN"] = nil
