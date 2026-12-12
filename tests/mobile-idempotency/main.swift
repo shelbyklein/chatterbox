@@ -71,6 +71,14 @@ app.setActivationPolicy(.accessory)
         model.sessions.first(where:{$0.items.isEmpty && !$0.isRunning})?.appendItem(.init(kind:.assistant,text:"Fixture changed after lost create reply"))
     })
     precondition(model.sessions.count == count+1 && model.sessions.contains{$0.id == created.summary.id})
+    let sidechatCount = model.sessions.count
+    let selected = model.selectedID
+    let named = Companion.NewChatRequest(project: regular.id, title: "Launch ideas")
+    let sidechat = try await lostReply("/v1/chats", body: Companion.encoder.encode(named))
+    precondition(model.sessions.count == sidechatCount + 1 && model.selectedID == selected)
+    precondition(sidechat.summary.sidechatOf == regular.id && sidechat.summary.title == "Launch ideas")
+    precondition(model.sessions.contains { $0.id == sidechat.summary.id && $0.title == "Launch ideas" })
+    print("PASS a named sidechat keeps its parent and title across a lost creation reply")
     regular.isRunning = false
     let forksBefore = model.sessions.count
     let fork = try await lostReply("/v1/chats/\(regular.id)/fork",body:Data("{}".utf8))

@@ -282,6 +282,11 @@ def chats():
  if SIDECHAT:
   side=summary('Release checklist','Checking the 2.1 release list');side.update({'project':None,'sidechatOf':cid('Chatterbox')})
   groups[0]['chats'].append(side)
+ for request in CREATED:
+  if request.get('project'):
+   side=summary(request['title'],'')
+   side.update({'project':None,'sidechatOf':request['project'].lower()})
+   groups[0]['chats'].append(side)
  if AUTOMATION_REPORT_PREPARED or AUTOMATION_RAN:
   report=summary('Morning priorities session','Daily planning reports');report.update({'project':None,'backend':'codex'})
   groups.append({'id':'general-automation-report','kind':'chats','title':'Chats','chats':[report]})
@@ -732,6 +737,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
    if body.get('queue'):QUEUED.setdefault(id,set()).add(len(SENT[id])-1)
    return self.reply(detail(id))
   if self.path=='/v1/chats':
+   if body.get('project'):
+    if FAIL:return self.reply({'error':'Could not create sidechat.'},503)
+    if not body.get('title','').strip():return self.reply({'error':'Missing name.'},400)
+    CREATED.append(body)
+    return self.reply(detail(cid(body['title'])))
    if WIDGET_NEW:
     if WIDGET_FAIL:return self.reply({'error':'Could not create chat. Try again.'},503)
     CREATED.append(body);time.sleep(0.6)

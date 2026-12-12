@@ -380,8 +380,88 @@ final class HomeNavTests: XCTestCase {
   try await fixture("reset")
   let app = chatterboxHome()
   XCTAssertFalse(app.staticTexts["Sidechats"].exists)
-  app.buttons["chatterbox-new-sidechat"].tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is Release checklist."].waitForExistence(timeout: 10))
+  let add = app.buttons["chatterbox-new-sidechat"]
+  let prompt = app.alerts["New Sidechat"]
+  let name = prompt.textFields.firstMatch
+  let create = prompt.buttons["Create"]
+  add.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  XCTAssertFalse(create.isEnabled)
+  name.typeText(" ")
+  XCTAssertFalse(create.isEnabled)
+  name.typeText("Discard")
+  prompt.buttons["Cancel"].tap()
+  XCTAssertTrue(prompt.waitForNonExistence(timeout:5))
+  let cancelled = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(cancelled.isEmpty)
+  XCTAssertTrue(add.isHittable)
+  XCTAssertFalse(app.staticTexts["Sidechats"].exists)
+  add.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  XCTAssertFalse(create.isEnabled)
+  name.typeText(" Launch ideas ")
+  XCTAssertTrue(create.isEnabled)
+  capture("sidechat-thread-name",app)
+  create.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Launch ideas."].waitForExistence(timeout:10))
+  XCTAssertTrue(app.buttons["chat-title"].label.contains("Launch ideas"))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["title"] as? String,"Launch ideas")
+  XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
+ }
+
+ @MainActor func testSidechatKeepsNameAfterFailedCreation() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  try await fixture("fail",body:["value":true])
+  let add = app.buttons["chatterbox-new-sidechat"]
+  let prompt = app.alerts["New Sidechat"]
+  let name = prompt.textFields.firstMatch
+  add.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  name.typeText("Release plan")
+  prompt.buttons["Create"].tap()
+  let failure = app.alerts["Couldn’t start sidechat"]
+  XCTAssertTrue(failure.waitForExistence(timeout:8))
+  failure.buttons["OK"].tap()
+  try await fixture("fail",body:["value":false])
+  add.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  XCTAssertEqual(name.value as? String,"Release plan")
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Release plan."].waitForExistence(timeout:10))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+ }
+
+ @MainActor func testSidechatNameFromMenuAndAbout() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
+  app.buttons["Session Menu"].tap()
+  let menu = app.buttons["menu-start-sidechat"]
+  XCTAssertTrue(menu.waitForExistence(timeout:5))
+  menu.tap()
+  let prompt = app.alerts["New Sidechat"]
+  let name = prompt.textFields.firstMatch
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  prompt.buttons["Cancel"].tap()
+  XCTAssertTrue(prompt.waitForNonExistence(timeout:5))
+  app.buttons["chat-title"].tap()
+  let about = app.buttons["about-start-sidechat"]
+  reveal(about,app)
+  XCTAssertTrue(about.isHittable)
+  about.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  name.typeText("Design review")
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Design review."].waitForExistence(timeout:10))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["title"] as? String,"Design review")
+  XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
  }
 
  @MainActor func testBrowserVerticalTabs() async throws {
