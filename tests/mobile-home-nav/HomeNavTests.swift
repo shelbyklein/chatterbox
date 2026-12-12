@@ -51,8 +51,54 @@ final class HomeNavTests: XCTestCase {
   app.buttons["Done"].firstMatch.tap()
   compose.tap()
   XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:6))
-  let destination = app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'playcase.gg'")).firstMatch
-  XCTAssertTrue(destination.waitForExistence(timeout:5))
+  let space = app.buttons["new-chat-space"].firstMatch
+  XCTAssertTrue(space.waitForExistence(timeout:6))
+  XCTAssertTrue(space.label.contains("playcase.gg") || (space.value as? String) == "playcase.gg")
+ }
+
+ @MainActor func testNewChatHubSpace() async throws {
+  let app = try await launchSpaceHub()
+  app.buttons["hub-new-thread"].tap()
+  let place = app.buttons["new-chat-place"].firstMatch
+  let space = app.buttons["new-chat-space"].firstMatch
+  func expectSpace(_ title: String) {
+   XCTAssertTrue(space.waitForExistence(timeout:6))
+   XCTAssertTrue(space.label.contains(title) || (space.value as? String) == title, "Expected \(title), saw \(space.label) / \(String(describing:space.value))")
+  }
+  func choose(_ picker: XCUIElement, _ title: String) {
+   picker.tap()
+   let item = app.buttons[title].firstMatch
+   XCTAssertTrue(item.waitForExistence(timeout:4))
+   item.tap()
+  }
+  expectSpace("Hub only")
+  XCTAssertLessThan(place.frame.midY,space.frame.midY)
+  choose(space,"Product")
+  expectSpace("Product")
+  capture("new-chat-space",app)
+  choose(space,"Hub only")
+  expectSpace("Hub only")
+  choose(space,"Marketing")
+  choose(place,"Chats")
+  XCTAssertTrue(space.waitForNonExistence(timeout:4))
+  choose(place,"PlayCase")
+  expectSpace("Hub only")
+  choose(space,"Product")
+  choose(place,"Design Hub")
+  expectSpace("Hub only")
+  space.tap()
+  let posters = app.buttons["Posters"].firstMatch
+  XCTAssertTrue(posters.waitForExistence(timeout:4))
+  XCTAssertFalse(app.buttons["Product"].exists)
+  posters.tap()
+  expectSpace("Posters")
+  app.buttons["new-chat-start"].firstMatch.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["spaceFolder"] as? String,"/Users/fixture/Design/Print")
+  XCTAssertEqual((created.first?["hub"] as? String)?.lowercased(),"3816fdc7-9bc6-59e7-ba08-9241a5dcf52f")
+  XCTAssertNil(created.first?["studio"])
  }
 
  @MainActor func testHubSpacePills() async throws {

@@ -753,7 +753,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
           ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
    spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
    return self.reply({'hubs':[{'id':cid('playcase-hub'),'name':'PlayCase','kind':'vertical','folder':'/Users/fixture',
-      'spaces':spaces,'threadIDs':[t for space in spaces for t in space['threadIDs']]}]})
+      'spaces':spaces,'threadIDs':[t for space in spaces for t in space['threadIDs']]},
+      {'id':cid('studio-hub'),'name':'Design Hub','kind':'vertical','folder':'/Users/fixture/Design',
+       'spaces':[{'id':'posters','name':'Posters','folder':'/Users/fixture/Design/Print','threadIDs':[]}],'threadIDs':[]}]})
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
