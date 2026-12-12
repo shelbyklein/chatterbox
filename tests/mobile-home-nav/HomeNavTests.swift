@@ -12,7 +12,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
- @MainActor func testHubSpacePills() async throws {
+ @MainActor private func launchSpaceHub() async throws -> XCUIApplication {
   try await fixture("reset")
   try await fixture("hub-spaces")
   let app = XCUIApplication()
@@ -20,14 +20,47 @@ final class HomeNavTests: XCTestCase {
                            "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"cb-hub-"+UUID().uuidString]
   app.launchArguments = ["-mobileChatListPage","hubs","-deskIntroduced","YES"]
   let hub = app.buttons["hub-card-PlayCase"]
-  let pills = app.buttons["hub-spaces-pills"], cards = app.buttons["hub-spaces-cards"]
-  let first = app.buttons["hub-space-Website"], product = app.buttons["hub-space-Product"]
-  let disclosure = app.buttons["hub-spaces-disclosure"]
   app.launch()
   XCTAssertTrue(hub.waitForExistence(timeout:15))
   hub.tap()
+  let pills = app.buttons["hub-spaces-pills"]
   XCTAssertTrue(pills.waitForExistence(timeout:5))
   pills.tap()
+  return app
+ }
+
+ @MainActor func testHubSpaceActions() async throws {
+  let app = try await launchSpaceHub()
+  let guide = app.buttons["space-guide"], compose = app.buttons["space-new-thread"]
+  XCTAssertFalse(guide.exists || compose.exists)
+  app.buttons["hub-space-playcase.gg"].tap()
+  app.buttons["hub-spaces-disclosure"].tap()
+  let heading = app.staticTexts["playcase.gg Threads"]
+  XCTAssertTrue(heading.waitForExistence(timeout:5))
+  XCTAssertTrue(guide.isHittable && compose.isHittable)
+  for button in [guide,compose] {
+   XCTAssertEqual(button.frame.midY, heading.frame.midY, accuracy:2)
+   XCTAssertGreaterThanOrEqual(button.frame.width,44)
+   XCTAssertGreaterThanOrEqual(button.frame.height,44)
+  }
+  XCTAssertLessThanOrEqual(guide.frame.maxX,compose.frame.minX)
+  XCTAssertFalse(app.staticTexts["playcase.gg"].exists)
+  capture("selected-space-actions",app)
+  guide.tap()
+  XCTAssertTrue(app.navigationBars["Website guide"].waitForExistence(timeout:6))
+  app.buttons["Done"].firstMatch.tap()
+  compose.tap()
+  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:6))
+  let destination = app.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'playcase.gg'")).firstMatch
+  XCTAssertTrue(destination.waitForExistence(timeout:5))
+ }
+
+ @MainActor func testHubSpacePills() async throws {
+  let app = try await launchSpaceHub()
+  let hub = app.buttons["hub-card-PlayCase"]
+  let pills = app.buttons["hub-spaces-pills"], cards = app.buttons["hub-spaces-cards"]
+  let first = app.buttons["hub-space-playcase.gg"], product = app.buttons["hub-space-Product"]
+  let disclosure = app.buttons["hub-spaces-disclosure"]
   XCTAssertTrue(pills.isSelected)
   XCTAssertTrue(product.waitForExistence(timeout:5))
   XCTAssertLessThan(product.frame.height,56)

@@ -745,8 +745,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
   self.send_error(404)
  def do_GET(self):
   global USAGE_READS,USAGE_REFRESHES
+  if HUB_SPACES and self.path.lower()=='/v1/hubs/'+cid('playcase-hub')+'/context?spacefolder=/users/fixture/playcase.gg':
+   return self.reply({'title':'Website guide','subtitle':'PlayCase','path':'/Users/fixture/playcase.gg/CONTEXT.md','content':'Space guide for the store.'})
   if self.path=='/v1/hubs' and HUB_SPACES:
-   names=[('Website','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
+   names=[('playcase.gg','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
           ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
           ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
    spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
