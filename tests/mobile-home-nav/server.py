@@ -295,7 +295,13 @@ def chats():
  if PRESSURE:out['pressure']=PRESSURE
  return out
 
+def archived_summary():
+ return {**summary('Retired sketches','An older drawing.'),'project':None}
+
 def detail(id):
+ if id.lower()==cid('Retired sketches'):
+  item={'id':cid('retired-reply'),'kind':'assistant','text':'Hi! This is Retired sketches.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False}
+  return {'revision':1,'summary':archived_summary(),'settings':'Claude · Opus','items':[item],'earlierCount':0,'isArchived':True}
  if id.lower() in WIDGET_DETAILS:return WIDGET_DETAILS[id.lower()]
  work=next((w for w in WORK if cid(w[0])==id.lower()),None)
  if work:
@@ -738,6 +744,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
    time.sleep(0.5);self.send_response(204);self.end_headers();return
+  if self.path.split('?')[0]=='/v1/archived':
+   from urllib.parse import parse_qs,urlparse
+   terms=parse_qs(urlparse(self.path).query).get('q',[''])[0].lower().split()
+   row=archived_summary()
+   return self.reply([row] if all(w in (row['title']+' '+row['subtitle']).lower() for w in terms) else [])
   if self.path=='/test/usage-state':return self.reply({'reads':USAGE_READS,'refreshes':USAGE_REFRESHES})
   if self.path=='/test/rate-retries':return self.reply(RATE_RETRIES)
   if OFFLINE and self.path.startswith('/v1/'):time.sleep(8)

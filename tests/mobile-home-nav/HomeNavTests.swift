@@ -12,6 +12,48 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
+ @MainActor func testChatterboxGlobalSearch() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  let search = app.buttons["chatterbox-search"]
+  XCTAssertTrue(search.isHittable)
+  search.tap()
+  let field = app.textFields["global-search-field"]
+  XCTAssertTrue(field.waitForExistence(timeout: 5))
+  field.typeText("archery")
+  let coach = app.buttons["global-result-"+deskID("Coach Archie")]
+  XCTAssertTrue(coach.waitForExistence(timeout:5), "Studio name finds its sessions")
+  XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS 'USA Archery Agent'")).firstMatch.exists)
+  XCTAssertFalse(app.buttons["global-result-"+uuid("Chatterbox")].exists)
+  capture("global-search", app)
+  app.buttons["Clear search"].tap()
+  field.typeText("ordinary loose")
+  let loose = app.buttons["global-result-"+uuid("Loose chat")]
+  XCTAssertTrue(loose.waitForExistence(timeout:5), "Latest line and title can match separate words")
+  XCTAssertFalse(coach.exists)
+  loose.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Loose chat."].waitForExistence(timeout:10))
+ }
+ @MainActor func testChatterboxSearchArchives() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  app.buttons["chatterbox-search"].tap()
+  let field = app.textFields["global-search-field"]
+  XCTAssertTrue(field.waitForExistence(timeout:5))
+  field.typeText("retired")
+  let archived = app.buttons.matching(NSPredicate(format:"label CONTAINS 'Retired sketches'")).firstMatch
+  XCTAssertTrue(archived.waitForExistence(timeout: 6))
+  field.typeText("xyz")
+  XCTAssertTrue(archived.waitForNonExistence(timeout: 3))
+  app.buttons["global-search-done"].tap()
+  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 5))
+  app.buttons["chatterbox-search"].tap()
+  XCTAssertTrue(field.waitForExistence(timeout:5))
+  field.typeText("retired")
+  XCTAssertTrue(archived.waitForExistence(timeout: 6))
+  archived.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Retired sketches."].waitForExistence(timeout: 10))
+ }
  @MainActor func testChatterboxHome() async throws {
   try await fixture("reset")
   try await fixture("sidechat")
@@ -34,7 +76,9 @@ final class HomeNavTests: XCTestCase {
   app.buttons["Done"].tap()
   let state = try await fixture("usage-state",method:"GET") as! [String:Int]
   XCTAssertEqual(state["refreshes"], 0)
-  app.buttons["chatterbox-browse"].tap()
+  let projects = app.buttons["chatterbox-projects"]
+  if !projects.isHittable { app.swipeUp() }
+  projects.tap()
   XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout: 5))
   app.buttons["chatterbox-browse"].tap()
   XCTAssertTrue(side.waitForExistence(timeout: 5))
