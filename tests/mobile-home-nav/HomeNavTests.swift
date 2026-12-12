@@ -144,6 +144,92 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["View CONTEXT.md"].exists)
  }
 
+ @MainActor func testSwitchTabsReturnsToThreadLists() async throws {
+  try await fixture("reset")
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456",
+                           "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_PREFERENCES_SUITE":"tab-list-"+UUID().uuidString,
+                           "CHATTERBOX_TEST_PUSH_CHAT":uuid("Chatterbox")]
+  app.launch()
+  // The initial notification should bypass the list. Ordinary tab taps should not.
+  let box = field("messageComposer",app)
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:20))
+  XCTAssertTrue(box.waitForExistence(timeout:5))
+  box.tap()
+  box.typeText("Keep my draft")
+  if app.buttons["dismiss-keyboard"].waitForExistence(timeout:3) { app.buttons["dismiss-keyboard"].tap() }
+  tab("Activity",app).tap()
+  let galley = activity("Working: Galley",app)
+  XCTAssertTrue(galley.waitForExistence(timeout:10))
+  galley.tap()
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  tab("Chatterbox",app).tap()
+  let main = app.buttons["chat-"+uuid("Chatterbox")]
+  XCTAssertTrue(main.waitForExistence(timeout:6))
+  XCTAssertTrue(box.waitForNonExistence(timeout:4))
+  tab("Activity",app).tap()
+  XCTAssertTrue(galley.waitForExistence(timeout:6))
+  XCTAssertTrue(box.waitForNonExistence(timeout:4))
+  tab("Chatterbox",app).tap()
+  XCTAssertTrue(main.waitForExistence(timeout:6))
+  main.tap()
+  XCTAssertTrue(box.waitForExistence(timeout:8))
+  XCTAssertEqual(box.value as? String, "Keep my draft")
+ }
+
+ @MainActor func testSwitchTabsFromHubAndDesk() async throws {
+  try await fixture("reset")
+  try await fixture("hub-spaces")
+  let app = deskApp(directToDesk:false)
+  app.launch()
+  let agents = app.buttons["agents-open-desk"]
+  XCTAssertTrue(agents.waitForExistence(timeout:18))
+  agents.tap()
+  XCTAssertTrue(app.buttons["desk-back-to-agents"].waitForExistence(timeout:8))
+  tab("Hubs",app).tap()
+  let hub = app.buttons["hub-card-PlayCase"]
+  XCTAssertTrue(hub.waitForExistence(timeout:8))
+  hub.tap()
+  let product = app.buttons["hub-space-Product"]
+  XCTAssertTrue(product.waitForExistence(timeout:6))
+  product.tap()
+  let thread = app.buttons["chat-"+uuid("Galley")]
+  XCTAssertTrue(thread.waitForExistence(timeout:6))
+  reveal(thread,app)
+  thread.tap()
+  let box = field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:8))
+  deskTab(app).tap()
+  XCTAssertTrue(agents.waitForExistence(timeout:6), "Returning to Agents shows the list, not the Desk")
+  tab("Hubs",app).tap()
+  XCTAssertTrue(box.waitForNonExistence(timeout:4))
+  XCTAssertTrue(app.staticTexts["Product Threads"].waitForExistence(timeout:6), "Stay in the current Hub and Space")
+  XCTAssertTrue(thread.waitForExistence(timeout:6))
+ }
+
+ @MainActor func testSwitchTabsKeepsAllChatsScope() async throws {
+  try await fixture("reset")
+  let app = deskApp(directToDesk:false)
+  app.launch()
+  XCTAssertTrue(app.buttons["agents-open-desk"].waitForExistence(timeout:18))
+  tab("Chats",app).tap()
+  let all = app.segmentedControls.buttons["All"].firstMatch
+  XCTAssertTrue(all.waitForExistence(timeout:6))
+  all.tap()
+  let thread = app.buttons["chat-"+uuid("Galley")]
+  XCTAssertTrue(thread.waitForExistence(timeout:8))
+  reveal(thread,app)
+  thread.tap()
+  let box = field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:8))
+  tab("Activity",app).tap()
+  XCTAssertTrue(activity("Working: Galley",app).waitForExistence(timeout:8))
+  tab("Chats",app).tap()
+  XCTAssertTrue(all.waitForExistence(timeout:6) && all.isSelected)
+  XCTAssertTrue(box.waitForNonExistence(timeout:4))
+  XCTAssertTrue(thread.waitForExistence(timeout:6))
+ }
+
  @MainActor func testChatterboxGlobalSearch() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
