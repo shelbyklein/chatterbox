@@ -215,7 +215,7 @@ struct ChatterboxTabs: View {
 
     var body: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { next in
-            if next == Self.agents, selectedTab == Self.agents, showingDesk { showingDesk = false }
+            if next == Self.agents, showingDesk { showingDesk = false }
             tab = next
         })) {
             Group {
