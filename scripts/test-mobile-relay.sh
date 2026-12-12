@@ -14,7 +14,7 @@ mkdir -p build/DerivedData-Dev
 xcodebuild -project "$PWD/build/MobileTests/MobileTests.xcodeproj" -scheme HomeNavTests \
   -configuration Debug -destination "generic/platform=iOS Simulator" \
   -derivedDataPath "$PWD/build/DerivedData-MobileTests" -testProductsPath "$products" \
-  SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG CHATTERBOX_DEV RELAY_TEST" \
+  SWIFT_ACTIVE_COMPILATION_CONDITIONS="DEBUG CHATTERBOX_RELAY RELAY_TEST" \
   CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- ARCHS="$(uname -m)" \
   DEBUG_INFORMATION_FORMAT=dwarf build-for-testing -quiet
 build_unlock
@@ -22,6 +22,8 @@ start_test_server "$artifacts/server.log" python3 tests/local-relay/fixture.py "
 export TEST_RUNNER_RELAY_PORT=$(sed -n '1p' "$artifacts/server.log.test")
 export TEST_RUNNER_RELAY_INVITE=$(sed -n '2p' "$artifacts/server.log.test")
 export TEST_RUNNER_UNAVAILABLE_PORT=$(sed -n '3p' "$artifacts/server.log.test")
+export TEST_RUNNER_UPGRADE_INVITE=$(sed -n '4p' "$artifacts/server.log.test")
+export TEST_RUNNER_LEGACY_PORT=$(sed -n '5p' "$artifacts/server.log.test")
 simulator=$(test_simulator duo)
 xcrun simctl uninstall "$simulator" "$CHATTERBOX_MOBILE_TEST_BUNDLE_ID" 2>/dev/null || true
 xcrun simctl ui "$simulator" appearance dark

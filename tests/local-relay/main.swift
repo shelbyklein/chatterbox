@@ -3,6 +3,14 @@ import CryptoKit
 import CoreImage
 import Vision
 
+let hash = PairingUpgrade.hash("an-existing-device")
+let proof = PairingUpgrade.proof(hash: hash, secret: "one-use-challenge")
+precondition(PairingUpgrade.matches(proof, hash: hash, secret: "one-use-challenge"))
+precondition(!PairingUpgrade.matches(proof, hash: hash, secret: "second-challenge"))
+precondition(!PairingUpgrade.matches(proof, hash: PairingUpgrade.hash("another-mac"), secret: "one-use-challenge"))
+precondition(Flavor.dev.relayKeychain != Flavor.real.relayKeychain)
+precondition(Set([Flavor.real.securePhonePort, Flavor.real.localRelayPort, Flavor.real.relayIngressPort, Flavor.dev.securePhonePort, Flavor.dev.localRelayPort, Flavor.dev.relayIngressPort]).count == 6)
+print("PASS pairing upgrade proof bound to previous pairing and one invitation, separate production identities")
 let now = Date()
 let mac = P256.Signing.PrivateKey().publicKey
 let hosts = ["192.168.3.4", "10.0.0.4"]
@@ -10,6 +18,7 @@ var codes = RelayInvitations()
 codes.issue(at: now)
 let original = codes.current(hosts: hosts, authority: mac, at: now)!
 let invite = try DevInvitation(original.code)
+precondition((try? DevInvitation(original.code.replacingOccurrences(of: "CBPAIR1", with: "CBDEV1"))) == nil)
 precondition(invite.authority == mac.x963Representation && invite.addresses == hosts)
 precondition(codes.current(hosts: hosts, authority: mac, at: now.addingTimeInterval(599))?.code == original.code)
 precondition(codes.current(hosts: hosts, authority: mac, at: original.expires) == nil)

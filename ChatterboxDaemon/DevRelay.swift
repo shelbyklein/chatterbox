@@ -1,9 +1,9 @@
-#if CHATTERBOX_DEV
+#if CHATTERBOX_RELAY
 import Foundation
 import CryptoKit
 import Security
 
-/// This exists only in chatterboxd-dev. The clients of the private runtime socket
+/// This exists in the background service. The clients of the private runtime socket
 /// never receive the authority key, the helper configuration or the gateway secret.
 @MainActor
 final class DevRelay {
@@ -29,14 +29,14 @@ final class DevRelay {
         if status == errSecSuccess, let bytes = result as? Data {
             return try P256.Signing.PrivateKey(rawRepresentation: bytes)
         }
-        guard status == errSecItemNotFound else { throw RuntimeFailure("Cannot unlock the Dev relay identity in Keychain.") }
+        guard status == errSecItemNotFound else { throw RuntimeFailure("Cannot unlock the local relay identity in Keychain.") }
         let identity = P256.Signing.PrivateKey()
         var create = query
         create.removeValue(forKey: kSecUseAuthenticationUI as String)
         create[kSecValueData as String] = identity.rawRepresentation
         create[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         guard SecItemAdd(create as CFDictionary, nil) == errSecSuccess else {
-            throw RuntimeFailure("Couldn’t save the Dev relay identity to Keychain.")
+            throw RuntimeFailure("Couldn’t save the local relay identity to Keychain.")
         }
         return identity
     }
@@ -83,8 +83,8 @@ final class DevRelay {
                         issue = nil
                     } catch {
                         closeHelpers()
-                        issue = "Couldn’t start the Dev relay. Check the Dev service log and Keychain."
-                        RuntimeHooks.note("Dev relay startup failed: \(error.localizedDescription)")
+                        issue = "Couldn’t start the local relay. Check the service log and Keychain."
+                        RuntimeHooks.note("local relay startup failed: \(error.localizedDescription)")
                     }
                 }
                 try? await Task.sleep(for: .seconds(4))
@@ -116,7 +116,7 @@ final class DevRelay {
         task.standardOutput = FileHandle.nullDevice
         task.environment = ["GOMAXPROCS": "2"]
         var config: [String:Any] = [
-            "Role":role, "Hosts":["127.0.0.1"] + addresses, "Port":Int(port),
+            "Dev":Flavor.current.isDev, "Role":role, "Hosts":["127.0.0.1"] + addresses, "Port":Int(port),
             "Reverse":Int(Flavor.current.relayIngressPort),
             "Key":key.rawRepresentation.base64EncodedString(), "Peer":peer.x963Representation.base64EncodedString()
         ]

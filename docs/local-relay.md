@@ -1,33 +1,43 @@
-# Chatterbox Relay in Dev
+# Chatterbox Relay
 
-This build runs on one Mac and a phone on the same private IPv4 network.
-Both server processes run on the Mac. No DNS changes, public endpoints,
-hosting accounts, VPN clients, router changes or external relay services are needed.
+The relay runs on your Mac. Keep it awake and connect the phone to the same private IPv4 network. Both the Mac and the phone need the updated app. No external relay service, router change or hosting account is needed.
 
-## Pair a phone
+## Choose when to switch
 
-1. In Chatterbox Dev on the Mac, open Settings → iPhone. Enable phone connections and choose **Pair a device**.
-2. In Chatterbox Dev on the phone, choose **Scan pairing code**. Allow camera and Local Network access when prompted. The paste option accepts the same invitation.
-3. Open the phone’s Chatterbox tab → ⋯ → Settings. The last successful connection should show **Direct**. Switch on **Use local relay only** to test the forwarding path. Turning it off restores automatic selection. A relaunch also resets this test switch.
-4. On the Mac, remove a device to revoke its companion token. On the phone, use **Unpair** to delete the local identity and caches. To pair again, generate a new code.
+An existing production pairing continues working on Wi-Fi and Tailscale until you choose **Pair securely**. If you need to connect while away, keep that pairing for now. New QR pairings work locally. The relay runs on the same Mac as the direct endpoint, so it cannot restore access when the Mac is offline or the network itself is unreachable.
 
-Keep the invitation private. It expires after ten minutes, can be canceled, and can be redeemed only once. Generating another invalidates the previous one. If the Mac gets a different LAN address while the phone is offline and none of the saved addresses work, pair again. The previous Dev six-digit pairing cannot connect to the encrypted endpoints. An old Dev phone entry may still appear on the Mac and can be removed there. The earlier offline queue stays separate on the device.
+1. On Mac, open **Settings → iPhone**, enable phone connections and click **Pair a device**.
+2. On an already paired iPhone, open **Chatterbox → ⋯ → Settings → Pair securely**. On a new phone, go straight to **Scan pairing code**.
+3. Scan the QR code in Chatterbox. Allow camera and Local Network access if prompted. The paste option accepts the same private invitation. Each invitation works once and expires in ten minutes. Canceling it or generating another one invalidates the previous invitation.
+4. Check **Last connection** in phone Settings. Turn on **Use local relay only** to try the forwarding path. Turn it off or relaunch the app to prefer a direct connection again.
 
-## Local architecture
+An upgrade must use the Mac already paired with this phone. Once the replacement credential authenticates, the Mac retires the previous token and transfers its push registration. The app keeps the current chats, drafts and queue. The phone can still receive notifications. The notification extension cannot download rich media using an encrypted pairing because the private device identity stays in the app. The same QR code cannot pair both production and Dev.
 
-- Only the Dev configuration embeds the signed Go helper. The Dev daemon starts it in two roles and closes their control pipes on shutdown. It checks the processes and local addresses every four seconds. The helpers get their configuration over anonymous pipes. No private key is passed on the command line or written to a config file.
-- The direct TLS gateway listens on port 47422. The separate relay listens on 47423. Both bind loopback and specific private IPv4 addresses. The relay's reverse listener on 47424 and the Dev API on 47421 are loopback only. The private API also requires a random per-launch gateway header.
-- The gateway makes eight outbound TLS connections to the relay. The two processes authenticate each other with ephemeral P-256 public keys pinned by the daemon. On assignment the relay copies bytes in both directions and the gateway replenishes the pool. Each forwarded connection has a five-minute lifetime. The relay can see endpoint addresses, timing, volume and TLS handshake metadata. It has no chat store, pairing authority or phone credential.
-- The phone authenticates the Mac using the public key in the invitation. Both direct and forwarded traffic use the same inner TLS 1.3 connection to the Mac gateway. Only enrollment can proceed without a client certificate. The Mac signs the phone’s public key and binds the certificate to a hash of the newly minted token. Subsequent requests require both the corresponding private key and the active companion token. Removing the token prevents further API use. Device certificates expire after a year and require pairing again.
-- The Mac signing key and phone credentials live in their own Dev Keychains. The Mac gateway decrypts the inner connection and forwards requests to the loopback API on that same Mac. The relay itself sees only the encrypted session. The existing mutation IDs and running-service checks remain in use during fallback.
-- Dev has no push extension, App Group or widget. This experiment makes no change to production notification delivery. The relay has no store-and-forward mode. The Mac must be awake.
+To revoke access, remove the device in Mac Settings. **Unpair** on the phone deletes its local identity and cached data, including messages queued offline. If a pairing is interrupted, remove any unused entry on the Mac before trying a new code. If the Mac changes network addresses while the phone is offline and none of the known addresses work, pair again. Client certificates last one year.
 
-## Verify locally
+## How connections work
 
-Run `scripts/test-local-relay.sh` for the Go transport, authentication, 55 MB transfer and QR tests. Run `scripts/test-mobile-relay.sh` for the native Duo simulator pairing, route switch, relaunch, automatic fallback when the direct port is unavailable and unpair against an isolated fixture. The latter uses temporary credentials and substitutes fixture ports on loopback for the two destinations. No physical device or live chat is involved.
+| Endpoint | Production | Dev | Scope |
+|---|---|---|---|
+| Companion API | 47321 | 47421 | Production also accepts existing legacy credentials. Dev uses loopback only. |
+| Direct TLS | 47322 | 47422 | Loopback and private IPv4 addresses |
+| Relay | 47323 | 47423 | Loopback and private IPv4 addresses |
+| Reverse connection | 47324 | 47424 | Loopback only |
 
-The Mac Dev build requires a local Go 1.25 or newer toolchain. It uses only the standard library. The optional `CHATTERBOX_LOCAL_ONLY=1` setting on the Dev install scripts uses cached Swift packages and existing signing profiles.
+The signed helper runs as two processes. The background service passes configuration through separate private pipes. The gateway makes eight outbound TLS connections to the relay. Both processes verify the other process’s ephemeral P-256 key. Each forwarded connection has a five-minute lifetime. The relay can see connection metadata including timing, addresses and volume. It has no phone credentials, authority key or chat database.
+
+The QR invitation pins the Mac’s public key. The phone generates its own private key and exchanges its public key for a client certificate over TLS 1.3. For upgrades, the app proves knowledge of the old pairing with a challenge bound to this invitation. Only the Mac gateway and phone terminate the inner TLS session. Each subsequent request needs a client certificate bound to the phone token. The gateway forwards it over loopback with a second, per-launch credential. The API requires gateway authentication for every QR-paired token. Ordinary HTTP cannot use these tokens. The existing retry and mutation controls still apply.
+
+The Mac and phone keep credentials in their respective Keychains. Production and Dev have distinct identities and invitation formats. New enrollments in the Release and Dev builds require an invitation. The older production API stays available for already paired clients during migration. It has the original transport limitations.
+
+## Local verification
+
+Build with the local Go 1.25 or newer toolchain and cached Swift packages. The helper uses the Go standard library. On the install scripts, `CHATTERBOX_LOCAL_ONLY=1` keeps package resolution and signing local and skips phone registration.
+
+- `scripts/test-local-relay.sh` covers QR generation, expiry, one-time use, upgrade proofs, TLS, access controls and an intact 55 MB transfer.
+- `scripts/test-mobile-relay.sh` uses the production phone code in a Duo simulator with isolated fixture ports and disposable credentials. It exercises a new pairing, manual routing, automatic fallback, restore, unpair and legacy upgrade.
+- `scripts/test-mobile-idempotency.sh` covers token separation, old-token retirement, revocation and safe retries.
 
 ## Before any internet trial
 
-The current reverse link deliberately uses loopback. A separate machine would need independently provisioned relay and gateway identities, a configurable remote endpoint, public-facing traffic limits and monitoring, network transition tests, and another security review. Check large transfers, reconnects and revocation on cellular before considering any migration. No public deployment is part of this build.
+The reverse connection is deliberately local. A separate host would require independent gateway and relay credentials, remote endpoint configuration, traffic limits, monitoring, cellular and network-transition tests, and another security review. No public relay or external provisioning is included.

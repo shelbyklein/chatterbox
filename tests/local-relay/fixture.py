@@ -1,5 +1,5 @@
 """Local-only test harness for the real Go relay and the simulator's pinned URLSession."""
-import base64, http.server, json, os, pathlib, secrets, socket, subprocess, sys
+import hashlib, hmac, base64, http.server, json, os, pathlib, secrets, socket, subprocess, sys
 def b64(raw):
     return base64.b64encode(raw).decode()
 
@@ -14,9 +14,13 @@ authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
 secret = b64(secrets.token_bytes(32))
+upgrade = b64(secrets.token_bytes(32))
+legacy = "test-phone-credential"
+proof = b64(hmac.digest(hashlib.sha256(legacy.encode()).hexdigest().encode(), upgrade.encode(), "sha256"))
 
 class Fake(http.server.BaseHTTPRequestHandler):
     paired = False
+    upgraded = False
 
     def log_message(self, *args):
         pass
@@ -30,15 +34,20 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        if self.path == "/v1/pair" and self.headers.get("X-Dev-Gateway") == access:
+        if self.path == "/v1/pair" and self.headers.get("X-Chatterbox-Gateway") == access:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if not Fake.paired and body.get("code") == secret:
                 Fake.paired = True
                 return self.reply(dict(token=token, macName="Relay test Mac", addresses=["10.0.0.1"]))
+            if Fake.paired and not Fake.upgraded and body.get("code") == upgrade and self.headers.get("X-Chatterbox-Upgrade") == proof:
+                Fake.upgraded = True
+                return self.reply(dict(token=token, macName="Relay test Mac", addresses=["10.0.0.1"]))
         self.reply({}, 403)
 
     def do_GET(self):
-        if self.headers.get("X-Dev-Gateway") != access or self.headers.get("X-Chatterbox-Token") != token:
+        gateway = self.headers.get("X-Chatterbox-Gateway") == access
+        valid = (gateway and self.headers.get("X-Chatterbox-Token") == token)
+        if not valid and (gateway or self.headers.get("X-Chatterbox-Token") != legacy or Fake.upgraded):
             return self.reply({}, 401)
         path = self.path.partition("?")[0]
         if path == "/v1/addresses":
@@ -76,6 +85,6 @@ direct = spawn("gateway", gk, rp, Authority=authority, Access=access, Backend=se
 unavailable = socket.socket()
 unavailable.bind(("127.0.0.1", 0))
 path = pathlib.Path(os.environ["CHATTERBOX_TEST_PORT_FILE"])
-path.with_suffix(".test").write_text(f"{relay}\nCBDEV1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\n")
+path.with_suffix(".test").write_text(f"{relay}\nCBPAIR1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\nCBPAIR1|10.0.0.1|{pin}|{upgrade}\n{server.server_port}\n")
 path.write_text(str(direct))
 server.serve_forever()

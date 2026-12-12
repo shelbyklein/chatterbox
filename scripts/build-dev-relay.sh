@@ -1,7 +1,7 @@
 #!/bin/bash
-# Xcode Dev target build phase. Runs inside the build slot already held by Xcode.
+# Xcode Release and Dev target build phase. Runs inside the build slot already held by Xcode.
 set -euo pipefail
-[[ "$CHATTERBOX_FLAVOR" == dev ]] || exit 0
+[[ "$CONFIGURATION" == Release || "$CHATTERBOX_FLAVOR" == dev ]] || exit 0
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 export GOTOOLCHAIN=local GOPROXY=off CGO_ENABLED=0 GOMAXPROCS=2
 out="$TARGET_BUILD_DIR/$WRAPPER_NAME/Contents/Helpers/ChatterboxRelay"

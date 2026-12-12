@@ -67,7 +67,7 @@ func TestGatewayAndRelay(t *testing.T) {
 	var used, revoked atomic.Bool
 	token := strings.Repeat("0", 64)
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Dev-Gateway") != "only-from-gateway" {
+		if r.Header.Get("X-Chatterbox-Gateway") != "only-from-gateway" {
 			t.Error("gateway auth not replaced")
 			w.WriteHeader(403)
 			return
@@ -120,13 +120,13 @@ func TestGatewayAndRelay(t *testing.T) {
 	go serveGateway(gateway, gTLS, []net.Listener{direct})
 	phone, _, point := fresh(t)
 	newClient := func(key *ecdsa.PrivateKey, cert []byte) *http.Client {
-		root, err := issue(key, nil, &key.PublicKey, "Chatterbox Dev", false)
+		root, err := issue(key, nil, &key.PublicKey, "Chatterbox", false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		roots := x509.NewCertPool()
 		roots.AddCert(root)
-		opts := &tls.Config{RootCAs: roots, ServerName: "chatterbox-dev.local", MinVersion: tls.VersionTLS13}
+		opts := &tls.Config{RootCAs: roots, ServerName: "chatterbox.local", MinVersion: tls.VersionTLS13}
 		if cert != nil {
 			opts.Certificates = []tls.Certificate{{PrivateKey: phone, Certificate: [][]byte{cert}}}
 		}
@@ -136,7 +136,7 @@ func TestGatewayAndRelay(t *testing.T) {
 		t.Helper()
 		req, _ := http.NewRequest("POST", "https://"+l.Addr().String()+path, bytes.NewReader(body))
 		req.Header.Set("X-Device-Key", base64.StdEncoding.EncodeToString(point))
-		req.Header.Set("X-Dev-Gateway", "forged")
+		req.Header.Set("X-Chatterbox-Gateway", "forged")
 		req.Header.Set(deviceHeader, tok)
 		resp, err := c.Do(req)
 		if err != nil {

@@ -6,5 +6,5 @@ with_build_lock env GOMAXPROCS=2 GOPROXY=off GOTOOLCHAIN=local go test -count=1 
 cd ..
 out=build/DerivedData-Dev/relay-invitation-tests
 mkdir -p build/DerivedData-Dev
-swiftc -D CHATTERBOX_DEV Core/Shared/Flavor.swift Core/Shared/RelayPairing.swift tests/local-relay/main.swift -o "$out"
+swiftc -D CHATTERBOX_RELAY Core/Shared/Flavor.swift Core/Shared/RelayPairing.swift tests/local-relay/main.swift -o "$out"
 "$out"

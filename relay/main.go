@@ -1,4 +1,4 @@
-// Chatterbox Dev runs two independent processes. Only the Mac gateway receives
+// Chatterbox runs two independent processes. Only the Mac gateway receives
 // the pairing authority and the secret authorizing requests to the local API.
 // The relay copies nested TLS records. It has no HTTP parser or device keys.
 package main
@@ -35,6 +35,7 @@ import (
 )
 
 type config struct {
+	Dev                    bool
 	Role                   string
 	Hosts                  []string
 	Port, Reverse, Backend int
@@ -315,7 +316,11 @@ func serveGateway(cfg config, reverse *tls.Config, direct []net.Listener) error 
 	if err != nil {
 		return err
 	}
-	root, err := issue(authority, nil, &authority.PublicKey, "Chatterbox Dev", false)
+	name, host := "Chatterbox", "chatterbox.local"
+	if cfg.Dev {
+		name, host = "Chatterbox Dev", "chatterbox-dev.local"
+	}
+	root, err := issue(authority, nil, &authority.PublicKey, name, false)
 	if err != nil {
 		return err
 	}
@@ -323,7 +328,7 @@ func serveGateway(cfg config, reverse *tls.Config, direct []net.Listener) error 
 	if err != nil {
 		return err
 	}
-	leaf, err := issue(authority, root, &key.PublicKey, "chatterbox-dev.local", false)
+	leaf, err := issue(authority, root, &key.PublicKey, host, false)
 	if err != nil {
 		return err
 	}
@@ -358,7 +363,7 @@ func api(cfg config, authority *ecdsa.PrivateKey, root *x509.Certificate) http.H
 	transport := &http.Transport{DisableCompression: true, DisableKeepAlives: true}
 	proxy := &httputil.ReverseProxy{Transport: transport, Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(target)
-		p.Out.Header.Set("X-Dev-Gateway", cfg.Access)
+		p.Out.Header.Set("X-Chatterbox-Gateway", cfg.Access)
 		p.Out.Header.Del("Expect")
 		p.Out.Header.Del("X-Device-Key")
 		p.Out.Header.Del("Accept-Encoding")

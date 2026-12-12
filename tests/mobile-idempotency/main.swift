@@ -1,15 +1,39 @@
 import AppKit
 import Foundation
+import CryptoKit
 @testable import ChatterboxTestEngine
 
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 
 @MainActor func run() async throws {
-    UserDefaults.standard.setVolatileDomain(["companionEnabled":true,"keepMacAwake":false], forName: UserDefaults.argumentDomain)
+    func hash(_ token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).map { String(format:"%02x", $0) }.joined()
+    }
+    let old = CompanionServer.Device(name: "Old", tokenHash: hash("old"))
+    let pending = CompanionServer.Device(name: "New", tokenHash: hash("secure"), encrypted: true, replacing: old.id)
+    let seeded = try JSONEncoder().encode([old, pending])
+    UserDefaults.standard.setVolatileDomain(["companionEnabled":true,"keepMacAwake":false,"companionDevices":seeded], forName: UserDefaults.argumentDomain)
     let model = AppModel()
     let server = CompanionServer.shared
     server.model = model
+    func checkAccess(_ value: String, authenticated: Bool = false) -> Int {
+        let req = HTTPRequest(method: "GET", path: "/v1/addresses", query: [:],
+                              headers: [Companion.tokenHeader.lowercased():value, "x-chatterbox-gateway":"spoof"],
+                              body: Data(), fromGateway: authenticated)
+        return server.respond(to: req).status
+    }
+    precondition(checkAccess("old") == 200)
+    precondition(checkAccess("old", authenticated: true) == 401)
+    precondition(checkAccess("secure") == 401)
+    precondition(server.device(forToken: "secure") == nil)
+    precondition(checkAccess("old") == 200)
+    precondition(checkAccess("secure", authenticated: true) == 200)
+    precondition(checkAccess("secure") == 401)
+    precondition(checkAccess("old") == 401)
+    server.forget(pending)
+    precondition(checkAccess("secure", authenticated: true) == 401)
+    print("PASS old phone held until certificate proof, no downgrade or connector reuse, old pairing retired and new device revocable")
     server.start()
     for _ in 0..<100 where !server.isRunning { try await Task.sleep(for:.milliseconds(30)) }
     precondition(server.isRunning, "Isolated server failed to start")

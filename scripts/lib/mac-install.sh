@@ -54,7 +54,7 @@ mac_check_no_overwrite() {
   fi
 
   # Best-effort fetch so stale local refs don't hide a newer push; offline falls back to local origin/main.
-  if [[ "${CHATTERBOX_SKIP_FETCH:-0}" != 1 ]]; then
+  if [[ "${CHATTERBOX_SKIP_FETCH:-0}" != 1 && "${CHATTERBOX_LOCAL_ONLY:-0}" != 1 ]]; then
     git fetch --quiet origin main 2>/dev/null || true
     git -C Core fetch --quiet origin main 2>/dev/null || true
   fi
@@ -83,6 +83,9 @@ mac_build() {
   # Set CHATTERBOX_WMO=1 to force full whole-module optimization + dSYM.
   if [[ "$MAC_CONFIGURATION" == Release && "${CHATTERBOX_WMO:-0}" != 1 ]]; then
     extra+=(SWIFT_COMPILATION_MODE=singlefile DEBUG_INFORMATION_FORMAT=dwarf)
+  fi
+  if [[ "${CHATTERBOX_LOCAL_ONLY:-0}" == 1 ]]; then
+    extra+=(-disableAutomaticPackageResolution -skipPackageUpdates)
   fi
   xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration "$MAC_CONFIGURATION" \
     -derivedDataPath "$MAC_DERIVED_DATA" ${extra[@]+"${extra[@]}"} build -quiet

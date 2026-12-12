@@ -1161,7 +1161,7 @@
 				B89A04901CAAD54BB3EDDCD5 /* Frameworks */,
 				0B9673928E888D70EF723F3E /* Embed Dependencies */,
 				5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */,
-				72CF834F4D1C918B5035ADDA /* Include local relay in Dev */,
+				93D031A9EF97BE672B81AE86 /* Include local relay */,
 				789D48EA974B44A21419C601 /* Name Chatterbox Dev's service */,
 			);
 			buildRules = (
@@ -1354,25 +1354,6 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		72CF834F4D1C918B5035ADDA /* Include local relay in Dev */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputFileListPaths = (
-			);
-			inputPaths = (
-			);
-			name = "Include local relay in Dev";
-			outputFileListPaths = (
-			);
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "if [ \"$CHATTERBOX_FLAVOR\" = dev ]; then\n  \"$SRCROOT/scripts/build-dev-relay.sh\"\nfi\n";
-		};
 		789D48EA974B44A21419C601 /* Name Chatterbox Dev's service */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1391,6 +1372,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "dir=\"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"\nif [ \"$CHATTERBOX_FLAVOR\" = dev ]; then\n  rm -f \"$dir/chatterboxd-dev\"\n  mv \"$dir/chatterboxd\" \"$dir/chatterboxd-dev\"\n  # Xcode's own signing of the app can skip a build that changed only the service, and\n  # it doesn't know about the new name: seal the app here too. When the app's own code\n  # was just rebuilt it isn't signed yet, and Xcode's signing, which follows, seals it.\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \\\n    --preserve-metadata=identifier,entitlements,flags,runtime \"$TARGET_BUILD_DIR/$WRAPPER_NAME\" 2>/dev/null \\\n    || echo \"note: the app's code is rebuilt; Xcode's signing step seals it\"\nelse\n  rm -f \"$dir/chatterboxd-dev\"\nfi\n";
+		};
+		93D031A9EF97BE672B81AE86 /* Include local relay */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Include local relay";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" = Release ] || [ \"$CHATTERBOX_FLAVOR\" = dev ]; then\n  \"$SRCROOT/scripts/build-dev-relay.sh\"\nfi\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -1997,7 +1997,7 @@
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CHATTERBOX_DEV";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CHATTERBOX_DEV CHATTERBOX_RELAY";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 				SWIFT_VERSION = 5.0;
 			};
@@ -2126,6 +2126,7 @@
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) CHATTERBOX_RELAY";
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 				SWIFT_VERSION = 5.0;

@@ -52,6 +52,36 @@ extension HomeNavTests {
         app.buttons["settings-unpair"].tap()
         app.buttons["Unpair"].tap()
         XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 8))
+
+        // Start with a working pre-QR phone, upgrade it from Settings and
+        // verify that the encrypted identity wins even after a cold start.
+        app.terminate()
+        app.launchEnvironment["CHATTERBOX_TEST_PORT"] = try XCTUnwrap(env["LEGACY_PORT"])
+        app.launchEnvironment["CHATTERBOX_TEST_PAIR_TOKEN"] = "test-phone-credential"
+        app.launchEnvironment["TEST_DIRECT"] = fixturePort
+        app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["UPGRADE_INVITE"])
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["Pair securely"].waitForExistence(timeout: 8))
+        capture("existing-pairing", app)
+        app.buttons["Pair securely"].tap()
+        app.buttons["Paste an invitation instead"].tap()
+        app.buttons["Load fixture invitation"].tap()
+        app.buttons["pair-dev"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 15))
+        app.terminate()
+        app.launchEnvironment["CHATTERBOX_TEST_PAIR_TOKEN"] = nil
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 10))
+        for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }
+        app.buttons["settings-unpair"].tap()
+        app.buttons["Unpair"].tap()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 8))
     }
 }
 #endif

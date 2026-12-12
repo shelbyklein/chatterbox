@@ -199,7 +199,7 @@ import CoreFoundation
                     }
                 }.value
                 result=["authorized":.bool(outcome.authorized),"status":.string(outcome.status)]
-            #if CHATTERBOX_DEV
+            #if CHATTERBOX_RELAY
             case "devRelayStatus":
                 guard role == "ui", CompanionServer.shared.isEnabled else { throw RuntimeFailure("permission_denied") }
                 result = DevRelay.shared.status(generate: r.body["generate"]?.bool == true, cancel: r.body["cancel"]?.bool == true)

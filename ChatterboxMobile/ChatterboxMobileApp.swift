@@ -113,7 +113,7 @@ struct ChatterboxMobileApp: App {
                     await store.loadChats(force: true)
                 }
             }
-            #if DEBUG && !CHATTERBOX_DEV
+            #if DEBUG && !CHATTERBOX_RELAY
             .task { await CompanionTransportProbe.runIfRequested() }
             .task {
                 // Simulator tests: pair from the environment instead of typing.
