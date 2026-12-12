@@ -12,6 +12,59 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
+ @MainActor func testHubSpacePills() async throws {
+  try await fixture("reset")
+  try await fixture("hub-spaces")
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456",
+                           "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"cb-hub-"+UUID().uuidString]
+  app.launchArguments = ["-mobileChatListPage","hubs","-deskIntroduced","YES"]
+  let hub = app.buttons["hub-card-PlayCase"]
+  let pills = app.buttons["hub-spaces-pills"], cards = app.buttons["hub-spaces-cards"]
+  let first = app.buttons["hub-space-Website"], product = app.buttons["hub-space-Product"]
+  let disclosure = app.buttons["hub-spaces-disclosure"]
+  app.launch()
+  XCTAssertTrue(hub.waitForExistence(timeout:15))
+  hub.tap()
+  XCTAssertTrue(pills.waitForExistence(timeout:5))
+  pills.tap()
+  XCTAssertTrue(pills.isSelected)
+  XCTAssertTrue(product.waitForExistence(timeout:5))
+  XCTAssertLessThan(product.frame.height,56)
+  XCTAssertEqual(first.frame.midY,product.frame.midY,accuracy:2)
+  XCTAssertLessThanOrEqual(app.buttons["hub-space-3D Printing"].frame.maxX,app.frame.maxX)
+  capture("hub-space-pills",app)
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Product Threads"].waitForExistence(timeout:5))
+  XCTAssertTrue(product.isSelected)
+  capture("hub-space-pills-selected",app)
+  cards.tap()
+  XCTAssertTrue(cards.isSelected && product.isSelected)
+  XCTAssertGreaterThan(product.frame.height,65)
+  pills.tap()
+  XCTAssertTrue(product.isSelected)
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Threads"].waitForExistence(timeout:5))
+  product.tap()
+  app.buttons["Show All"].tap()
+  XCTAssertTrue(app.staticTexts["Threads"].waitForExistence(timeout:5))
+  XCTAssertFalse(product.isSelected)
+  disclosure.tap()
+  XCTAssertTrue(product.waitForNonExistence(timeout:5))
+  disclosure.tap()
+  XCTAssertTrue(product.waitForExistence(timeout:5))
+  cards.tap()
+  app.terminate()
+  app.launch()
+  XCTAssertTrue(hub.waitForExistence(timeout:15))
+  hub.tap()
+  XCTAssertTrue(cards.waitForExistence(timeout:5) && cards.isSelected)
+  pills.tap()
+  product.press(forDuration:1)
+  XCTAssertTrue(app.buttons["New Thread in Product"].waitForExistence(timeout:5))
+  XCTAssertTrue(app.buttons["View CONTEXT.md"].exists)
+ }
+
  @MainActor func testChatterboxGlobalSearch() async throws {
   try await fixture("reset")
   let app = chatterboxHome()

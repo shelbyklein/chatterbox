@@ -218,6 +218,8 @@ def browser_status():
  return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
 def reset():
+ global HUB_SPACES
+ HUB_SPACES=False
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
  BROWSER_GROUPS=[]
  BROWSER_TABS=[dict(id='tab-one',title='First document',url='https://example.test/first'),dict(id='tab-two',title='Second document',url='https://example.test/second')]
@@ -258,7 +260,7 @@ def summary(name,line,branch=None,waiting=False):
  if name in PINNED:s['pinnedRank']=PINNED.index(name)
  return s
 PINNED=['Loose chat','SDHQ']
-SIDECHAT=False;ABOUT=False
+SIDECHAT=False;ABOUT=False;HUB_SPACES=False
 def chats():
  global READS,ACTIVITY
  READS+=1
@@ -491,6 +493,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    WORK_LISTED=True;return self.reply({'ok':True})
   if self.path=='/test/rich':RICH=bool(body.get('value',True));return self.reply({'ok':True})
   # A Sidechat of the Chatterbox project's session: About's Runs here.
+  if self.path=='/test/hub-spaces':
+   global HUB_SPACES
+   HUB_SPACES=True;return self.reply({'ok':True})
   if self.path=='/test/sidechat':
    global SIDECHAT
    SIDECHAT=True;return self.reply({'ok':True})
@@ -740,6 +745,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
   self.send_error(404)
  def do_GET(self):
   global USAGE_READS,USAGE_REFRESHES
+  if self.path=='/v1/hubs' and HUB_SPACES:
+   names=[('Website','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
+          ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
+          ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
+   spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
+   return self.reply({'hubs':[{'id':cid('playcase-hub'),'name':'PlayCase','kind':'vertical','folder':'/Users/fixture',
+      'spaces':spaces,'threadIDs':[t for space in spaces for t in space['threadIDs']]}]})
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
