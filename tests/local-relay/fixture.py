@@ -51,7 +51,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply({}, 401)
         path = self.path.partition("?")[0]
         if path == "/v1/addresses":
-            return self.reply({"addresses": ["10.0.0.1"]})
+            return self.reply({"addresses": ["10.0.0.1", "internet@45.55.22.33"]})
         if path == "/v1/chats":
             return self.reply({"revision": 1, "groups": []})
         if path == "/v1/hubs":
@@ -68,9 +68,9 @@ reverse = free()
 rk, rp = key()
 gk, gp = key()
 helpers = []
-def spawn(role, k, peer, **extra):
+def spawn(role, k, peer, ingress=reverse, **extra):
     port = free()
-    config = dict(Role=role, Hosts=["127.0.0.1"], Port=port, Reverse=reverse, Key=k, Peer=peer, **extra)
+    config = dict(Role=role, Hosts=["127.0.0.1"], Port=port, Reverse=ingress, Key=k, Peer=peer, **extra)
     process = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={"GOMAXPROCS":"2"})
     helpers.append(process)
     process.stdin.write(json.dumps(config).encode() + b"\n")
@@ -79,12 +79,17 @@ def spawn(role, k, peer, **extra):
     return port
 
 relay = spawn("relay", rk, gp)
-direct = spawn("gateway", gk, rp, Authority=authority, Access=access, Backend=server.server_port)
+ik, ip = key()
+mk, mp = key()
+internetIngress = free()
+internet = spawn("relay", ik, mp, ingress=internetIngress, InternetProtocol=True)
+direct = spawn("gateway", gk, rp, Authority=authority, Access=access, Backend=server.server_port,
+               Remote=dict(Host="127.0.0.1", MacPort=internetIngress, Key=mk, Peer=ip))
 # Reserve a loopback port without listening. This simulates a lost direct path
 # while the relay and the actual Mac gateway stay up.
 unavailable = socket.socket()
 unavailable.bind(("127.0.0.1", 0))
 path = pathlib.Path(os.environ["CHATTERBOX_TEST_PORT_FILE"])
-path.with_suffix(".test").write_text(f"{relay}\nCBPAIR1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\nCBPAIR1|10.0.0.1|{pin}|{upgrade}\n{server.server_port}\n")
+path.with_suffix(".test").write_text(f"{relay}\nCBPAIR1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\nCBPAIR1|10.0.0.1|{pin}|{upgrade}\n{server.server_port}\n{internet}\n")
 path.write_text(str(direct))
 server.serve_forever()

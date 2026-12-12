@@ -17,11 +17,37 @@ final class DevRelay {
     private(set) var access = ""
     private(set) var issue: String?
 
-    private func identity() throws -> P256.Signing.PrivateKey {
+    private struct InternetConfig: Decodable, Equatable {
+        let host: String
+        let peer: Data
+
+        static func read() -> Self? {
+            guard let bytes = try? Data(contentsOf: Flavor.current.internetRelayConfig), bytes.count < 1024,
+                  let value = try? JSONDecoder().decode(Self.self, from: bytes),
+                  InternetRelay.validHost(value.host),
+                  (try? P256.Signing.PublicKey(x963Representation: value.peer)) != nil else { return nil }
+            return value
+        }
+    }
+
+    private var internetConfig: InternetConfig?
+    private var internetKey: P256.Signing.PrivateKey?
+    var internetRoute: String? {
+        guard let config = internetConfig, internetKey != nil else { return nil }
+        return InternetRelay.prefix + config.host
+    }
+
+    private func prepareInternetKey() throws {
+        let key = try identity(account: "internet-gateway")
+        try key.publicKey.x963Representation.base64EncodedData().write(to: Flavor.current.internetGatewayPublicKey, options: .atomic)
+        internetKey = key
+    }
+
+    private func identity(account: String = "authority") throws -> P256.Signing.PrivateKey {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Flavor.current.relayKeychain,
-            kSecAttrAccount as String: "authority",
+            kSecAttrAccount as String: account,
             kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail
         ]
         var result: AnyObject?
@@ -70,9 +96,16 @@ final class DevRelay {
         monitor = Task {
             while !Task.isCancelled {
                 let current = Array(Set(CompanionServer.addresses.filter(Flavor.localRelayAddress))).sorted()
-                if addresses != current || children.count != 2 || !children.allSatisfy(\.isRunning) {
+                let configured = InternetConfig.read()
+                if internetConfig != configured || addresses != current || children.count != 2 || !children.allSatisfy(\.isRunning) {
                     closeHelpers()
                     addresses = current
+                    internetConfig = configured
+                    // A missing or locked internet key must never take down LAN access.
+                    if internetKey == nil {
+                        do { try prepareInternetKey() }
+                        catch { RuntimeHooks.note("Internet relay key unavailable") }
+                    }
                     do {
                         if authority == nil { authority = try identity() }
                         guard let authority else { return }
@@ -97,6 +130,8 @@ final class DevRelay {
         monitor = nil
         closeHelpers()
         authority = nil
+        internetKey = nil
+        internetConfig = nil
     }
 
     private func closeHelpers() {
@@ -124,6 +159,13 @@ final class DevRelay {
             config["Authority"] = authority.rawRepresentation.base64EncodedString()
             config["Access"] = access
             config["Backend"] = Int(CompanionServer.port)
+            if let remote = internetConfig, let internetKey {
+                config["Remote"] = [
+                    "Host": remote.host, "MacPort": Int(Flavor.current.internetGatewayPort),
+                    "Key": internetKey.rawRepresentation.base64EncodedString(),
+                    "Peer": remote.peer.base64EncodedString()
+                ] as [String:Any]
+            }
         }
         let data = try JSONSerialization.data(withJSONObject: config) + Data([10])
         try task.run()

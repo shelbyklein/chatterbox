@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,6 +118,15 @@ func TestGatewayAndRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	go serveRelay(ingress, rTLS, []net.Listener{relay})
+	internetIngress, internet := socket(t), socket(t)
+	_, remoteKey, remotePoint := fresh(t)
+	_, outboundKey, outboundPoint := fresh(t)
+	forwarder, err := reverseTLS(config{Role: "relay", Key: remoteKey, Peer: outboundPoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway.Remote = &remoteConfig{Host: "127.0.0.1", MacPort: internetIngress.Addr().(*net.TCPAddr).Port, Key: outboundKey, Peer: remotePoint}
+	go serveRemote(internetIngress, forwarder, internet)
 	go serveGateway(gateway, gTLS, []net.Listener{direct})
 	phone, _, point := fresh(t)
 	newClient := func(key *ecdsa.PrivateKey, cert []byte) *http.Client {
@@ -164,6 +174,13 @@ func TestGatewayAndRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := newClient(ca, cert)
+	if _, err := pair.Get("https://" + internet.Addr().String() + "/v1/addresses"); err == nil {
+		t.Fatal("internet accepted unpaired TLS client")
+	}
+	send(c, internet, "/v1/pair", "", nil, 403)
+	send(c, internet, "/v1/chats", strings.Repeat("a", 64), nil, 403)
+	send(c, internet, "/v1/chats", token, []byte("encrypted"), 200)
+	t.Log("Internet route requires a paired identity and matching token, denies enrollment")
 	data := make([]byte, 1<<20)
 	rand.Read(data)
 	send(c, direct, "/v1/chats", token, data, 200)
@@ -171,22 +188,24 @@ func TestGatewayAndRelay(t *testing.T) {
 		send(c, relay, "/v1/chats", token, data, 200)
 	}
 	// Exercise the Dev upload budget while hashing in a stream on both ends.
-	hash := sha256.New()
-	req, _ := http.NewRequest("POST", "https://"+relay.Addr().String()+"/v1/large",
-		io.TeeReader(io.LimitReader(rand.Reader, 55_000_000), hash))
-	req.ContentLength = 55_000_000
-	req.Header.Set(deviceHeader, token)
-	large, err := c.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	for _, route := range []net.Listener{relay, internet} {
+		hash := sha256.New()
+		req, _ := http.NewRequest("POST", "https://"+route.Addr().String()+"/v1/large",
+			io.TeeReader(io.LimitReader(rand.Reader, 55_000_000), hash))
+		req.ContentLength = 55_000_000
+		req.Header.Set(deviceHeader, token)
+		large, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(large.Body)
+		large.Body.Close()
+		if err != nil || large.StatusCode != 200 || !bytes.Equal(got, hash.Sum(nil)) {
+			t.Fatal("upload hash mismatch")
+		}
+		t.Log("55 MB payload delivered intact over the relay")
 	}
-	got, err := io.ReadAll(large.Body)
-	large.Body.Close()
-	if err != nil || large.StatusCode != 200 || !bytes.Equal(got, hash.Sum(nil)) {
-		t.Fatal("upload hash mismatch")
-	}
-	t.Log("55 MB payload delivered intact over the relay")
-	req, _ = http.NewRequest("GET", "https://"+relay.Addr().String()+"/v1/chats", nil)
+	req, _ := http.NewRequest("GET", "https://"+relay.Addr().String()+"/v1/chats", nil)
 	req.Header.Add(deviceHeader, token)
 	req.Header.Add(deviceHeader, strings.Repeat("a", 64))
 	duplicate, err := c.Do(req)
@@ -218,5 +237,36 @@ func TestGatewayAndRelay(t *testing.T) {
 	relay.Close()
 	send(c, direct, "/v1/chats", token, data[:32], 200)
 	revoked.Store(true)
+	send(c, internet, "/v1/chats", token, nil, 401)
 	send(c, direct, "/v1/chats", token, nil, 401)
+}
+
+func TestInternetRelayConfiguration(t *testing.T) {
+	keyfile := t.TempDir() + "/server-key"
+	// Generate the test file directly to avoid printing any key material.
+	_, secret, pub := fresh(t)
+	if err := os.WriteFile(keyfile, secret, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if publicCommand([]string{"--new-relay-key", keyfile}) == nil {
+		t.Fatal("rotated an existing key")
+	}
+	path := t.TempDir() + "/public.json"
+	for _, cfg := range []string{
+		`{"Bind":"0.0.0.0","PhonePort":1,"MacPort":2}`,
+		`{"Bind":"127.0.0.1","PhonePort":1,"MacPort":2,"Authority":"no"}`,
+		`{"Bind":"127.0.0.1","PhonePort":1,"MacPort":1}`,
+	} {
+		if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if publicCommand([]string{"--public-relay", path, keyfile}) == nil {
+			t.Fatal("invalid public config accepted")
+		}
+	}
+	for _, host := range []string{"localhost", "192.168.22.8", "0.0.0.0", "169.254.169.254", "8.8.8.8:80", "::1"} {
+		if _, _, err := (remoteConfig{Host: host, MacPort: 1, Key: secret, Peer: pub}).endpoint(); err == nil {
+			t.Fatalf("invalid endpoint %s", host)
+		}
+	}
 }

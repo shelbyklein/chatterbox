@@ -35,15 +35,23 @@ import (
 )
 
 type config struct {
+	InternetProtocol       bool
 	Dev                    bool
 	Role                   string
 	Hosts                  []string
 	Port, Reverse, Backend int
 	Key, Peer, Authority   []byte
 	Access                 string
+	Remote                 *remoteConfig
 }
 
 func main() {
+	if len(os.Args) > 1 {
+		if err := publicCommand(os.Args[1:]); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	// Anonymous pipe from the supervising daemon. EOF ends the service.
 	input := bufio.NewReader(os.Stdin)
 	var cfg config
@@ -86,7 +94,7 @@ func run(cfg config) error {
 	}
 	switch cfg.Role {
 	case "relay":
-		if len(cfg.Authority) != 0 || cfg.Access != "" {
+		if len(cfg.Authority) != 0 || cfg.Access != "" || cfg.Remote != nil {
 			return errors.New("relay cannot receive device secrets")
 		}
 		ingress, err := net.Listen("tcp4", local(cfg.Reverse))
@@ -94,6 +102,12 @@ func run(cfg config) error {
 			return err
 		}
 		defer ingress.Close()
+		if cfg.InternetProtocol {
+			if len(cfg.Hosts) != 1 || cfg.Hosts[0] != "127.0.0.1" {
+				return errors.New("simulation requires loopback")
+			}
+			return serveRemote(ingress, reverse, listeners[0])
+		}
 		return serveRelay(ingress, reverse, listeners)
 	case "gateway":
 		if cfg.Backend < 1 || len(cfg.Access) < 32 {
@@ -161,14 +175,13 @@ func issue(key *ecdsa.PrivateKey, issuer *x509.Certificate, pub *ecdsa.PublicKey
 	return x509.ParseCertificate(der)
 }
 
-// The two ends of this local-only, separately authenticated reverse link receive
-// one another's ephemeral public key via their independent launch pipes.
+// The local link uses ephemeral keys. The internet link uses separately provisioned pins.
 func reverseTLS(cfg config) (*tls.Config, error) {
 	key, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), cfg.Key)
 	if err != nil {
 		return nil, err
 	}
-	if len(cfg.Peer) != 65 {
+	if _, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), cfg.Peer); err != nil {
 		return nil, errors.New("missing peer pin")
 	}
 	cert, err := issue(key, nil, &key.PublicKey, "Dev lane", false)
@@ -347,6 +360,13 @@ func serveGateway(cfg config, reverse *tls.Config, direct []net.Listener) error 
 		go reserve(ctx, local(cfg.Reverse), reverse, lanes)
 	}
 	stop := make(chan error, 1)
+	if cfg.Remote != nil {
+		addr, pins, err := cfg.Remote.endpoint()
+		if err != nil {
+			return err
+		}
+		go func() { stop <- remoteGateway(ctx, addr, pins, options, server) }()
+	}
 	for _, l := range append(direct, &incoming{lanes, ctx, cancel}) {
 		go func() { stop <- server.Serve(tls.NewListener(l, options)) }()
 	}

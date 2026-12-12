@@ -7,7 +7,7 @@ extension HomeNavTests {
         let env = ProcessInfo.processInfo.environment
         continueAfterFailure = false
         app.launchEnvironment = ["RESET_TEST_IDENTITY":"yes", "CHATTERBOX_TEST_HOST":"127.0.0.1", "TEST_DIRECT": fixturePort, "TEST_RELAY":try XCTUnwrap(env["RELAY_PORT"]),
-                                 "TEST_INVITE":try XCTUnwrap(env["OTHER_INVITE"]),
+                                 "TEST_INTERNET":try XCTUnwrap(env["INTERNET_PORT"]), "TEST_INVITE":try XCTUnwrap(env["OTHER_INVITE"]),
                                  "CHATTERBOX_PREFERENCES_SUITE":"relay-test-" + UUID().uuidString]
         app.launchArguments = ["-mobileChatListPage","projects","-deskIntroduced","YES"]
         app.launch()
@@ -33,6 +33,12 @@ extension HomeNavTests {
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
         XCTAssertTrue(app.descendants(matching: .any)["dev-route-Local relay"].waitForExistence(timeout: 10))
         capture("dev-local-relay", app)
+        let internet = app.switches.matching(identifier: "internet-relay-only").firstMatch
+        XCTAssertTrue(internet.waitForExistence(timeout: 5))
+        internet.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Internet relay"].waitForExistence(timeout: 12))
+        XCTAssertEqual(toggle.value as? String, "0")
+        capture("dev-internet-relay", app)
         app.terminate()
         app.launchEnvironment["RESET_TEST_IDENTITY"] = nil
         app.launch()
@@ -41,6 +47,15 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 10))
+        // Even with responsive private ports, cellular prefers the internet route.
+        app.terminate()
+        app.launchEnvironment["TEST_CELLULAR"] = "1"
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Internet relay"].waitForExistence(timeout: 10))
+        app.launchEnvironment["TEST_CELLULAR"] = nil
         // With the test switch off and the direct port unavailable, the same
         // saved identity should transparently authenticate over the relay.
         app.terminate()
@@ -52,6 +67,17 @@ extension HomeNavTests {
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["dev-route-Local relay"].waitForExistence(timeout: 12))
         XCTAssertEqual(app.switches.matching(identifier: "dev-relay-only").firstMatch.value as? String, "0")
+        // Simulate leaving Wi-Fi. Neither LAN endpoint is reachable, and
+        // the public route must already be saved without a new invitation.
+        app.terminate()
+        app.launchEnvironment["TEST_RELAY"] = try XCTUnwrap(env["UNAVAILABLE_PORT"])
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Internet relay"].waitForExistence(timeout: 12))
+        XCTAssertEqual(internet.value as? String, "0")
+        app.launchEnvironment["TEST_RELAY"] = try XCTUnwrap(env["RELAY_PORT"])
         for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }
         app.buttons["settings-unpair"].tap()
         app.buttons["Unpair"].tap()

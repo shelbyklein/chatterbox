@@ -30,6 +30,7 @@ TEST_RUNNER_UPGRADE_INVITE=$(sed -n '4p' "$artifacts/server.log.test" | "$scanne
 export TEST_RUNNER_UPGRADE_INVITE
 echo "PASS decoded fresh, upgrade and wrong-app QR images with Vision"
 export TEST_RUNNER_LEGACY_PORT=$(sed -n '5p' "$artifacts/server.log.test")
+export TEST_RUNNER_INTERNET_PORT=$(sed -n '6p' "$artifacts/server.log.test")
 simulator=$(test_simulator duo)
 xcrun simctl uninstall "$simulator" "$CHATTERBOX_MOBILE_TEST_BUNDLE_ID" 2>/dev/null || true
 xcrun simctl ui "$simulator" appearance dark
