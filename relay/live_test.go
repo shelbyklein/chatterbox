@@ -28,8 +28,16 @@ func TestHostedRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal("missing remote public key")
 	}
+	phonePort, macPort, name := "47425", 47426, "chatterbox-dev.local"
+	switch os.Getenv("CHATTERBOX_TRIAL_FLAVOR") {
+	case "", "dev":
+	case "production":
+		phonePort, macPort, name = "443", 47326, "chatterbox.local"
+	default:
+		t.Fatal("unknown trial flavor")
+	}
 	_, private, public := fresh(t)
-	remote := remoteConfig{Host: host, MacPort: 47426, Key: private, Peer: peer}
+	remote := remoteConfig{Host: host, MacPort: macPort, Key: private, Peer: peer}
 	addr, pins, err := remote.endpoint()
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +57,7 @@ func TestHostedRelay(t *testing.T) {
 		}
 		return tls.Certificate{Certificate: [][]byte{cert.Raw, root.Raw}, PrivateKey: k}
 	}
-	inner := &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: pool, Certificates: []tls.Certificate{identity("chatterbox-dev.local", false)}}
+	inner := &tls.Config{MinVersion: tls.VersionTLS13, ClientCAs: pool, Certificates: []tls.Certificate{identity(name, false)}}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -64,8 +72,8 @@ func TestHostedRelay(t *testing.T) {
 		t.Fatal(err)
 	}
 	go remoteGateway(ctx, addr, pins, inner, server)
-	endpoint := "https://" + net.JoinHostPort(host, "47425") + "/v1/trial"
-	opts := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: "chatterbox-dev.local", RootCAs: pool, Certificates: []tls.Certificate{identity("trial device", true)}}
+	endpoint := "https://" + net.JoinHostPort(host, phonePort) + "/v1/trial"
+	opts := &tls.Config{MinVersion: tls.VersionTLS13, ServerName: name, RootCAs: pool, Certificates: []tls.Certificate{identity("trial device", true)}}
 	cli := &http.Client{Timeout: 12 * time.Second, Transport: &http.Transport{TLSClientConfig: opts, DisableKeepAlives: true}}
 	deadline := time.Now().Add(65 * time.Second)
 	for {

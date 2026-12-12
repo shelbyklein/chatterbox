@@ -1,10 +1,10 @@
 # Chatterbox Relay
 
-Keep the Mac awake with Chatterbox running. By default the direct and relay routes stay on your private network. Dev can also use a dedicated internet relay. Pair at home before testing away from Wi-Fi.
+Keep the Mac awake with Chatterbox running. By default the direct and relay routes stay on your private network. Both editions can use a dedicated internet relay after the Mac is configured. Pair at home before testing away from Wi-Fi.
 
 ## Choose when to switch
 
-An existing production pairing continues working on Wi-Fi and Tailscale until you choose **Pair securely**. If you need to connect while away, keep that pairing for now. New QR pairings start locally. Neither relay can restore access when the Mac is offline.
+An existing secure pairing needs only one connection to the configured Mac on home Wi-Fi to learn the internet route. Skip pairing if you already use a secure connection. Older pairings continue to work on Wi-Fi and Tailscale until you choose **Pair securely**. New QR pairings start locally. Neither relay can restore access when the Mac is offline.
 
 1. On Mac, open **Settings → iPhone**, enable phone connections and click **Pair a device**.
 2. On an already paired iPhone, open **Chatterbox → ⋯ → Settings → Pair securely**. On a new phone, go straight to **Scan pairing code**.
@@ -38,22 +38,29 @@ Build with the local Go 1.25 or newer toolchain and cached Swift packages. The h
 - `scripts/test-mobile-relay.sh` uses the production phone code in a Duo simulator with isolated fixture ports and disposable credentials. It exercises a new pairing, manual routing, automatic fallback, restore, unpair and legacy upgrade.
 - `scripts/test-mobile-idempotency.sh` covers token separation, old-token retirement, revocation and safe retries.
 
-## Internet relay in Dev
+## Internet relay
 
-Use the Dev app on both devices. After the first secure connection on your home network, open Settings on the phone. Both relay switches are normally off. Turn on **Use internet relay only** to verify the server from home, then switch it back off. On cellular the app tries the internet route first. On Wi-Fi the app tries the local network and can fall back to the internet route. **Last connection** shows the route that answered.
+Use the same edition of Chatterbox on both devices. An existing secure pairing carries over. After the first secure connection on your home network, open Settings on the phone. Both relay switches are normally off. Turn on **Use internet relay only** to verify the server from home, then switch it back off. On cellular the app tries the internet route first. On Wi-Fi the app tries the local network and can fall back to the internet route. **Last connection** shows the route that answered.
 
 The Mac gives the phone the server address over the authenticated addresses request. It never comes from a QR code. No router port forwarding or DNS record is required. The public relay can see endpoint addresses, timing and traffic volume. Only the Mac and the paired phone handle the inner TLS session. The Mac requires the phone certificate on internet connections, verifies the token and disallows enrollment there.
 
 ### Server setup
 
-The Dev service writes its public P-256 point to `InternetGateway.pub` in the Dev data directory. The private key stays on the Mac and is distinct from the pairing authority. Use a dedicated Debian server with SSH keys, a default-deny firewall and the two Dev TCP ports open. Allow SSH only for administration. The phone uses 47425. Only the Mac gateway can authenticate on 47426. Keep the Mac API and the local relay ports private.
+Each Mac service writes its public P-256 point to `InternetGateway.pub` in its own data directory. Its private key stays on the Mac and is distinct from the pairing authority. Use a dedicated Debian server with SSH keys and a default-deny firewall. Allow SSH for administration and open only the two TCP ports for each installed edition. Keep the Mac API and local relay ports private.
 
-1. Build the Linux executable from `relay/` using the build lock, local toolchain, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` and `go build -trimpath -buildvcs=false`. Copy the executable over SSH to `/usr/local/libexec/chatterbox-relay-dev` and check its digest.
-2. On the server create `/etc/chatterbox-relay-dev`. Run the executable once with `--new-relay-key /etc/chatterbox-relay-dev/relay.key`. Save its stdout as `relay.pub`. Transfer only the public point to the Mac. The systemd unit loads the private file as a credential.
-3. In that directory place a readable `config.json` with fields `Bind` (the server public IPv4), `PhonePort` (47425), `MacPort` (47426) and `Gateway` (the Mac public point in base64). Install the unit from `deploy/relay`, reload systemd and enable and start `chatterbox-relay-dev.service`.
-4. On the Mac write `InternetRelay.json` atomically in the Chatterbox Dev data directory with fields `host` (server public IPv4) and `peer` (server public point in base64). This file contains no private keys. The Dev service checks it every four seconds. Keep it out of source control. The process maintains eight outbound TLS connections, checks the remote key, and replenishes assigned connections. The relay checks its idle connections every 20 seconds.
+| Edition | Unit and executable name | Mac data directory under Application Support | PhonePort | MacPort |
+|---|---|---|---|---|
+| Production | `chatterbox-relay` | Chatterbox | 443 | 47326 |
+| Dev | `chatterbox-relay-dev` | Chatterbox Dev | 47425 | 47426 |
+
+Use separate keys and configurations for each edition even when sharing a server. The production unit grants its dynamic user permission to bind the low port. Below, substitute the matching name for `<unit>`.
+
+1. Build the Linux executable from `relay/` using the build lock, local toolchain, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` and `go build -trimpath -buildvcs=false`. Copy the executable over SSH to `/usr/local/libexec/<unit>` and check its digest.
+2. On the server create `/etc/<unit>`. Run the executable once with `--new-relay-key /etc/<unit>/relay.key`. Save its stdout as `relay.pub`. Transfer only the public point to the Mac. The systemd unit loads the private file as a credential.
+3. In that directory place a readable `config.json` with fields `Bind` (the server public IPv4), `PhonePort`, `MacPort` and `Gateway` (the Mac public point in base64). Install the unit from `deploy/relay`, reload systemd and enable and start `<unit>.service`.
+4. On the Mac write `InternetRelay.json` atomically in the matching Mac data directory with fields `host` (server public IPv4) and `peer` (server public point in base64). This file contains no private keys. The Mac service checks it every four seconds. Keep it out of source control. The process maintains eight outbound TLS connections, checks the remote key, and replenishes assigned connections. The relay checks its idle connections every 20 seconds.
 5. Verify that systemd reports the unit active, eight authenticated connections remain after a heartbeat, unpaired connections are rejected, and a paired phone reaches the Mac over cellular. The last check requires a physical phone. Resource limits and connection rate limits are not a monthly billing cap. Check DigitalOcean transfer usage.
 
-For an isolated hosted test, `TestHostedRelay` accepts a trial host, public peer point and coordination filename in the three CHATTERBOX_TRIAL variables in `relay/live_test.go`. Authorize its temporary public point on a new trial server only. Restore the real gateway pin afterwards.
+For an isolated hosted test, `TestHostedRelay` accepts a trial host, public peer point and coordination filename in the three CHATTERBOX_TRIAL variables in `relay/live_test.go`. Set `CHATTERBOX_TRIAL_FLAVOR=production` to test the production ports and TLS name. The default is Dev. Only authorize the temporary public point on an unused instance before it serves real traffic. Replace it with the real gateway pin and restart that unit before connecting the Mac.
 
 Remove the Mac configuration to return to local operation. Refresh the phone on Wi-Fi to clear the saved remote route. Stop and disable the server unit to close the listeners. The server continues to incur charges while it exists, including when powered off. Destroying it is a separate, destructive action.
