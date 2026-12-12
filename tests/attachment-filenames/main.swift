@@ -74,17 +74,13 @@ do {
 
     let tiff = try image("Scan.v3.tif", type: .tiff)
     let tiffBytes = try Data(contentsOf: tiff)
-    let converted = try Attachments.importFile(tiff)
-    try check(converted.name == "Scan.v3.jpeg", "conversion lost original stem: \(converted.name)")
-    try check(converted.mediaType == "image/jpeg", "conversion MIME mismatch")
-    try check(CGImageSourceGetType(CGImageSourceCreateWithURL(converted.url as CFURL, nil)!) as String? == UTType.jpeg.identifier,
-              "conversion bytes do not match extension")
+    let scan = try Attachments.importFile(tiff)
+    try check(scan.name == "Scan.v3.tif" && scan.mediaType == "image/tiff", "TIFF name or format changed")
+    try check(Data(contentsOf: scan.url) == tiffBytes, "TIFF recompressed")
     let large = try image("Wide proof.jpg", type: .jpeg, width: 3000)
-    let resized = try Attachments.importFile(large)
-    try check(resized.name == "Wide proof.jpg", "resize changed matching extension")
-    let resizedSource = CGImageSourceCreateWithURL(resized.url as CFURL, nil)!
-    let properties = CGImageSourceCopyPropertiesAtIndex(resizedSource, 0, nil)! as NSDictionary
-    try check(properties[kCGImagePropertyPixelWidth] as? Int == Attachments.maxImageEdge, "resizing regressed")
+    let imported = try Attachments.importFile(large)
+    try check(imported.name == "Wide proof.jpg", "import changed extension")
+    try check(Data(contentsOf: imported.url) == Data(contentsOf: large), "large JPEG resized")
 
     #if !BASELINE
     let finder = try dropped(NSItemProvider(object: jpg as NSURL))
@@ -123,8 +119,7 @@ do {
     #endif
 
     #if !BASELINE
-    // Inline (Gemini) copies: a big, busy screenshot with transparency, the kind that once
-    // made a 120 MB prompt, becomes a small JPEG; a small picture goes as it is.
+    // A large, noisy screenshot with transparency must survive both kinds of import.
     let big = originals.appendingPathComponent("Busy screenshot.png")
     do {
         let width = 3000, height = 2000
@@ -147,30 +142,37 @@ do {
         CGImageDestinationAddImage(destination, context.makeImage()!, nil)
         try check(CGImageDestinationFinalize(destination), "write busy screenshot")
     }
-    let bigSize = try Data(contentsOf: big).count
-    try check(bigSize > Attachments.inlineImageBytes, "busy screenshot should start too large (\(bigSize) bytes)")
-    let bigAttachment = Attachment(name: "Busy screenshot.png", path: big.path, mediaType: "image/png", kind: .image)
-    guard let inlined = Attachments.inlineImage(bigAttachment) else { throw TestFailure(description: "inline copy of busy screenshot failed") }
-    try check(inlined.mediaType == "image/jpeg", "inline copy should be JPEG, got \(inlined.mediaType)")
-    try check(inlined.data.count <= Attachments.inlineImageBytes, "inline copy too large: \(inlined.data.count) bytes")
-    let inlinedSource = CGImageSourceCreateWithData(inlined.data as CFData, nil)!
-    let inlinedProps = CGImageSourceCopyPropertiesAtIndex(inlinedSource, 0, nil) as! [CFString: Any]
-    let inlinedEdge = max(inlinedProps[kCGImagePropertyPixelWidth] as! Int, inlinedProps[kCGImagePropertyPixelHeight] as! Int)
-    try check(inlinedEdge == Attachments.inlineImageEdge, "inline copy edge \(inlinedEdge)")
-    let pixel = CGImageSourceCreateImageAtIndex(inlinedSource, 0, nil)!.cropping(to: CGRect(x: 10, y: 10, width: 1, height: 1))!
-    let probe = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
-                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
-    probe.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-    let rgb = probe.data!.assumingMemoryBound(to: UInt8.self)
-    try check(rgb[0] > 240 && rgb[1] > 240 && rgb[2] > 240, "transparent area should flatten to white, got \(rgb[0]),\(rgb[1]),\(rgb[2])")
-    let small = Attachment(name: "Proof v1.2.png", path: png.path, mediaType: "image/png", kind: .image)
-    try check(Attachments.inlineImage(small)?.data == pngBytes, "small picture should inline unchanged")
-    print("Inline: \(bigSize) byte screenshot -> \(inlined.data.count) byte JPEG at \(inlinedEdge) px")
+    let original = try Data(contentsOf: big)
+    let mac = try Attachments.importFile(big)
+    let phone = try Attachments.importUploadData(original, name: "Screenshot")
+    try check(original.count > 12_000_000, "fixture should exceed inline limit")
+    for file in [mac, phone] {
+        try check(file.mediaType == "image/png" && Data(contentsOf: file.url) == original, "PNG bytes changed")
+    }
+    let video = Data([0, 1, 2, 3])
+    let clip = try Attachments.importUploadData(video, name: "Video.mov")
+    try check(Data(contentsOf: clip.url) == video, "video changed")
+    let usage = Attachments.usage([mac, phone, clip])
+    try check(usage.bytes == 2 * original.count + video.count && !usage.isOver, "incorrect prompt total")
+    try check(!PromptUpload(bytes: 55_000_000).isOver && PromptUpload(bytes: 55_000_001).isOver, "limit boundary")
+    try check(Attachments.usage([mac, phone, mac, phone]).isOver, "combined limit ignored")
+    let mixed = UserMessage(text: "Read all", attachments: [mac, namedImage, scan])
+    for target in [Attachments.ImageTarget.claude, .gemini, .bedrock] {
+        let prepared = Attachments.prepared(mixed, for: target)
+        try check(prepared.attachments.map(\.kind) == [.other, .image, .other], "inline policy for \(target)")
+        try check(prepared.attachments.map(\.path) == mixed.attachments.map(\.path), "paths changed")
+        try check(Attachments.inlineImage(prepared.attachments[1])?.data == pngBytes, "inline PNG changed")
+        let blocks = Attachments.claudeContent(for: prepared)
+        try check(blocks.last?["text"]?.string?.contains(mac.path) == true, "file path lost")
+    }
+    try check(Attachments.prepared(mixed, for: .codex).attachments.map(\.kind) == [.image, .image, .other], "Codex routing")
+    try check(mac.kind == .image && mixed.attachments[0] == mac, "provider routing modified the original")
+    print("Verified originals, inline and path delivery, 55 MB threshold, and combined file sizes.")
     #endif
 
     try check(Data(contentsOf: jpg) == jpgBytes && Data(contentsOf: png) == pngBytes
               && Data(contentsOf: tiff) == tiffBytes, "original files changed")
-    print("PASS: original filenames survive URL, promised-file and image-data drops; extensions, conversion, storage safety and source bytes verified.")
+    print("PASS: original filenames survive URL, promised-file and image-data drops; extensions, original formats, storage safety and source bytes verified.")
 } catch {
     fputs("FAIL: \(error)\n", stderr)
     exit(1)

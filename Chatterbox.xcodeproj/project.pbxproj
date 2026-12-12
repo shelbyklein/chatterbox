@@ -15,6 +15,7 @@
 		06E775F2E6D08FBBDBA1FB69 /* QueueAnimationVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF2C553B0F6AB807A1A9668 /* QueueAnimationVisuals.swift */; };
 		08058949CC960A33EDA5461A /* DocumentViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F590872692259FADBC73667E /* DocumentViewer.swift */; };
 		088AB733159394D33015A471 /* MobileUsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674F51BEFACA28D2BA78382A /* MobileUsageView.swift */; };
+		0977A6DCB157C3ED8129C745 /* PromptUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7887A59E514B861CA44C52E /* PromptUpload.swift */; };
 		0A214F2ADBCFE126AC279AE6 /* ClaudeCode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C1127DC42D805D6EA8D1FCA /* ClaudeCode.swift */; };
 		0A64724F5E82293ED71B97B7 /* BackgroundTasks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C34CF3713DD45D9DE202B1 /* BackgroundTasks.swift */; };
 		0A746DE3028E37E1747C5CBB /* RuntimePeer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9498B57FF4D772C0E7C409EF /* RuntimePeer.swift */; };
@@ -283,6 +284,7 @@
 		B2A3864BA1A946DADEE22E23 /* SimulatorSweep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 208E48F7A6AF1735485E95D2 /* SimulatorSweep.swift */; };
 		B309C2DF59B192AD411D109B /* StarterPrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6240D04D668176B8C39EAF3F /* StarterPrompts.swift */; };
 		B3A96469AE8961131069BF62 /* MobileWorkThreads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26030E650CD49C9FAFBEEA53 /* MobileWorkThreads.swift */; };
+		B43D4EA60F7AC6C3F9AFD0EB /* PromptUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7887A59E514B861CA44C52E /* PromptUpload.swift */; };
 		B4C0CF83925F8F0C9F708CBD /* FilePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D6BB9C35A1CEC6C889F7D4D /* FilePaths.swift */; };
 		B4EB6CB672595CC1FE9B1229 /* DeskWatchers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02C67EEBFB2944CA0BF28980 /* DeskWatchers.swift */; };
 		B548D09F2AF1C222286B54D4 /* Secrets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5D880F9204CBD1DAFCB11DD /* Secrets.swift */; };
@@ -299,6 +301,7 @@
 		BC976CA7BD9AE7FB18B189EA /* UsageMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D53ED2E09F1C71594BBEDC9 /* UsageMeter.swift */; };
 		BCD376F8E08A9FC2CA16DC5E /* Studio.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59D2A3DE96AF0E796C221742 /* Studio.swift */; };
 		BD0FF238483A303F2DC234E2 /* PermissionModes.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9B61C2EF2A02F657ED19A6F /* PermissionModes.swift */; };
+		BE3DA2FD9CF37EBCCB093029 /* PromptUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7887A59E514B861CA44C52E /* PromptUpload.swift */; };
 		BEAE48E0B2CBC15ABD093D65 /* ChatSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A8CC235964DF222CEF117DF4 /* ChatSettingsSheet.swift */; };
 		BFAC2D33E802464CF2A52740 /* ConversationIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B35061342FD756C510C35F2 /* ConversationIndex.swift */; };
 		C0817ED4744FF2D45CCD7BB6 /* ConnectorServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1128D953C085340C80B95088 /* ConnectorServer.swift */; };
@@ -704,6 +707,7 @@
 		F41E92F5B6E4595A2D12D85A /* ConnectorTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorTools.swift; sourceTree = "<group>"; };
 		F590872692259FADBC73667E /* DocumentViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentViewer.swift; sourceTree = "<group>"; };
 		F6C7378696A3C4E442DA88BC /* DeskAgent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeskAgent.swift; sourceTree = "<group>"; };
+		F7887A59E514B861CA44C52E /* PromptUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptUpload.swift; sourceTree = "<group>"; };
 		F8396140D14FE6E04F22C13F /* prompts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = prompts; path = Core/prompts; sourceTree = SOURCE_ROOT; };
 		F8D7D2F235E3F6DC973ABA35 /* CommandCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandCenter.swift; sourceTree = "<group>"; };
 		F90E1FEF54757E746B104D0F /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -1027,6 +1031,7 @@
 				3E506CEBABA8892B98B49AE9 /* MediaKind.swift */,
 				8D2B2D3E6F1ABF2A0AC365A5 /* MobileSharedMedia.swift */,
 				021EC108AF9A069EC57072CC /* PlaceSuggestion.swift */,
+				F7887A59E514B861CA44C52E /* PromptUpload.swift */,
 				5EF2C553B0F6AB807A1A9668 /* QueueAnimationVisuals.swift */,
 				B37F8CD28A917B63AD2EF6E1 /* ReviewNotes.swift */,
 				CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */,
@@ -1511,6 +1516,7 @@
 				44A3E498036D57EEB3766443 /* ProjectIcons.swift in Sources */,
 				C573963E8297CDCA18CFD8D9 /* ProjectIssues.swift in Sources */,
 				C25D9B75AE6501C525DCF1A0 /* ProjectSorting.swift in Sources */,
+				BE3DA2FD9CF37EBCCB093029 /* PromptUpload.swift in Sources */,
 				6875959B38D397F1DFD46A74 /* Prompts.swift in Sources */,
 				06E775F2E6D08FBBDBA1FB69 /* QueueAnimationVisuals.swift in Sources */,
 				7DDA7CD35006881E95258A76 /* QuickSwitcher.swift in Sources */,
@@ -1650,6 +1656,7 @@
 				3676EB8F6588D30D5BB9A400 /* PathLinks.swift in Sources */,
 				1DF20F97749EBAEDB23D8754 /* PinsAndExtras.swift in Sources */,
 				00D0193DF3583B1B3AEE3468 /* PlaceSuggestion.swift in Sources */,
+				0977A6DCB157C3ED8129C745 /* PromptUpload.swift in Sources */,
 				42E869BA5123577F1FD374BF /* QueueAnimationVisuals.swift in Sources */,
 				FF3C1F89AA5F1CE49531E94B /* ReaderStyle.swift in Sources */,
 				E144495D402468BCE1E4ADCE /* ReviewNotes.swift in Sources */,
@@ -1738,6 +1745,7 @@
 				6AEC7958980C0142744BC30A /* PressureMonitor.swift in Sources */,
 				7450871D62DE9028F79DBE9A /* ProjectAutomations.swift in Sources */,
 				D6E48D6C9A40C16A6C889D14 /* ProjectIssues.swift in Sources */,
+				B43D4EA60F7AC6C3F9AFD0EB /* PromptUpload.swift in Sources */,
 				7674615B45429144E4FA38F6 /* Prompts.swift in Sources */,
 				4D4504D95B0163F425214142 /* RemoteMachine.swift in Sources */,
 				EC5E7AF05EE1C19F438032F2 /* RuntimeClient.swift in Sources */,

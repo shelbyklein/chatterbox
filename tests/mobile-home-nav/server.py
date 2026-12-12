@@ -1,4 +1,4 @@
-import http.server,json,os,uuid,zlib,struct,datetime,time
+import http.server,json,os,uuid,zlib,struct,datetime,time,base64
 # Isolated fixture: six projects (one a worktree, one waiting on you), Studios, and the Desk.
 PORT=int(os.environ.get('CHATTERBOX_TEST_PORT','47411'))
 NEWCHAT=[];CREATED=[]
@@ -154,6 +154,7 @@ def automation(id):
  return next((a for a in AUTOMATIONS if id.lower() in [i.lower() for i in a['ids']]),None)
 automations_reset()
 SENT={}
+UPLOADS={}
 # Which of a chat's sent messages asked to be queued (index into SENT[id]): shown as queued.
 QUEUED={}
 # /test/tall-question: Tracker Trapper asks three questions at once (the question card's height).
@@ -237,7 +238,7 @@ def reset():
  automations_reset()
  global PINNED
  PINNED[:]=['Loose chat','SDHQ']
- SENT.clear();QUEUED.clear()
+ SENT.clear();QUEUED.clear();UPLOADS.clear()
  global TALL_QUESTION
  TALL_QUESTION=False
  global RUNNING,REMOVED,ACTIVITY,READS,STARTED,FAIL,MUTATIONS,RENAMES,PROMOTIONS,BRIEFS,LIST_DELAY
@@ -724,6 +725,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/v1/pair':return self.reply({'token':'fixture','macName':'Regression Mac','addresses':['127.0.0.1']})
   if self.path.startswith('/v1/chats/') and self.path.endswith('/messages'):
    id=self.path.split('/')[3].lower();SENT.setdefault(id,[]).append(body.get('text',''))
+   for upload in body.get('images') or []:
+    data=base64.b64decode(upload['data'],validate=True)
+    dims=struct.unpack('>II',data[16:24]) if data.startswith(b'\x89PNG\r\n\x1a\n') else None
+    UPLOADS.setdefault(id,[]).append({'name':upload['name'],'bytes':len(data),'pngSize':dims})
    if body.get('queue'):QUEUED.setdefault(id,set()).add(len(SENT[id])-1)
    return self.reply(detail(id))
   if self.path=='/v1/chats':
@@ -816,6 +821,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    time.sleep(LIST_DELAY);return self.reply(chats())
   if self.path=='/test/created':return self.reply(CREATED)
   if self.path=='/test/widget-created':return self.reply(list(WIDGET_DETAILS))
+  if self.path=='/test/uploads':return self.reply(UPLOADS)
   if self.path=='/test/sent':return self.reply(SENT)
   if self.path=='/test/new-chat-options':return self.reply(NEWCHAT)
   if self.path=='/test/promotions':return self.reply(PROMOTIONS)

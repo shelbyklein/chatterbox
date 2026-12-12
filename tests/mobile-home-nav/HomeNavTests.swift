@@ -3505,14 +3505,7 @@ final class HomeNavTests: XCTestCase {
  /// you add a comment for each unique color used.
  @MainActor func testImageComments() async throws {
   try await fixture("reset")
-  let app = XCUIApplication()
-  // Its own preferences: no draft left in the session by another test.
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
-                           "CHATTERBOX_PREFERENCES_SUITE":"comments-"+UUID().uuidString]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  let chat = app.buttons["chat-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let app = openAttachmentChat()
   let photo = app.descendants(matching:.any)["chat-image-"+uuid("magnet-photo").lowercased()]
   XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap()
   // Opens in browse/swipe mode by default, with Comment, Pen, Save, Share and Copy in its bar.
@@ -3572,7 +3565,11 @@ final class HomeNavTests: XCTestCase {
   let overall = field("reviewOverallNote",app)
   XCTAssertTrue(overall.waitForExistence(timeout:5))
   overall.tap(); overall.typeText("Brighter background")
-  app.buttons["reviewListDone"].tap()
+  // The Duo sheet can hide Done. Navigating back to a saved pin also closes the list.
+  let done = app.buttons["reviewListDone"]
+  if done.exists && done.isHittable { done.tap() }
+  else { app.buttons["reviewListNote-1-1"].tap() }
+  XCTAssertTrue(overall.waitForNonExistence(timeout: 4))
   capture("image-review",app)
   app.buttons["reviewSend"].tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10))
@@ -3588,6 +3585,9 @@ final class HomeNavTests: XCTestCase {
                 && text.contains("- Red: Make border thinner")
                 && text.contains("- Blue: Shift logo up")
                 && text.contains("Overall: Brighter background"), text)
+  let files = try await fixture("uploads", method:"GET") as? [String: [[String: Any]]]
+  XCTAssertEqual(files?[magnets]?.count, 1)
+  XCTAssertEqual(files?[magnets]?.first?["pngSize"] as? [Int], [640,480], "markup stays PNG at the fixture photo's resolution")
   capture("image-review-sent",app)
  }
  // MARK: UX panel tour (design/ux-panel/screens)
@@ -3820,17 +3820,23 @@ final class HomeNavTests: XCTestCase {
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
    "studio": "2A955822-AC32-5554-95DF-BB415831052F", "Crystal concept": "7AEBD7DD-A239-547D-A2E7-BD7CA3DC8E5E"][name]!
  }
+ /// Global search reaches the fixture project from the dedicated Chatterbox tab.
+ @MainActor private func openAttachmentChat() -> XCUIApplication {
+  let app = chatterboxHome()
+  app.buttons["chatterbox-search"].tap()
+  let search = app.textFields["global-search-field"]
+  XCTAssertTrue(search.waitForExistence(timeout: 5))
+  search.typeText("PlayCase Magnets")
+  let chat = app.buttons["global-result-"+uuid("PlayCase Magnets")]
+  XCTAssertTrue(chat.waitForExistence(timeout: 8))
+  chat.tap()
+  return app
+ }
  /// Pending images in the mobile composer use desktop's compact horizontal attachment chip
  /// (`[thumb | name | pencil | xmark]`) instead of a tall square tile.
  @MainActor func testPendingAttachmentChip() async throws {
   try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
-                           "CHATTERBOX_PREFERENCES_SUITE":"pending-chip-"+UUID().uuidString]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  let chat = app.buttons["chat-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let app = openAttachmentChat()
   let addBtn = app.buttons["Add a photo, video, file, or sketch"]
   XCTAssertTrue(addBtn.waitForExistence(timeout:10)); addBtn.tap()
   let sketchBtn = app.buttons["Sketch"]
@@ -3843,9 +3849,14 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(removeBtn.exists, "Remove button appears beside the chip label")
   XCTAssertLessThan(annotateBtn.frame.height, 48, "compact desktop-style chip height instead of 64pt square")
   XCTAssertGreaterThan(removeBtn.frame.minX, annotateBtn.frame.midX, "remove button sits cleanly to the right of the label")
+  let meter = app.descendants(matching: .any)["prompt-upload-meter"].firstMatch
+  XCTAssertTrue(meter.waitForExistence(timeout: 4))
+  XCTAssertTrue(meter.label.contains("55 MB"), "original file size and limit: \(meter.label)")
+  XCTAssertGreaterThan(meter.frame.midY, annotateBtn.frame.midY)
   capture("pending-attachment-chip", app)
   removeBtn.tap()
   XCTAssertTrue(annotateBtn.waitForNonExistence(timeout:5), "tapping remove dismisses the attachment chip")
+  XCTAssertTrue(meter.waitForNonExistence(timeout: 4), "removing the last file hides the meter")
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)

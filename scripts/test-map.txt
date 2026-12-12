@@ -36,6 +36,9 @@ Core/Chatterbox/Views/DeskAgentsUI.swift    test-mac-desk.sh
 Core/ChatterboxMobile/MobileDesk*.swift     test-mobile-home-nav.sh
 Core/ChatterboxMobile/ChatList*.swift       test-mobile-home-nav.sh
 Core/ChatterboxMobile/ChatDetail*.swift     test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileReviewView.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/SketchView.swift test-mobile-home-nav.sh
+Core/Shared/PromptUpload.swift test-attachment-filenames.sh test-mobile-home-nav.sh test-mobile-idempotency.sh test-queued-tray.sh
 Core/ChatterboxMobile/ChatDetailTranscriptViews.swift test-mobile-images.sh test-mobile-scroll.sh
 Core/Chatterbox/Views/ContentSidebarComponents.swift test-archived-view.sh
 Core/Chatterbox/Views/ChatQueuedTray.swift  test-queued-tray.sh

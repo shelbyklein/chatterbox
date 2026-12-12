@@ -40,6 +40,28 @@ func png(_ url: URL) throws {
     defer { try? FileManager.default.removeItem(at: shot) }
     var one = DisplayItem(kind: .user, text: "add an icon to delete an automation from here")
     one.attachments = [Attachment(name: "Automations.png", path: shot.path, mediaType: "image/png", kind: .image)]
+    let meters = VStack(alignment: .leading, spacing: 12) {
+        ForEach([18_200_000, 52_100_000, 58_300_000], id: \.self) { size in
+            PromptUploadMeter(usage: PromptUpload(bytes: size), accent: .teal)
+        }
+    }
+    let meter = try render(meters, width: 430, to: folder + "/prompt-upload-meter.png")
+    check(meter.height > 90, "upload meter fits the total and over-limit message")
+
+    let sparse = shot.appendingPathExtension("bin")
+    try Data().write(to: sparse)
+    defer { try? FileManager.default.removeItem(at: sparse) }
+    let handle = try FileHandle(forWritingTo: sparse)
+    try handle.truncate(atOffset: 28_000_000)
+    try handle.close()
+    let file = Attachment(name: "Example.bin", path: sparse.path, mediaType: "application/octet-stream", kind: .other)
+    let session = ChatSession(record: ConversationRecord(title: "Queue", model: "opus", effort: "", personality: .neutral))
+    session.enqueue("Too big", attachments: [file, file])
+    check(session.queuedItems.isEmpty, "over-limit attachments cannot enter the queue")
+    session.enqueue("One", attachments: [file])
+    session.enqueue("Two", attachments: [file])
+    session.sendAllQueued()
+    check(session.queuedItems.count == 2 && !session.isRunning, "Send All keeps both prompts when combined files exceed the limit")
     func tray(_ items: [DisplayItem], running: Bool, expanded: Bool = true) -> QueuedMessagesTray {
         QueuedMessagesTray(items: items, isRunning: running, autoResume: false, autoResumePausedReason: nil, accent: .teal, sendColor: .purple, maxHeight: 900,
                            onToggleAutoResume: { _ in }, onSelectAllAutoSend: { _ in }, onReorder: { _ in }, onSend: { _ in }, onSendNext: { _ in },

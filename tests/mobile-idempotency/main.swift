@@ -185,6 +185,31 @@ app.setActivationPolicy(.accessory)
         precondition(CompanionRetry.prunedHosts(saved,current:[],isTailscale:ts) == saved, "an empty answer prunes nothing")
     }
     print("PASS stale home-network addresses are pruned; Tailscale and names are kept; new ones join")
+    // Real loopback uploads, deliberately rich in '/' when encoded. Never run an agent.
+    let target = model.newChat(backend: .codex)
+    target.isRunning = true
+    for extra in [0, 1] {
+        let first = Data(repeating: 255, count: 28_000_000)
+        let second = Data(repeating: 254, count: 27_000_000 + extra)
+        let body = try Companion.SendRequest(text: "Originals", images: [.init(name: "A.mov", data: first),
+                                                                          .init(name: "B.mp4", data: second)],
+                                             queue: true).encodedForUpload()
+        precondition(body.count < Companion.maxRequestBytes - 65_536)
+        var req = make("127.0.0.1", "/v1/chats/\(target.id)/messages", "POST", body, token)
+        req.timeoutInterval = 60
+        let start = Date()
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let code = (response as! HTTPURLResponse).statusCode
+        precondition(code == (extra == 0 ? 200 : 413), "Unexpected \(code), \(String(decoding: data.prefix(200), as: UTF8.self))")
+        precondition(target.queuedItems.count == 1, "over-budget request mutated the queue")
+        if extra == 0 {
+            let files = target.queuedItems[0].attachments!
+            let a = try Data(contentsOf: files[0].url), b = try Data(contentsOf: files[1].url)
+            precondition(a == first && b == second, "uploads changed")
+        }
+        print("PASS \(first.count + second.count) bytes, \(body.count) encoded, HTTP \(code) in \(Date().timeIntervalSince(start)) s")
+    }
+    target.isRunning = false
     server.stop()
 }
 Task { do { try await run(); exit(0) } catch { print("FAIL",error); exit(1) } }

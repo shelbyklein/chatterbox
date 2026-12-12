@@ -371,6 +371,7 @@ targets:
     - path: Core/Chatterbox/Support/Attachments.swift
     - path: Core/Shared/Backend.swift
     - path: Core/Shared/MediaKind.swift
+    - path: Core/Shared/PromptUpload.swift
     - path: Core/Shared/FilePaths.swift
     - path: Core/ChatterboxRuntime/RuntimeWire.swift
     - path: Core/ChatterboxRuntime/RuntimePaths.swift
