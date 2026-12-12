@@ -2592,6 +2592,39 @@ final class HomeNavTests: XCTestCase {
   let mutations=try await fixture("mutations",method:"GET") as? [String]
   XCTAssertEqual(mutations,[],"recent browsing only opens conversations")
  }
+ @MainActor func testActivityIncludesChatterbox() async throws {
+  try await fixture("reset")
+  try await fixture("start",body:["name":"Chatterbox"])
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456",
+                           "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_PREFERENCES_SUITE":"cb-activity-"+UUID().uuidString]
+  app.launchArguments = ["-mobileChatListPage","activity","-mobileChatListCards","YES","-deskIntroduced","YES"]
+  app.launch()
+  let working = activity("Working: Chatterbox", app)
+  XCTAssertTrue(working.waitForExistence(timeout:15))
+  try await fixture("complete",body:["name":"Chatterbox"])
+  let reply = activity("New reply: Chatterbox", app)
+  XCTAssertTrue(reply.waitForExistence(timeout:15))
+  XCTAssertFalse(working.exists)
+  reveal(reply,app)
+  capture("activity-chatterbox-reply",app)
+  reply.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
+ }
+
+ @MainActor func testActivityIncludesChatterboxSidechat() async throws {
+  try await fixture("reset")
+  try await fixture("sidechat")
+  try await fixture("start",body:["name":"Release checklist"])
+  let app = chatterboxHome()
+  tab("Activity",app).tap()
+  let family = app.descendants(matching:.any)["activity-family-"+uuid("Chatterbox")]
+  XCTAssertTrue(family.waitForExistence(timeout:10))
+  let side = family.descendants(matching:.any).matching(NSPredicate(format:"label CONTAINS 'Release checklist'")).firstMatch
+  XCTAssertTrue(side.waitForExistence(timeout:5))
+  capture("activity-chatterbox-sidechat",app)
+ }
+
  @MainActor func testActivityTab() async throws {
   try await fixture("reset")
   let app = XCUIApplication()
