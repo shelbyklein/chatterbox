@@ -76,8 +76,10 @@ final class HomeNavTests: XCTestCase {
   app.buttons["Done"].tap()
   let state = try await fixture("usage-state",method:"GET") as! [String:Int]
   XCTAssertEqual(state["refreshes"], 0)
-  let projects = app.buttons["chatterbox-projects"]
-  if !projects.isHittable { app.swipeUp() }
+  XCTAssertFalse(app.buttons["chatterbox-projects"].exists)
+  app.buttons["Connection"].firstMatch.tap()
+  let projects = app.buttons["menu-projects"]
+  XCTAssertTrue(projects.waitForExistence(timeout: 5))
   projects.tap()
   XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout: 5))
   app.buttons["chatterbox-browse"].tap()
@@ -2976,6 +2978,7 @@ final class HomeNavTests: XCTestCase {
   app.buttons["New Chat"].firstMatch.tap()
   let high = app.buttons["quick-switch-claude|opus|high"]
   XCTAssertTrue(high.waitForExistence(timeout:8))
+  app.buttons["new-chat-model"].tap()
   let star = app.buttons["save-preset-claude-opus"]
   reveal(star,app)
   star.tap()
@@ -2986,6 +2989,8 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(replace.waitForExistence(timeout:4))
   replace.tap()
   let quick = app.buttons["quick-switch-claude|opus|low"]
+  XCTAssertTrue(quick.waitForExistence(timeout:5))
+  app.buttons["Done"].firstMatch.tap()
   XCTAssertTrue(quick.waitForExistence(timeout:5) && high.exists)
   quick.tap()
   await fulfillment(of:[expectation(for:NSPredicate(format:"selected == true"), evaluatedWith:quick)],timeout:5)
@@ -3015,99 +3020,120 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(updated?["effort"],"medium")
  }
 
+ @MainActor func testNewChatMessage() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  app.buttons["New Chat"].firstMatch.tap()
+  let entry = app.textViews["new-chat-message"].firstMatch
+  let start = app.buttons["new-chat-start"]
+  XCTAssertTrue(start.waitForExistence(timeout: 6))
+  XCTAssertTrue(app.buttons["new-chat-place"].label.contains("Chats"))
+  XCTAssertFalse(app.buttons["new-project-browse"].exists)
+  XCTAssertTrue(app.buttons["quick-switch-claude|opus|high"].isHittable)
+  capture("new-chat", app)
+  let field = entry.exists ? entry : app.textFields["new-chat-message"].firstMatch
+  XCTAssertTrue(field.isHittable)
+  field.tap()
+  field.typeText("Make a proof")
+  XCTAssertTrue(start.isHittable && start.label.contains("Send"))
+  capture("new-chat-typing", app)
+  let before = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(before.isEmpty, "Typing does not create a chat")
+  start.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:12))
+  var sent: [String:[String]] = [:]
+  for _ in 0..<20 {
+   sent = try await fixture("sent",method:"GET") as! [String:[String]]
+   if !sent.isEmpty { break }
+   try await Task.sleep(for:.milliseconds(350))
+  }
+  XCTAssertEqual(sent[uuid("SDHQ").lowercased()], ["Make a proof"])
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertNil(created.first?["studio"])
+  XCTAssertNil(created.first?["hub"])
+ }
+
  @MainActor func testNewChatFlow() async throws {
   try await fixture("reset")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  // 1. New Chat sits beside the page's title; tapping the title itself doesn't start a chat.
-  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15)); tab("Activity",app).tap()
-  let title=app.staticTexts["Activity"].firstMatch, newChat=app.buttons["New Chat"].firstMatch
-  XCTAssertTrue(title.waitForExistence(timeout:5) && newChat.exists)
-  XCTAssertLessThan(abs(newChat.frame.midY-title.frame.midY), 12, "New Chat on the title's row")
-  XCTAssertGreaterThan(newChat.frame.midX, title.frame.midX, "after the name")
-  capture("new-chat-beside-title", app)
-  title.tap(); try await Task.sleep(for:.seconds(1))
-  XCTAssertFalse(app.navigationBars["New Chat"].exists, "tapping the title doesn't start a chat")
+  let app = chatterboxHome()
+  let newChat = app.buttons["New Chat"].firstMatch
+  XCTAssertTrue(newChat.isHittable)
+  let title = app.staticTexts["Chatterbox"].firstMatch
+  XCTAssertLessThan(abs(newChat.frame.midY-title.frame.midY),12)
+  title.tap()
+  XCTAssertFalse(app.navigationBars["New Chat"].exists)
   newChat.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5), "New Chat opens from its button")
-  app.navigationBars.buttons["Cancel"].firstMatch.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForNonExistence(timeout:5))
-
-  // 2. From Projects it starts as New Project; switching to Chats creates a configured chat.
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout:15))
-  app.buttons["New Chat"].firstMatch.tap()
-  XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5), "New Chat opens a sheet, not a chat")
-  pickPlace("Chats", app)
   XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5))
-  XCTAssertTrue(app.staticTexts["Effort"].firstMatch.waitForExistence(timeout:5), "it shows the effort")
-  XCTAssertFalse(app.buttons["favorite-1"].exists, "and no favorites")
-  // The name comes first, then the provider, with its models under it, above the effort.
-  let name=app.textFields["new-chat-name"]
-  XCTAssertTrue(name.waitForExistence(timeout:5),"it asks for a name first");name.tap();name.typeText("Logo ideas\n")
+  app.buttons["Cancel"].firstMatch.tap()
+  XCTAssertTrue(app.navigationBars["New Chat"].waitForNonExistence(timeout:5))
+  tab("Activity",app).tap()
+  newChat.tap()
+  let model = app.buttons["new-chat-model"]
+  XCTAssertTrue(model.waitForExistence(timeout:8))
+  pickPlace("USA Archery", app)
+  XCTAssertTrue(app.buttons["new-chat-place"].label.contains("USA Archery"))
+  model.tap()
   let codexList=app.buttons["Codex"].firstMatch, openList=app.buttons["Open models"].firstMatch
-  for _ in 0..<6 where !codexList.isHittable { app.swipeUp() }
-  XCTAssertTrue(openList.exists, "open models are a provider")
-  XCTAssertLessThan(codexList.frame.maxY, app.staticTexts["Effort"].firstMatch.frame.minY, "the provider comes before the effort")
-  // An open model: no effort for it. The row prompts for one; its menu lists them.
+  XCTAssertTrue(openList.waitForExistence(timeout:5))
+  XCTAssertLessThan(codexList.frame.maxY, app.staticTexts["Effort"].firstMatch.frame.minY)
   openList.tap()
-  let modelRow=app.buttons["model-current"]
-  XCTAssertTrue(modelRow.waitForExistence(timeout:5)); XCTAssertEqual(modelRow.label, "Model: Choose an open model, Runs on the PC")
-  modelRow.tap()
-  let qwen=modelItem("qwen3.5:9b",app)
-  XCTAssertTrue(qwen.waitForExistence(timeout:5), "the open models list shows")
+  let qwen=app.buttons["model-option-qwen3.5:9b"]
+  XCTAssertTrue(qwen.waitForExistence(timeout:5))
   qwen.tap()
-  let effortGone=expectation(for:NSPredicate(format:"exists == false"),evaluatedWith:app.staticTexts["Effort"].firstMatch)
-  await fulfillment(of:[effortGone],timeout:5)
-  // Then Codex: pick one of its models; that switches the agent.
+  XCTAssertTrue(app.staticTexts["Effort"].firstMatch.waitForNonExistence(timeout:5))
   codexList.tap()
-  XCTAssertTrue(modelRow.waitForExistence(timeout:5)); modelRow.tap()
-  let sol=modelItem("GPT-6.1-Sol",app)
-  XCTAssertTrue(sol.waitForExistence(timeout:5), "the Codex list shows")
+  let sol=app.buttons["model-option-gpt-6.1-sol"]
+  XCTAssertTrue(sol.waitForExistence(timeout:5))
   sol.tap()
-  if !sol.waitForNonExistence(timeout:2), sol.isHittable { sol.tap() }
-  for _ in 0..<4 where !app.buttons["permission-fullAccess"].waitForExistence(timeout:2) { app.swipeUp() }
-  XCTAssertTrue(app.buttons["permission-fullAccess"].waitForExistence(timeout:5), "picking another agent's model loads that agent's permissions")
-  // Every choice has its name; the risky one, chosen, says what it means.
-  XCTAssertTrue(app.buttons["permission-readOnly"].label.contains("Read only") && app.buttons["permission-fullAccess"].label.contains("Full access"), "named choices")
+  let access = app.buttons["permission-fullAccess"]
+  XCTAssertTrue(access.waitForExistence(timeout:5))
+  reveal(access,app)
+  XCTAssertTrue(app.buttons["permission-readOnly"].label.contains("Read only") && access.label.contains("Full access"))
+  XCTAssertTrue(access.isSelected && !app.buttons["permission-readOnly"].isSelected)
+  XCTAssertEqual(app.buttons["permission-readOnly"].frame.midY,access.frame.midY,accuracy:2)
+  XCTAssertLessThan(access.frame.height,80)
   let caution=app.descendants(matching:.any)["permissions-caution"]
-  for _ in 0..<3 where !caution.exists { app.swipeUp() }
-  XCTAssertTrue(app.buttons["permission-fullAccess"].isSelected, "Full access is the one chosen")
-  XCTAssertTrue(caution.exists, "Full access chosen: its caution shows")
-  XCTAssertFalse(app.buttons["permission-readOnly"].isSelected)
-  // One row of icons, not a row per choice (Shelby, 2026-11-20).
-  XCTAssertEqual(app.buttons["permission-readOnly"].frame.midY, app.buttons["permission-fullAccess"].frame.midY, accuracy: 2, "the choices sit in one row")
-  XCTAssertLessThan(app.buttons["permission-fullAccess"].frame.height, 80, "each an icon")
-  capture("new-chat-sheet",app)
-  // Put on the Desk: off unless turned on.
-  let desk=app.switches["new-chat-desk"]
-  for _ in 0..<4 where !desk.isHittable { app.swipeUp() }
-  XCTAssertTrue(desk.exists && (desk.value as? String)=="0", "Put on the Desk, off by default")
-  desk.switches.firstMatch.exists ? desk.switches.firstMatch.tap() : desk.tap()
-  XCTAssertEqual(desk.value as? String,"1")
-  // Scrolled back up: the name, the place and the toggle in one view.
-  for _ in 0..<3 where !app.textFields["new-chat-name"].isHittable { app.swipeDown() }
+  if !caution.exists { app.swipeUp() }
+  XCTAssertTrue(caution.waitForExistence(timeout:4))
+  capture("new-chat-settings",app)
+  let done=app.buttons["Done"].firstMatch
+  if !done.exists { app.swipeDown() }
+  XCTAssertTrue(done.waitForExistence(timeout:4))
+  done.tap()
+  let desk = app.buttons["new-chat-desk"]
+  XCTAssertTrue(desk.waitForExistence(timeout:5) && !desk.isSelected)
+  desk.tap()
+  XCTAssertTrue(desk.isSelected)
+  let name=app.textFields["new-chat-name"]
+  reveal(name,app)
+  name.tap()
+  name.typeText("Logo ideas\n")
+  let start=app.buttons["new-chat-start"]
+  for _ in 0..<3 where !start.isHittable { app.swipeDown() }
   capture("phone-new-chat-desk",app)
-  app.buttons["new-chat-start"].tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10), "Start opens the new chat")
-  let url=URL(string:"http://127.0.0.1:\(fixturePort)/test/created")!
-  let (data,_)=try await URLSession.shared.data(from:url)
-  let created=try JSONSerialization.jsonObject(with:data) as! [[String:Any]]
+  start.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
+  let created=try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
   XCTAssertEqual(created.last?["backend"] as? String,"codex")
-  XCTAssertEqual((created.last?["settings"] as? [String:Any])?["mode"] as? String,"fullAccess","the chat starts with what was picked")
-  XCTAssertEqual(created.last?["title"] as? String,"Logo ideas","and the name given")
-  XCTAssertEqual(created.last?["desk"] as? Bool,true,"and put on the Desk")
-  XCTAssertNil((created.last?["settings"] as? [String:Any])?["openModel"] as? String,"a Codex model leaves the open model")
+  XCTAssertEqual((created.last?["settings"] as? [String:Any])?["mode"] as? String,"fullAccess")
+  XCTAssertEqual((created.last?["settings"] as? [String:Any])?["model"] as? String,"gpt-6.1-sol")
+  XCTAssertEqual(created.last?["title"] as? String,"Logo ideas")
+  XCTAssertEqual(created.last?["desk"] as? Bool,true)
+  XCTAssertEqual((created.last?["studio"] as? String)?.lowercased(),uuid("studio").lowercased())
+  XCTAssertNil((created.last?["settings"] as? [String:Any])?["openModel"])
+  let sent=try await fixture("sent",method:"GET") as! [String:[String]]
+  XCTAssertTrue(sent.isEmpty, "Start opens an empty chat")
+ }
 
-  // 3. New Project from Projects: pick a Mac folder and subfolder name.
-  if !app.buttons["New Chat"].firstMatch.exists {
-   let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
-   if back.exists { back.tap() }
-  }
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:10)); tab("Projects",app).tap()
+ @MainActor private func prepareNewProject() async throws -> XCUIApplication {
+  try await fixture("reset")
+  let app = chatterboxHome()
   app.buttons["New Chat"].firstMatch.tap()
-  XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5), "from Projects, New starts a project")
+  pickPlace("New Project…", app)
+  XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5))
+
   let start=app.buttons["new-chat-start"]
   XCTAssertTrue(start.waitForExistence(timeout:5)); XCTAssertFalse(start.isEnabled, "no folder yet: Start waits")
   let projectName=app.textFields["new-chat-name"]
@@ -3117,9 +3143,40 @@ final class HomeNavTests: XCTestCase {
   browse.tap()
   XCTAssertTrue(app.buttons["Use Folder"].waitForExistence(timeout:5)); app.collectionViews.buttons["Projects"].firstMatch.tap()
   XCTAssertTrue(app.staticTexts["/Users/fixture/Projects"].waitForExistence(timeout:5)); app.buttons["Use Folder"].tap()
-  let chosen=app.descendants(matching:.any)["new-project-folder"]
-  XCTAssertTrue(chosen.waitForExistence(timeout:5) && chosen.label=="/Users/fixture/Projects", "the chosen folder shows")
+  let chosen=app.buttons["new-project-browse"]
+  XCTAssertTrue(chosen.waitForExistence(timeout:5) && chosen.value as? String == "/Users/fixture/Projects", "the chosen folder shows")
   XCTAssertTrue(start.isEnabled, "a folder, and the name for the new subfolder: ready")
+  return app
+ }
+
+ @MainActor func testNewChatProjectFailure() async throws {
+  let app = try await prepareNewProject()
+  let entry = app.textViews["new-chat-message"]
+  let field = entry.exists ? entry : app.textFields["new-chat-message"]
+  reveal(field, app)
+  field.tap()
+  field.typeText("Keep this draft")
+  try await fixture("fail",body:["value":true])
+  let send = app.buttons["new-chat-start"]
+  reveal(send,app)
+  send.tap()
+  let open = app.alerts.buttons["Open Chat"]
+  XCTAssertTrue(open.waitForExistence(timeout:8))
+  try await fixture("fail",body:["value":false])
+  open.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
+  let composer=app.textViews["messageComposer"].exists ? app.textViews["messageComposer"] : app.textFields["messageComposer"]
+  XCTAssertEqual(composer.value as? String, "Keep this draft")
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  let sent = try await fixture("sent",method:"GET") as! [String:[String]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertTrue(sent.isEmpty)
+ }
+
+ @MainActor func testNewChatProject() async throws {
+  let app = try await prepareNewProject()
+  let start=app.buttons["new-chat-start"]
+  reveal(start,app)
   capture("phone-new-project",app)
   start.tap()
   let opened=expectation(for:NSPredicate(format:"exists == false"),evaluatedWith:app.navigationBars["New Project"]); await fulfillment(of:[opened],timeout:10)
@@ -3134,8 +3191,7 @@ final class HomeNavTests: XCTestCase {
   let place=app.buttons["new-chat-place"]
   for _ in 0..<3 where !place.waitForExistence(timeout:3) || !place.isHittable { app.swipeDown() }
   place.tap()
-  let menuItem=app.collectionViews.buttons.matching(NSPredicate(format:"label == %@ AND identifier == ''", label)).firstMatch
-  let item=menuItem.waitForExistence(timeout:5) ? menuItem : app.buttons[label].firstMatch
+  let item=app.buttons[label].firstMatch
   XCTAssertTrue(item.waitForExistence(timeout:5), "Start in lists \(label)"); item.tap()
  }
  /// Comments on a PDF, as with the Mac's Image Review: from the page being read, tap a spot and
