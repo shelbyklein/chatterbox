@@ -3,6 +3,75 @@ import XCTest
 /// through TEST_RUNNER_CHATTERBOX_TEST_PORT); 47411 when run by hand against a server on it.
 let fixturePort = ProcessInfo.processInfo.environment["CHATTERBOX_TEST_PORT"] ?? "47411"
 final class HomeNavTests: XCTestCase {
+ @MainActor private func chatterboxHome() -> XCUIApplication {
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456",
+                           "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_PREFERENCES_SUITE":"cb-home-"+UUID().uuidString]
+  app.launchArguments = ["-mobileChatListPage","projects","-mobileChatListCards","YES"]
+  app.launch()
+  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
+  return app
+ }
+ @MainActor func testChatterboxHome() async throws {
+  try await fixture("reset")
+  try await fixture("sidechat")
+  let app = chatterboxHome()
+  let main = app.buttons["chat-"+uuid("Chatterbox")]
+  XCTAssertTrue(main.exists)
+  let side = app.buttons.matching(NSPredicate(format:"label CONTAINS 'Release checklist'")).firstMatch
+  XCTAssertTrue(side.waitForExistence(timeout: 4))
+  XCTAssertGreaterThan(main.frame.width, app.frame.width * 0.56)
+  XCTAssertGreaterThanOrEqual(side.frame.width, main.frame.width - 2)
+  let usage = app.buttons["chatterbox-usage"]
+  XCTAssertTrue(usage.waitForExistence(timeout: 6))
+  let loaded = NSPredicate(format: "label CONTAINS '19%' AND label CONTAINS '88%' AND label CONTAINS '75%'")
+  let readings = XCTNSPredicateExpectation(predicate: loaded, object: usage)
+  await fulfillment(of: [readings], timeout: 8)
+  capture("chatterbox-home", app)
+  XCTAssertTrue(app.buttons["chatterbox-feedback"].isHittable)
+  usage.tap()
+  XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH '19% left'")).firstMatch.waitForExistence(timeout:8))
+  app.buttons["Done"].tap()
+  let state = try await fixture("usage-state",method:"GET") as! [String:Int]
+  XCTAssertEqual(state["refreshes"], 0)
+  app.buttons["chatterbox-browse"].tap()
+  XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout: 5))
+  app.buttons["chatterbox-browse"].tap()
+  XCTAssertTrue(side.waitForExistence(timeout: 5))
+  side.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Release checklist."].waitForExistence(timeout: 10))
+ }
+ @MainActor func testChatterboxFeedback() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  app.buttons["chatterbox-feedback"].tap()
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout: 10))
+  app.buttons["reviewSend"].tap()
+  XCTAssertTrue(app.buttons["Remove Screenshot"].waitForExistence(timeout: 10))
+  let sent = try await fixture("sent", method:"GET") as? [String:Any]
+  XCTAssertEqual(sent?.count, 0, "Screenshot stays in the composer")
+ }
+ @MainActor func testChatterboxChangesAndMain() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  let changes = app.buttons["chatterbox-changes"]
+  if !changes.isHittable { app.swipeUp() }
+  changes.tap()
+  XCTAssertTrue(app.navigationBars["What's New"].waitForExistence(timeout: 5))
+  app.buttons["Done"].tap()
+  let main = app.buttons["chat-"+uuid("Chatterbox")]
+  if !main.isHittable { app.swipeDown() }
+  main.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout: 10))
+ }
+ @MainActor func testChatterboxNewSidechat() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  XCTAssertFalse(app.staticTexts["Sidechats"].exists)
+  app.buttons["chatterbox-new-sidechat"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Release checklist."].waitForExistence(timeout: 10))
+ }
+
  @MainActor func testBrowserVerticalTabs() async throws {
   try await fixture("reset")
   let app=XCUIApplication()

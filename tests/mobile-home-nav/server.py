@@ -488,6 +488,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/sidechat':
    global SIDECHAT
    SIDECHAT=True;return self.reply({'ok':True})
+  if self.path.lower()=='/v1/chats/'+cid('Chatterbox')+'/sidechat':
+   SIDECHAT=True
+   return self.reply(detail(cid('Release checklist')))
   if self.path=='/test/about':
    global ABOUT
    ABOUT=True;return self.reply({'ok':True})
