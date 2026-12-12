@@ -230,6 +230,54 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(thread.waitForExistence(timeout:6))
  }
 
+ @MainActor func testGlobalThreadSearchHeaders() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  let title = app.staticTexts["thread-list-title"]
+  let search = app.buttons["chatterbox-search"]
+  let field = app.textFields["global-search-field"]
+  let main = app.buttons["chat-"+uuid("Chatterbox")]
+  // The main thread button sits 16 points inside its card.
+  let edges = main.frame.insetBy(dx:-16,dy:0)
+  for page in ["Chatterbox", "Hubs", "Chats", "All", "Activity", "Agents"] {
+   if page == "All" { app.segmentedControls.buttons["All"].firstMatch.tap() }
+   else if page != "Chatterbox" { tab(page,app).tap() }
+   XCTAssertTrue(title.waitForExistence(timeout:6))
+   XCTAssertEqual(title.label,page)
+   let action = app.buttons[page == "Agents" ? "agents-add" : "New Chat"].firstMatch
+   XCTAssertTrue(search.isHittable && action.isHittable, page)
+   XCTAssertEqual(title.frame.minX,edges.minX,accuracy:3,page)
+   XCTAssertLessThan(title.frame.maxX,search.frame.minX,page)
+   XCTAssertGreaterThan(search.frame.midX,edges.midX,page)
+   XCTAssertLessThan(search.frame.midX,action.frame.midX,page)
+   XCTAssertLessThanOrEqual(action.frame.maxX,edges.maxX+12,page)
+   XCTAssertEqual(search.frame.midY,title.frame.midY,accuracy:5,page)
+   if page == "Chatterbox" || page == "Agents" { capture("header-"+page,app) }
+   search.tap()
+   XCTAssertTrue(field.waitForExistence(timeout:5))
+   app.buttons["global-search-done"].tap()
+   XCTAssertTrue(field.waitForNonExistence(timeout:5))
+  }
+  app.buttons["agents-open-desk"].tap()
+  XCTAssertTrue(app.buttons["desk-back-to-agents"].waitForExistence(timeout:6))
+  search.tap()
+  XCTAssertTrue(field.waitForExistence(timeout:5))
+  field.typeText("loose chat")
+  let loose = app.buttons["global-result-"+uuid("Loose chat")]
+  XCTAssertTrue(loose.waitForExistence(timeout:5))
+  loose.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Loose chat."].waitForExistence(timeout:10))
+  XCTAssertTrue(search.isHittable)
+  capture("header-thread",app)
+  search.tap()
+  XCTAssertTrue(field.waitForExistence(timeout:5))
+  field.typeText("Chatterbox")
+  let hit = app.buttons["global-result-"+uuid("Chatterbox")]
+  XCTAssertTrue(hit.waitForExistence(timeout:5))
+  hit.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
+ }
+
  @MainActor func testChatterboxGlobalSearch() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
