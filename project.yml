@@ -217,8 +217,20 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
             fc00::/7:
               NSExceptionAllowsInsecureHTTPLoads: true
+    # The configured public IP is local to the Mac building the app.
+    preBuildScripts:
+    - name: Prepare paired relay transport settings
+      basedOnDependencyAnalysis: false
+      inputFiles:
+      - $(SRCROOT)/ChatterboxMobile/Info.plist
+      - $(SRCROOT)/scripts/mobile-relay-plist.py
+      outputFiles:
+      - $(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist
+      script: |
+        /usr/bin/python3 -I "$SCRIPT_INPUT_FILE_1" "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
     settings:
       base:
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.shelbyklein.Chatterbox.mobile
         PRODUCT_NAME: Chatterbox
         MARKETING_VERSION: 0.1.0

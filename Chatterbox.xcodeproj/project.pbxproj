@@ -1199,6 +1199,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = C55E79A0A87CD7D5785E064C /* Build configuration list for PBXNativeTarget "ChatterboxMobile" */;
 			buildPhases = (
+				21AF2615E08C31048077008A /* Prepare paired relay transport settings */,
 				97F2FCDBAB73EB8D988AF393 /* Sources */,
 				CFF72267322F674B1B1FA945 /* Resources */,
 				365D1F970BEC4EDDDB8630C7 /* Embed Foundation Extensions */,
@@ -1354,6 +1355,28 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
+		21AF2615E08C31048077008A /* Prepare paired relay transport settings */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/ChatterboxMobile/Info.plist",
+				"$(SRCROOT)/scripts/mobile-relay-plist.py",
+			);
+			name = "Prepare paired relay transport settings";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/python3 -I \"$SCRIPT_INPUT_FILE_1\" \"$SCRIPT_INPUT_FILE_0\" \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
 		789D48EA974B44A21419C601 /* Name Chatterbox Dev's service */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
@@ -1871,7 +1894,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9F3MKVW9C5;
 				EXCLUDED_SOURCE_FILE_NAMES = "ChatterboxWidget.appex ChatterboxNotificationService.appex";
-				INFOPLIST_FILE = ChatterboxMobile/Info.plist;
+				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -2208,7 +2231,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9F3MKVW9C5;
-				INFOPLIST_FILE = ChatterboxMobile/Info.plist;
+				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -2233,7 +2256,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 9F3MKVW9C5;
-				INFOPLIST_FILE = ChatterboxMobile/Info.plist;
+				INFOPLIST_FILE = "$(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist";
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
