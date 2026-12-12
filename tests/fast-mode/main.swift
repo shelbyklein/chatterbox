@@ -29,9 +29,20 @@ app.setActivationPolicy(.accessory)
     session.setCodexFastMode(true)
     // Keep the selection in the first row regardless of the available catalog.
     session.record.codex?.model = nil
+    let reset = Date().addingTimeInterval(3600)
+    let hourly = UsageWindow(id: "primary", label: "5-hour", utilization: 0.18, resetsAt: reset)
+    let weekly = UsageWindow(id: "secondary", label: "7-day", utilization: 0.37, resetsAt: reset.addingTimeInterval(86400))
+    let low = UsageWindow(id: "weekly", label: "Weekly", utilization: 0.93, resetsAt: reset)
+    let expired = UsageWindow(id: "old", label: "Expired", utilization: 1, resetsAt: .distantPast)
+    precondition(PickerAllowance([hourly, weekly, expired]).label == "63% left")
+    precondition(PickerAllowance([expired]).remaining == nil)
+    precondition(PickerAllowance([]).label == "No data")
+    precondition(PickerAllowance([low]).label == "7% left")
+    UsageLimits.shared.show(claude: [hourly], codex: [hourly, weekly], gemini: [low])
+    print("PASS tightest current allowance, expired windows, unavailable and low limits")
     let panel=NSPanel(contentRect:NSRect(x:20,y:20,width:ModelPopover.size.width,height:ModelPopover.size.height),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
     panel.appearance=NSAppearance(named:.darkAqua)
-    panel.contentView=NSHostingView(rootView:ModelPopover(session:session,close:{}).background(Color.black))
+    panel.contentView=NSHostingView(rootView:ModelPopover(session:session,close:{}).background(Color(white: 0.105)))
     panel.orderFrontRegardless()
     try await Task.sleep(for:.seconds(1))
     let cg=windowImage(panel)
@@ -39,10 +50,10 @@ app.setActivationPolicy(.accessory)
     try bitmap.representation(using:.png,properties:[:])!.write(to:root.appendingPathComponent("fast-mode-cog.png"))
     panel.orderOut(nil)
     print("PASS rendered Fast mode control")
-    // The selected Codex card should use the configured blue, even with no
-    // transcript injecting a readerStyle. Exclude favorites and footer controls.
+    // The selected Codex row should use the configured blue, even with no
+    // transcript injecting a readerStyle. Exclude the blue provider icon and usage bar.
     var bluePixels = 0
-    for y in (cg.height / 3)..<(cg.height * 2 / 3) {
+    for y in (cg.height * 43 / 100)..<(cg.height * 49 / 100) {
         for x in 0..<cg.width {
             guard let rgb = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
             if rgb.blueComponent > 0.5 && rgb.blueComponent > rgb.greenComponent * 1.5
