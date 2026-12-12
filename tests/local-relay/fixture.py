@@ -1,0 +1,81 @@
+"""Local-only test harness for the real Go relay and the simulator's pinned URLSession."""
+import base64, http.server, json, os, pathlib, secrets, socket, subprocess, sys
+def b64(raw):
+    return base64.b64encode(raw).decode()
+
+def key():
+    # SEC1 from the system OpenSSL, never persisted. P-256 scalar and point.
+    private = subprocess.check_output(["/usr/bin/openssl", "ecparam", "-name", "prime256v1",
+                                       "-genkey", "-noout", "-outform", "DER"])
+    assert private[5:7] == bytes([4, 32]) and private[-65] == 4
+    return b64(private[7:39]), b64(private[-65:])
+
+authority, pin = key()
+access = secrets.token_hex(32)
+token = secrets.token_hex(32)
+secret = b64(secrets.token_bytes(32))
+
+class Fake(http.server.BaseHTTPRequestHandler):
+    paired = False
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, status=200):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if self.path == "/v1/pair" and self.headers.get("X-Dev-Gateway") == access:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not Fake.paired and body.get("code") == secret:
+                Fake.paired = True
+                return self.reply(dict(token=token, macName="Relay test Mac", addresses=["10.0.0.1"]))
+        self.reply({}, 403)
+
+    def do_GET(self):
+        if self.headers.get("X-Dev-Gateway") != access or self.headers.get("X-Chatterbox-Token") != token:
+            return self.reply({}, 401)
+        path = self.path.partition("?")[0]
+        if path == "/v1/addresses":
+            return self.reply({"addresses": ["10.0.0.1"]})
+        if path == "/v1/chats":
+            return self.reply({"revision": 1, "groups": []})
+        if path == "/v1/hubs":
+            return self.reply({"hubs": []})
+        self.reply({}, 404)
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+def free():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+reverse = free()
+rk, rp = key()
+gk, gp = key()
+helpers = []
+def spawn(role, k, peer, **extra):
+    port = free()
+    config = dict(Role=role, Hosts=["127.0.0.1"], Port=port, Reverse=reverse, Key=k, Peer=peer, **extra)
+    process = subprocess.Popen([sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env={"GOMAXPROCS":"2"})
+    helpers.append(process)
+    process.stdin.write(json.dumps(config).encode() + b"\n")
+    process.stdin.flush()
+    assert process.stdout.readline() == b"ready\n"
+    return port
+
+relay = spawn("relay", rk, gp)
+direct = spawn("gateway", gk, rp, Authority=authority, Access=access, Backend=server.server_port)
+# Reserve a loopback port without listening. This simulates a lost direct path
+# while the relay and the actual Mac gateway stay up.
+unavailable = socket.socket()
+unavailable.bind(("127.0.0.1", 0))
+path = pathlib.Path(os.environ["CHATTERBOX_TEST_PORT_FILE"])
+path.with_suffix(".test").write_text(f"{relay}\nCBDEV1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\n")
+path.write_text(str(direct))
+server.serve_forever()

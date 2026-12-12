@@ -71,6 +71,12 @@ targets:
     # Chatterbox Dev's service is chatterboxd-dev, so it's never taken for the real one by name
     # (pgrep -x chatterboxd). The embed step can only copy the product under its own name, so it
     # is renamed here, before the app is signed; its own signature doesn't depend on its name.
+    - name: Include local relay in Dev
+      basedOnDependencyAnalysis: false
+      script: |
+        if [ "$CHATTERBOX_FLAVOR" = dev ]; then
+          "$SRCROOT/scripts/build-dev-relay.sh"
+        fi
     - name: Name Chatterbox Dev's service
       basedOnDependencyAnalysis: false
       script: |
@@ -181,6 +187,7 @@ targets:
         - UIInterfaceOrientationPortraitUpsideDown
         - UIInterfaceOrientationLandscapeLeft
         - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: Scan the pairing code shown by Chatterbox Dev on your Mac.
         NSLocalNetworkUsageDescription: Chatterbox finds and talks to Chatterbox on
           your Mac over your network.
         NSBonjourServices:
@@ -402,6 +409,7 @@ targets:
     - path: Core/Chatterbox/Support/HTTPFileTransfer.swift
     - path: Core/Shared/CompanionAPI.swift
     - path: Core/Shared/CompanionRetry.swift
+    - path: Core/Shared/RelayPairing.swift
     - path: Core/Shared/MobileSharedMedia.swift
     - path: Core/Shared/PlaceSuggestion.swift
     - path: ChatterboxDaemon

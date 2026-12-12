@@ -1,0 +1,135 @@
+#if CHATTERBOX_DEV
+import Foundation
+import CryptoKit
+import Security
+
+/// This exists only in chatterboxd-dev. The clients of the private runtime socket
+/// never receive the authority key, the helper configuration or the gateway secret.
+@MainActor
+final class DevRelay {
+    static let shared = DevRelay()
+    private var inputs = [Pipe]()
+    private var children = [Process]()
+    private var monitor: Task<Void, Never>?
+    private var addresses = [String]()
+    private var authority: P256.Signing.PrivateKey?
+    private var invitations = RelayInvitations()
+    private(set) var access = ""
+    private(set) var issue: String?
+
+    private func identity() throws -> P256.Signing.PrivateKey {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Flavor.current.relayKeychain,
+            kSecAttrAccount as String: "authority",
+            kSecUseAuthenticationUI as String: kSecUseAuthenticationUIFail
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { _, b in b } as CFDictionary, &result)
+        if status == errSecSuccess, let bytes = result as? Data {
+            return try P256.Signing.PrivateKey(rawRepresentation: bytes)
+        }
+        guard status == errSecItemNotFound else { throw RuntimeFailure("Cannot unlock the Dev relay identity in Keychain.") }
+        let identity = P256.Signing.PrivateKey()
+        var create = query
+        create.removeValue(forKey: kSecUseAuthenticationUI as String)
+        create[kSecValueData as String] = identity.rawRepresentation
+        create[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(create as CFDictionary, nil) == errSecSuccess else {
+            throw RuntimeFailure("Couldn’t save the Dev relay identity to Keychain.")
+        }
+        return identity
+    }
+
+    private func secret() -> String {
+        SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() }
+    }
+
+    // Only the UI can request a new invitation. Polling never extends its life.
+    func status(generate: Bool, cancel: Bool) -> JSON {
+        if cancel { invitations.cancel() }
+        guard children.count == 2, children.allSatisfy(\.isRunning), let authority else {
+            return ["ready": false, "message": .string(issue ?? "Waiting for the local relay…")]
+        }
+        guard !addresses.isEmpty else { return ["ready":false, "message":"Connect this Mac to a local Wi-Fi or Ethernet network."] }
+        if generate { invitations.issue() }
+        var result: [String:JSON] = ["ready": true, "message":"Direct and relay connections available on this network."]
+        if let invite = invitations.current(hosts: addresses, authority: authority.publicKey) {
+            result["invite"] = .string(invite.code)
+            result["expires"] = .number(invite.expires.timeIntervalSince1970)
+        }
+        return .object(result)
+    }
+
+    func redeem(_ value: String) -> Bool {
+        invitations.redeem(value)
+    }
+
+    func start() {
+        guard monitor == nil else { return }
+        monitor = Task {
+            while !Task.isCancelled {
+                let current = Array(Set(CompanionServer.addresses.filter(Flavor.localRelayAddress))).sorted()
+                if addresses != current || children.count != 2 || !children.allSatisfy(\.isRunning) {
+                    closeHelpers()
+                    addresses = current
+                    do {
+                        if authority == nil { authority = try identity() }
+                        guard let authority else { return }
+                        let relay = P256.Signing.PrivateKey(), gateway = P256.Signing.PrivateKey()
+                        access = secret()
+                        try spawn("relay", port: Flavor.current.localRelayPort, key: relay, peer: gateway.publicKey, authority: nil)
+                        try spawn("gateway", port: Flavor.current.securePhonePort, key: gateway, peer: relay.publicKey, authority: authority)
+                        issue = nil
+                    } catch {
+                        closeHelpers()
+                        issue = "Couldn’t start the Dev relay. Check the Dev service log and Keychain."
+                        RuntimeHooks.note("Dev relay startup failed: \(error.localizedDescription)")
+                    }
+                }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
+    }
+
+    func stop() {
+        monitor?.cancel()
+        monitor = nil
+        closeHelpers()
+        authority = nil
+    }
+
+    private func closeHelpers() {
+        invitations.cancel()
+        access = ""
+        for pipe in inputs { try? pipe.fileHandleForWriting.close() }
+        inputs.removeAll()
+        children.removeAll()
+    }
+
+    private func spawn(_ role: String, port: UInt16, key: P256.Signing.PrivateKey,
+                       peer: P256.Signing.PublicKey, authority: P256.Signing.PrivateKey?) throws {
+        let task = Process(), pipe = Pipe()
+        let bin = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent().deletingLastPathComponent()
+        task.executableURL = bin.appendingPathComponent("Helpers/ChatterboxRelay")
+        task.standardInput = pipe
+        task.standardOutput = FileHandle.nullDevice
+        task.environment = ["GOMAXPROCS": "2"]
+        var config: [String:Any] = [
+            "Role":role, "Hosts":["127.0.0.1"] + addresses, "Port":Int(port),
+            "Reverse":Int(Flavor.current.relayIngressPort),
+            "Key":key.rawRepresentation.base64EncodedString(), "Peer":peer.x963Representation.base64EncodedString()
+        ]
+        if let authority {
+            config["Authority"] = authority.rawRepresentation.base64EncodedString()
+            config["Access"] = access
+            config["Backend"] = Int(CompanionServer.port)
+        }
+        let data = try JSONSerialization.data(withJSONObject: config) + Data([10])
+        try task.run()
+        inputs.append(pipe)
+        children.append(task)
+        try pipe.fileHandleForWriting.write(contentsOf: data)
+    }
+}
+#endif

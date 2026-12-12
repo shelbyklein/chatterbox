@@ -18,7 +18,10 @@ build_config=Release derived=build/DerivedDataMobile
 if [[ "${1:-}" == --dev ]]; then build_config=Dev derived=build/DerivedDataMobile-Dev; shift; fi
 config="$HOME/.appstoreconnect/config"
 auth=(-allowProvisioningUpdates)
-if [[ -f "$config" ]]; then
+# For local-only Dev trials, use the profiles and Swift packages already on this Mac.
+if [[ "${CHATTERBOX_LOCAL_ONLY:-0}" == 1 ]]; then
+  auth=(-disableAutomaticPackageResolution -skipPackageUpdates)
+elif [[ -f "$config" ]]; then
   # shellcheck disable=SC1090
   source "$config"
   auth+=(-authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${KEY_ID}.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
@@ -42,7 +45,7 @@ PY
 [[ "$device" == ERR* ]] && { echo "${device#ERR }" >&2; exit 1; }
 udid=${device%% *}
 # A phone new to the developer account is registered first, so its profile can include it.
-[[ -f "$config" ]] && /usr/bin/python3 -I scripts/register-device.py "$udid" "${device#* }"
+[[ "${CHATTERBOX_LOCAL_ONLY:-0}" != 1 && -f "$config" ]] && /usr/bin/python3 -I scripts/register-device.py "$udid" "${device#* }"
 echo "Building for ${device#* }…"
 # Release: Debug runs the Screen Sharing decoding and sign-in maths about 25 times slower.
 # Local Release installs use singlefile -O + dwarf so Xcode compiles incrementally and hits the

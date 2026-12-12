@@ -94,6 +94,8 @@
 	<array>
 		<string>$(CHATTERBOX_BONJOUR_TYPE)</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan the pairing code shown by Chatterbox Dev on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Chatterbox finds and talks to Chatterbox on your Mac over your network.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

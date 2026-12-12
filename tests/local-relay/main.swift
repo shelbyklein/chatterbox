@@ -1,0 +1,35 @@
+import Foundation
+import CryptoKit
+import CoreImage
+import Vision
+
+let now = Date()
+let mac = P256.Signing.PrivateKey().publicKey
+let hosts = ["192.168.3.4", "10.0.0.4"]
+var codes = RelayInvitations()
+codes.issue(at: now)
+let original = codes.current(hosts: hosts, authority: mac, at: now)!
+let invite = try DevInvitation(original.code)
+precondition(invite.authority == mac.x963Representation && invite.addresses == hosts)
+precondition(codes.current(hosts: hosts, authority: mac, at: now.addingTimeInterval(599))?.code == original.code)
+precondition(codes.current(hosts: hosts, authority: mac, at: original.expires) == nil)
+precondition(!codes.redeem(invite.secret, at: original.expires))
+codes.issue(at: now)
+let replacement = try DevInvitation(codes.current(hosts: hosts, authority: mac)!.code)
+precondition(!codes.redeem(invite.secret))
+precondition(!codes.redeem("123456"))
+precondition(codes.redeem(replacement.secret))
+precondition(!codes.redeem(replacement.secret))
+codes.issue()
+let cancelled = try DevInvitation(codes.current(hosts: hosts, authority: mac)!.code)
+codes.cancel()
+precondition(!codes.redeem(cancelled.secret))
+for host in ["100.70.3.4", "127.0.0.1", "172.32.0.1", "192.168.7.055", "10.01.2.3", "10.0.0.5:443", "203.0.113.4", "test.invalid"] {
+    precondition((try? DevInvitation(original.code.replacingOccurrences(of: hosts[0], with: host))) == nil)
+}
+let image = invitationImage(original.code)!
+let request = VNDetectBarcodesRequest()
+request.symbologies = [.qr]
+try VNImageRequestHandler(cgImage: image).perform([request])
+precondition(request.results?.first?.payloadStringValue == original.code)
+print("PASS QR round trip, local addresses only, expiry, rotation, cancellation and one-time redemption")

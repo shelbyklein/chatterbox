@@ -1,0 +1,57 @@
+#if RELAY_TEST
+import XCTest
+
+extension HomeNavTests {
+    @MainActor func testDevRelayPairAndRestore() throws {
+        let app = XCUIApplication()
+        let env = ProcessInfo.processInfo.environment
+        continueAfterFailure = false
+        app.launchEnvironment = ["RESET_TEST_IDENTITY":"yes", "CHATTERBOX_TEST_HOST":"127.0.0.1", "TEST_DIRECT": fixturePort, "TEST_RELAY":try XCTUnwrap(env["RELAY_PORT"]),
+                                 "TEST_INVITE":try XCTUnwrap(env["RELAY_INVITE"]),
+                                 "CHATTERBOX_PREFERENCES_SUITE":"relay-test-" + UUID().uuidString]
+        app.launchArguments = ["-mobileChatListPage","projects","-deskIntroduced","YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 12))
+        capture("dev-pair", app)
+        app.buttons["Paste an invitation instead"].tap()
+        app.buttons["Load fixture invitation"].tap()
+        app.buttons["pair-dev"].tap()
+        guard app.buttons["Connection"].waitForExistence(timeout: 18) else {
+            capture("pair-failure", app)
+            return XCTFail("Pairing failed. \(app.staticTexts.allElementsBoundByIndex.map(\.label))")
+        }
+        app.buttons["Connection"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 10))
+        let toggle = app.switches.matching(identifier: "dev-relay-only").firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Local relay"].waitForExistence(timeout: 10))
+        capture("dev-local-relay", app)
+        app.terminate()
+        app.launchEnvironment["RESET_TEST_IDENTITY"] = nil
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 10))
+        // With the test switch off and the direct port unavailable, the same
+        // saved identity should transparently authenticate over the relay.
+        app.terminate()
+        app.launchEnvironment["TEST_DIRECT"] = try XCTUnwrap(env["UNAVAILABLE_PORT"])
+        app.launch()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+        app.buttons["Connection"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Local relay"].waitForExistence(timeout: 12))
+        XCTAssertEqual(app.switches.matching(identifier: "dev-relay-only").firstMatch.value as? String, "0")
+        for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }
+        app.buttons["settings-unpair"].tap()
+        app.buttons["Unpair"].tap()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 8))
+    }
+}
+#endif
