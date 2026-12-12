@@ -19,6 +19,7 @@ scripts/migrate-morning-priorities.py test-general-automation-migration.sh
 ChatterboxMobile/ChatListView.swift test-mobile-home-nav.sh
 ChatterboxMobile/MobileNewReplies.swift test-mobile-home-nav.sh
 Core/ChatterboxMobile/ChatListView.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/ChatSettingsSheet.swift test-mobile-home-nav.sh
 Core/ChatterboxMobile/MobileNewReplies.swift test-mobile-home-nav.sh
 
 tests/tests-for/ test-tests-for.sh

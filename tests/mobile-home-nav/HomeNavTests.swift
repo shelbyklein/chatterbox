@@ -2965,6 +2965,56 @@ final class HomeNavTests: XCTestCase {
  }
  /// New Chat button placement beside the title, New Chat settings-first sheet, and New Project
  /// creation in one consolidated launch.
+ @MainActor func testQuickSwitchEffort() async throws {
+  try await fixture("reset")
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456",
+                           "CHATTERBOX_TEST_PORT":fixturePort, "CHATTERBOX_PREFERENCES_SUITE":"cb-presets-"+UUID().uuidString]
+  app.launch()
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15))
+  tab("Activity",app).tap()
+  app.buttons["New Chat"].firstMatch.tap()
+  let high = app.buttons["quick-switch-claude|opus|high"]
+  XCTAssertTrue(high.waitForExistence(timeout:8))
+  let star = app.buttons["save-preset-claude-opus"]
+  reveal(star,app)
+  star.tap()
+  let low = app.buttons["Low"].firstMatch
+  XCTAssertTrue(low.waitForExistence(timeout:4))
+  low.tap()
+  let replace = app.buttons["Sonnet 5.5 · Med"].firstMatch
+  XCTAssertTrue(replace.waitForExistence(timeout:4))
+  replace.tap()
+  let quick = app.buttons["quick-switch-claude|opus|low"]
+  XCTAssertTrue(quick.waitForExistence(timeout:5) && high.exists)
+  quick.tap()
+  await fulfillment(of:[expectation(for:NSPredicate(format:"selected == true"), evaluatedWith:quick)],timeout:5)
+  let lowQuery = try await newChatQueries().last
+  XCTAssertEqual(lowQuery?["effort"],"low")
+  high.tap()
+  await fulfillment(of:[expectation(for:NSPredicate(format:"selected == true"), evaluatedWith:high)],timeout:5)
+  capture("quick-switch-efforts",app)
+  app.buttons["quick-switch-codex|gpt-6.2-sol|high"].tap()
+  await fulfillment(of:[expectation(for:NSPredicate(format:"selected == true"), evaluatedWith:app.buttons["quick-switch-codex|gpt-6.2-sol|high"])],timeout:5)
+  let codex = try await newChatQueries().last
+  XCTAssertEqual(codex?["backend"],"codex")
+  XCTAssertEqual(codex?["effort"],"high")
+  XCTAssertEqual(codex?["model"],"gpt-6.2-sol")
+  quick.press(forDuration: 0.8)
+  let medium = app.buttons["Medium"].firstMatch
+  XCTAssertTrue(medium.waitForExistence(timeout:4))
+  medium.tap()
+  let edited = app.buttons["quick-switch-claude|opus|medium"]
+  XCTAssertTrue(edited.waitForExistence(timeout:5) && high.exists && !quick.exists)
+  XCTAssertTrue(app.buttons["quick-switch-codex|gpt-6.2-sol|high"].isSelected,
+                "Editing a preset does not change the active selection")
+  edited.tap()
+  await fulfillment(of:[expectation(for:NSPredicate(format:"selected == true"), evaluatedWith:edited)],timeout:5)
+  let updated = try await newChatQueries().last
+  XCTAssertEqual(updated?["backend"],"claude")
+  XCTAssertEqual(updated?["effort"],"medium")
+ }
+
  @MainActor func testNewChatFlow() async throws {
   try await fixture("reset")
   let app=XCUIApplication()

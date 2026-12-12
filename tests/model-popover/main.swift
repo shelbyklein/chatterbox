@@ -23,6 +23,7 @@ Thread.detachNewThread { Thread.sleep(forTimeInterval: 120); print("FAIL timed o
     check(setups.map(\.model) == old.map(\.model), "Preserves previous shortcut IDs and order")
     var renamed = setups
     renamed[0].name = "Longform"
+    renamed[3] = PickerSetup(name: "Quick edits", provider: .claude, model: "opus", effort: "low")
     AppPreferences.defaults.set(try JSONEncoder().encode(renamed), forKey: PickerSetup.key)
     check(PickerSetup.load() == renamed && QuickModelFavorites.load() == old, "New names round-trip independently")
     let model=AppModel()
@@ -68,6 +69,10 @@ Thread.detachNewThread { Thread.sleep(forTimeInterval: 120); print("FAIL timed o
         }
         try await Task.sleep(for: .milliseconds(300))
     }
+    try await tap("Quick Switch: Quick edits", 285, 162)
+    check(session.record.model == "opus" && session.record.effort == "low", "A second preset for Opus restores Low")
+    try await tap("Switch back", 350, 35)
+    check(session.record.model == "opus" && session.record.effort == "high", "Switch back restores an effort-only change")
     try await tap("Gemini", 269, 209)
     try shot(window, "browsing.png", root)
     check(session.record.backend == .claude, "Browsing a provider leaves the session alone")
@@ -91,6 +96,17 @@ Thread.detachNewThread { Thread.sleep(forTimeInterval: 120); print("FAIL timed o
         check(session.record.backend == .gemini && session.record.gemini?.model == "gemini-4-neon",
               "Return selects the first matching model across providers")
     } else { check(false, "Search focuses the text field") }
+    let priorWindows = Set(app.windows.filter(\.isVisible).map(\.windowNumber))
+    try await tap("Save setup", 365, 73)
+    let editorWindow = app.windows.first {
+        $0.isVisible && !priorWindows.contains($0.windowNumber) && $0.contentView != nil
+            && $0.frame.width >= 280 && $0.frame.height > 120
+    }
+    if let editorWindow {
+        try shot(editorWindow, "preset-editor.png", root)
+        check(true, "Save setup opens the preset editor")
+        editorWindow.performClose(nil)
+    } else { check(false, "Save setup opens the preset editor") }
     // A session on an open model opens on the Open models list.
     session.record.openModel="qwen3.5:9b"
     window.contentView=NSHostingView(rootView:ModelPopover(session:session){}.background(Color(white:0.14)).environment(model).environment(\.colorScheme,.dark))

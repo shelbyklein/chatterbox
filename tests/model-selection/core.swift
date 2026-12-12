@@ -202,6 +202,21 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     req.add(.init(model: "opus"), backend: "claude")
     try check(req.bedrockModel == nil && req.model == "opus", "Companion SettingsRequest clears Bedrock when another model is picked")
 
+    req.add(.init(backend: "codex", model: "gpt-6.1-sol", effort: "high"), backend: "claude")
+    try check(req.backend == "codex" && req.model == "gpt-6.1-sol" && req.effort == "high",
+              "New Chat keeps the effort from a preset that changes providers")
+    req.add(.init(backend: "claude", model: "opus", effort: ""), backend: "codex")
+    try check(req.effort == "", "Auto explicitly clears the previous effort")
+    req.add(.init(backend: "codex", model: "gpt-6.1-sol"), backend: "claude")
+    try check(req.effort == nil, "A plain model change still drops the previous effort")
+    var commands: [JSON] = []
+    s.remoteCommand = { _, body in commands.append(body) }
+    ModelSelection.apply(.init(backend: .claude, model: "sonnet"), effort: "low", to: s)
+    try check(commands.count == 1 && commands[0]["model"]?.string == "sonnet"
+              && commands[0]["effort"]?.string == "low" && commands[0]["backend"] == nil,
+              "Mac delivers a same-provider model and effort together")
+    s.remoteCommand = nil
+
     for s in runtime.sessions {s.shutdown()}
     try runtime.flush()
     print("PASS model selection")
