@@ -16,6 +16,194 @@ app.setActivationPolicy(.accessory)
     try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:root+"/"+name))
     window.orderOut(nil)
 }
+// Exercise the shared grid through the three real Settings tabs in the isolated fixture.
+@MainActor func checkScopeGrids(_ model: AppModel, _ root: String) async throws {
+    let tags = [("wordpress", "WordPress"), ("oxygen", "Oxygen Builder"), ("ios-app", "iOS App"), ("meta-ads", "Meta Ads")]
+        .enumerated().map { ContextTag(id: $1.0, name: $1.1, sortOrder: $0) }
+    let website = HubSpoke(kind: .project, target: root + "/playcase.gg", label: "playcase.gg")
+    let marketing = HubSpoke(kind: .project, target: root + "/marketing", label: "Marketing")
+    let events = HubSpoke(kind: .project, target: root + "/events", label: "Events")
+    let play = Hub(name: "PlayCase", spokes: [website, marketing], sortOrder: 0)
+    let usa = Hub(name: "USA Archery", spokes: [events], sortOrder: 1)
+    let skd = Hub(name: "SKD", sortOrder: 2)
+    model.hubs = [play, usa, skd, Hub(name: "Retro RPGs", sortOrder: 3), Hub(name: "Apps & Tools", sortOrder: 4)]
+    try ContextTags.save(ContextTagRegistry(tags: tags, projectTags: [website.normalizedTarget: ["wordpress"]]))
+    let agents = zip(["Archie", "SKD", "Playbot"], [usa, skd, play]).map { name, hub in
+        Companion.DeskAgent(id: UUID(), name: name, scopeKind: "hub", scopeID: hub.id.uuidString,
+                            scopeLabel: hub.name, scopes: [.init(kind: "hub", scopeID: hub.id.uuidString, label: hub.name)], sessionID: UUID(), enabled: true)
+    }
+    DeskModel.shared.load(.init(revision: 1, needsYou: [], incoming: [], working: [], agents: agents))
+    let skill = try SkillCatalog.createSkill(slug: "app-icon-design", name: "App Icon Design",
+        description: "Design app icons for iOS and macOS.", categories: ["iOS & Mac"], body: "Draw an icon.")
+    let server = ToolServer(name: "design", kind: .command, command: "design-mcp")
+    try ToolScopes.save([
+        ToolScope.chatterbox.key: ToolSet(servers: [server]),
+        ToolScope.hub(play.id).key: ToolSet(skills: [skill.id]),
+        ToolScope.project(marketing.normalizedTarget).key: ToolSet(off: [ToolKey.skill(skill.id)])
+    ])
+    var record = ConversationRecord(model: "default", effort: "", personality: .neutral)
+    record.projectFolder = root + "/Workspace/Illustration and product photography archive"
+    record.title = "Review campaign artwork for the spring launch"
+    _ = model.insertSession(record)
+    for i in 1...21 {
+        var thread = ConversationRecord(model: "default", effort: "", personality: .neutral)
+        thread.title = "Campaign brief \(i)"
+        _ = model.insertSession(thread)
+    }
+
+    let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 1520, height: 980),
+                          styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.appearance = NSAppearance(named: .darkAqua)
+    defer { window.orderOut(nil) }
+    func show(_ view: some View) async throws {
+        window.contentView = NSHostingView(rootView: view.environment(model).environment(\.colorScheme, .dark).background(Color.black))
+        window.makeKeyAndOrderFront(nil)
+        try await Task.sleep(for: .milliseconds(450))
+    }
+    func capture(_ name: String) throws {
+        let view = window.contentView!
+        view.layoutSubtreeIfNeeded()
+        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: root + "/" + name + ".png"))
+    }
+    // SwiftUI's accessibility nodes expose AppKit selectors without conforming
+    // to NSAccessibilityProtocol. Traverse the actual controls in the test window.
+    func controls(_ node: AnyObject) -> [AnyObject] {
+        let children = node.accessibilityChildren?() as? [AnyObject] ?? []
+        return [node] + children.flatMap(controls)
+    }
+    func all() -> [AnyObject] { controls(window.contentView!) }
+    func toggle(_ scope: ToolScope) -> AnyObject? {
+        all().first { $0.accessibilityIdentifier?() == "scope-\(scope.key)" }
+    }
+    func button(_ label: String) -> AnyObject? { all().first { $0.accessibilityLabel?() == label } }
+    func press(_ control: AnyObject?, _ name: String) async throws {
+        precondition(control?.accessibilityPerformPress?() == true, "Missing control: \(name)")
+        try await Task.sleep(for: .milliseconds(225))
+    }
+    func change(_ scope: ToolScope) async throws -> ToolSet {
+        let before = ToolScopes.load()
+        try await press(toggle(scope), scope.key)
+        let after = ToolScopes.load()
+        let changed = Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+        precondition(changed == [scope.key], "Expected only \(scope.key) to change, got \(changed)")
+        return after[scope.key] ?? ToolSet()
+    }
+    func checkLayout(_ count: Int) {
+        print("Checking \(count) columns across \(all().count) elements"); fflush(stdout)
+        let playbooks = tags.map { tag in
+            let control = toggle(.tag(tag.id))!
+            precondition(control.accessibilityLabel?() == tag.name)
+            return control.accessibilityFrame!()
+        }
+        let xs = Set(playbooks.map { $0.midX.rounded() })
+        precondition(xs.count == count, "Expected \(count) columns, got \(playbooks)")
+        for (i, agent) in agents.enumerated() {
+            let frame = toggle(.agent(agent.id))!.accessibilityFrame!()
+            precondition(abs(frame.midX - playbooks[i].midX) < 1, "Agent columns align with Playbooks")
+        }
+    }
+    for (width, n) in [(0, 1), (531, 1), (532, 2), (803, 2), (804, 3), (1075, 3), (1076, 4), (1800, 4)] {
+        precondition(ScopeEnablementView.columns(for: CGFloat(width)) == n)
+    }
+    print("Scope grid evidence: \(root)"); fflush(stdout)
+    // Query only this process to make SwiftUI vend its accessibility children.
+    var value: CFTypeRef?
+    _ = AXUIElementCopyAttributeValue(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute as CFString, &value)
+
+    try await show(SkillsDirectoryView())
+    checkLayout(4)
+    try capture("skills")
+    func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+    func filter(_ query: String) async throws {
+        let field = descendants(window.contentView!).compactMap { $0 as? NSTextField }
+            .first { $0.placeholderString?.contains("Filter Playbooks") == true }!
+        precondition(window.makeFirstResponder(field))
+        let editor = field.currentEditor() as! NSTextView
+        editor.selectAll(nil)
+        editor.insertText(query, replacementRange: editor.selectedRange())
+        try await Task.sleep(for: .milliseconds(250))
+    }
+    // Exercise the native Space key action with focus on WordPress. No system
+    // keyboard navigation preference needs to be changed for the test.
+    let switches = descendants(window.contentView!).compactMap { $0 as? NSSwitch }
+    let first = switches.filter { $0.controlSize == .small }.min {
+        let a = $0.convert($0.bounds, to: window.contentView)
+        let b = $1.convert($1.bounds, to: window.contentView)
+        return (a.midY, a.midX) < (b.midY, b.midX)
+    }!
+    precondition(window.makeFirstResponder(first))
+    for type in [NSEvent.EventType.keyDown, .keyUp] {
+        window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, characters: " ", charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49)!)
+    }
+    try await Task.sleep(for: .milliseconds(250))
+    precondition(ToolScopes.load()["tag:wordpress"]?.skills == [skill.id])
+    _ = try await change(.tag("wordpress"))
+
+    let site = ToolScope.project(website.normalizedTarget)
+    let event = ToolScope.project(events.normalizedTarget)
+    let child = ToolScope.project(marketing.normalizedTarget)
+    let initial = ToolScopes.load()
+    try await press(button("Show PlayCase Spaces"), "PlayCase")
+    try await press(button("Show USA Archery Spaces"), "USA Archery")
+    precondition(ToolScopes.load() == initial)
+    precondition(toggle(site)!.accessibilityFrame!().midY > toggle(event)!.accessibilityFrame!().midY)
+    for (width, count) in [(1200, 3), (920, 2), (760, 1), (1520, 4)] {
+        window.setContentSize(NSSize(width: width, height: 980))
+        try await Task.sleep(for: .milliseconds(250))
+        checkLayout(count)
+        precondition(button("Hide PlayCase Spaces") != nil && button("Hide USA Archery Spaces") != nil)
+        try capture("skills-\(count)")
+    }
+    let siteChanges = try await change(site)
+    precondition(siteChanges.off == [ToolKey.skill(skill.id)], "A Space can override its parent Hub")
+    _ = try await change(site)
+    let tagChanges = try await change(.tag("ios-app"))
+    precondition(tagChanges.skills == [skill.id])
+    let agentChanges = try await change(.agent(agents[2].id))
+    precondition(agentChanges.off == [ToolKey.skill(skill.id)])
+    try await press(button("Enabled only"), "Enabled only")
+    precondition(toggle(child) == nil && toggle(site) != nil && toggle(.tag("wordpress")) == nil)
+    try await press(button("Enabled only"), "Enabled only")
+    try await press(button("Hide PlayCase Spaces"), "PlayCase")
+    try await press(button("Hide USA Archery Spaces"), "USA Archery")
+    precondition(toggle(site) == nil && toggle(event) == nil)
+    let folderChanges = try await change(.project(record.projectFolder!))
+    precondition(folderChanges.skills == [skill.id])
+    try await filter("Marketing")
+    precondition(toggle(child) != nil && toggle(site) == nil && toggle(event) == nil)
+    try await filter("")
+    precondition(toggle(child) == nil)
+    try await press(button("Show Threads"), "Threads")
+    func threadCount() -> Int {
+        all().filter { $0.accessibilityIdentifier?()?.hasPrefix("scope-chat:") == true }.count
+    }
+    precondition(threadCount() == 20)
+    try capture("skills-threads")
+    try await press(button("Hide Threads"), "Threads")
+    precondition(threadCount() == 0)
+    try await filter("Campaign brief")
+    precondition(threadCount() == 21)
+    let newest = model.sessions.first { $0.title == "Campaign brief 21" }!
+    let threadChanges = try await change(.chat(newest.id))
+    precondition(threadChanges.skills == [skill.id])
+    try await show(MCPServersSettingsView())
+    checkLayout(4)
+    let serverChanges = try await change(.tag("wordpress"))
+    precondition(serverChanges.off.contains(ToolKey.server(server.name)))
+    try capture("servers")
+    try await show(ConnectorsSettingsView())
+    checkLayout(4)
+    let connectorChanges = try await change(.hub(usa.id))
+    precondition(connectorChanges.off.contains(ToolKey.connector("Gmail")))
+    try capture("connectors")
+    print("PASS Skills, MCP Servers and Connectors grids, keyboard, overrides, Hub expansion, filters and thread limits")
+}
+
 @MainActor func run() async throws {
     let root=ProcessInfo.processInfo.environment["CHATTERBOX_DATA_DIR"]!
     precondition(root.hasPrefix("/tmp/chatterbox-tools-settings."))
@@ -112,6 +300,7 @@ app.setActivationPolicy(.accessory)
     try "".write(toFile:home+"/.codex/config.toml",atomically:true,encoding:.utf8)
     try ToolScopes.save([:])
     try await openTools(.codex,"button-empty")
+    try await checkScopeGrids(model, root)
     // Clean exits replace the previous-run marker, even if one already exists.
     let diagnostics=URL(fileURLWithPath:root+"/Diagnostics")
     try Data("old marker".utf8).write(to:diagnostics.appendingPathComponent("last-run.json"))
