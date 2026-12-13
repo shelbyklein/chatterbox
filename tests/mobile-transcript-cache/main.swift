@@ -1,0 +1,45 @@
+import Foundation
+
+@main struct TranscriptCacheTests {
+    static func item(_ kind: Companion.Item.Kind, _ text: String, queued: Bool = false, pending: Bool = false) -> Companion.Item {
+        .init(id: UUID(), kind: kind, text: text, isStreaming: false, isCommentary: false,
+              isPending: pending, attachments: [], isQueued: queued)
+    }
+
+    static func main() throws {
+        let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CHATTERBOX_TEST_TRANSCRIPT_CACHE"]!)
+        precondition(folder.path.contains("mobile-transcript-cache."))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let base = #"{"revision":1,"summary":{"id":"11111111-1111-1111-1111-111111111111","title":"Chat","backend":"codex","isRunning":false,"isWaitingOnYou":false,"updatedAt":"2026-10-02T00:00:00Z"},"settings":"Codex","items":[],"earlierCount":7}"#
+        var detail = try Companion.decoder.decode(Companion.ChatDetail.self, from: Data(base.utf8))
+        let id = detail.summary.id
+        let file = folder.appendingPathComponent(id.uuidString + ".json")
+        let pending = item(.approval, "approval", pending: true)
+        let queued = item(.user, "queued", queued: true)
+        let recent = [item(.user,"two"),item(.tool,"tool"),item(.assistant,"answer two"),item(.user,"three"),item(.thought,"progress"),queued]
+        detail.items = [item(.user,"one"),pending,item(.assistant,"old answer")] + recent
+        let compact = detail.keepingRecentTurns()
+        precondition(compact.items == [pending] + recent && compact.earlierCount == 9)
+        precondition(compact.keepingRecentTurns().items == compact.items)
+        precondition(detail.keepingRecentTurns(4).items == detail.items)
+        print("PASS pending actions, tools, queued prompts and an in-progress turn")
+        try Companion.encoder.encode(detail).write(to: file)
+        precondition(MobileTranscriptCache.load(id)?.items == compact.items)
+        MobileTranscriptCache.compactExistingTranscripts()
+        MobileTranscriptCache.flush()
+        func disk() throws -> Companion.ChatDetail {
+            try Companion.decoder.decode(Companion.ChatDetail.self, from: Data(contentsOf: file))
+        }
+        let migrated = try disk()
+        precondition(migrated.items == compact.items && migrated.earlierCount == 9)
+        detail.items.append(item(.assistant, "new reply"))
+        MobileTranscriptCache.save(detail)
+        MobileTranscriptCache.flush()
+        let saved = try disk()
+        precondition(saved.items == detail.keepingRecentTurns().items && saved.earlierCount == 9)
+        precondition(detail.items.count == 10 && detail.earlierCount == 7)
+        detail.items = [item(.assistant, "one"),item(.assistant,"two"),item(.assistant,"three")]
+        precondition(detail.keepingRecentTurns().items.map(\.text) == ["two","three"])
+        print("PASS old caches migrated, disk saves bounded, original unchanged, reply-only history bounded")
+    }
+}

@@ -52,6 +52,49 @@ final class ScrollTests: XCTestCase {
   let label = try XCTUnwrap(row?.label)
   return app.staticTexts.containing(NSPredicate(format: "label == %@", label)).firstMatch
  }
+ @MainActor func assertStartsAtTop(_ app:XCUIApplication, _ item:XCUIElement) {
+  let top=max(app.navigationBars.firstMatch.frame.maxY,app.scrollViews["chatTranscript"].frame.minY)
+  XCTAssertEqual(item.frame.minY,top,accuracy:19,"Latest message begins at the top of the visible transcript")
+ }
+ @MainActor func testOpenAtLastMessage() async throws {
+  try await control("reset")
+  try await control("long")
+  let app=openChat()
+  let first=text(app,"Start of the long reply")
+  XCTAssertTrue(first.waitForExistence(timeout:8))
+  try await Task.sleep(for:.seconds(1.6))
+  capture("open-long-answer",app)
+  assertStartsAtTop(app,first)
+  XCTAssertTrue(first.isHittable)
+  XCTAssertFalse(text(app,"End of the long reply").isHittable)
+  XCTAssertTrue(app.buttons["Queued draft"].exists, "The queue stays available and does not count as a turn")
+  XCTAssertTrue(text(app,"Question 29").exists)
+  XCTAssertFalse(text(app,"Question 28").exists)
+  app.scrollViews["chatTranscript"].swipeUp()
+  try await Task.sleep(for:.seconds(1))
+  XCTAssertFalse(first.isHittable,"The opening anchor yields to the reader")
+ }
+ @MainActor func testTwoTurnsAndEarlier() async throws {
+  try await control("reset")
+  let app=openChat()
+  try await Task.sleep(for:.seconds(1.7))
+  capture("open-short-answer",app)
+  assertStartsAtTop(app,text(app,"Answer 30"))
+  XCTAssertTrue(text(app,"Question 29").exists)
+  XCTAssertFalse(text(app,"Answer 28").exists)
+  let load=app.buttons["load-earlier-messages"]
+  for _ in 0..<5 where !load.isHittable { readOlder(app) }
+  XCTAssertTrue(load.isHittable)
+  load.tap()
+  XCTAssertTrue(text(app,"Question 27").waitForExistence(timeout:6))
+  XCTAssertFalse(text(app,"Question 26").exists)
+  capture("two-more-turns",app)
+  app.terminate()
+  let reopened=openChat()
+  try await Task.sleep(for:.seconds(1.5))
+  XCTAssertFalse(text(reopened,"Answer 28").exists)
+  assertStartsAtTop(reopened,text(reopened,"Answer 30"))
+ }
  /// Opening a chat and scrolling up straight away, while it still pins the newest message, once
  /// froze the app in a LazyVStack layout loop (3 in 3 runs of this test). Several times over.
  @MainActor func testFreezeOnEarlyScroll() async throws {
@@ -101,7 +144,7 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   try await control("hold-image")
   let app = openChat()
-  let anchor = text(app, "Answer 28")
+  let anchor = text(app, "Answer 29")
   readOlder(app)
   for _ in 0..<8 {
    if anchor.exists && anchor.isHittable && anchor.frame.minY > app.navigationBars.firstMatch.frame.maxY { break }
@@ -167,8 +210,12 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(text(app, "Streaming reply").waitForExistence(timeout: 8))
   try await Task.sleep(for: .seconds(2))
   XCTAssertTrue(atEnd(app), "follows while at the end")
-  // Read upward: scroll up until an earlier answer is on screen.
-  for _ in 0..<4 { app.swipeDown(velocity: .slow) }
+  // Two short turns may fit entirely on screen. Request history to read above the live turn.
+  let earlier = app.buttons["load-earlier-messages"]
+  for _ in 0..<5 where !earlier.isHittable { readOlder(app) }
+  XCTAssertTrue(earlier.isHittable)
+  earlier.tap()
+  XCTAssertTrue(text(app,"Answer 27").waitForExistence(timeout:6))
   let anchor = try readingAnchor(app)
   XCTAssertFalse(atEnd(app))
   let label = String(anchor.label.prefix(10)), frame = anchor.frame   // "Answer NN."

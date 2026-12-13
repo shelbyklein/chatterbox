@@ -16,6 +16,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
   global revision,delay_next
   self.rfile.read(int(self.headers.get('Content-Length',0)))
   if self.path=='/v1/pair':return self.reply({'token':'fixture-only','macName':'Regression Mac','addresses':['127.0.0.1']})
+  # Opening a thread acknowledges seen state separately from sending a message.
+  if self.path.startswith('/v1/chats/') and self.path.endswith('/seen'):return self.reply({'ok':True})
   if self.path=='/test/delay':delay_next=True;return self.reply({'armed':True})
   if self.path=='/test/advance':revision+=1; return self.reply({'revision':revision})
   logs.append({'method':'POST','path':self.path});self.send_error(400,'No chat writes allowed')
@@ -26,7 +28,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if delayed:delay_next=False
   logs.append({'method':'GET','path':self.path,'time':time.time(),'delayed':delayed}); (ROOT/'requests.json').write_text(json.dumps(logs))
   if delayed:time.sleep(8)
-  if self.path.split('?')[0]=='/v1/chats':return self.reply({'unchanged':True,'revision':revision} if f'?since={revision}' in self.path else {'revision':revision,'groups':[{'id':'chats','kind':'chats','title':'Chats','chats':[summary(0)]},{'id':'projects','kind':'projects','title':'Projects','chats':[summary(1)]}]})
+  if self.path.split('?')[0]=='/v1/chats':return self.reply({'unchanged':True,'revision':revision} if f'?since={revision}' in self.path else {'revision':revision,'groups':[{'id':'chats','kind':'chats','title':'Chats','chats':[summary(0),summary(1)]}]})
   if self.path=='/v1/addresses':return self.reply({'addresses':['127.0.0.1']})
   for i,ident in enumerate(IDS):
    if self.path.startswith('/v1/chats/'+ident):return self.reply({'unchanged':True,'revision':revision} if f'?since={revision}' in self.path else detail(i))

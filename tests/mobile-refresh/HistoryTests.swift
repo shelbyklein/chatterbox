@@ -39,7 +39,7 @@ final class HistoryTests: XCTestCase {
       ready.waitForExistence(timeout: 10), "No history after opening: \(app.debugDescription)")
     let before = try await control("/test/log") as! [[String: Any]]
     let count = before.filter {
-      ($0["path"] as? String) == "/v1/chats/11111111-1111-1111-1111-111111111111"
+      ($0["path"] as? String)?.split(separator:"?").first == "/v1/chats/11111111-1111-1111-1111-111111111111"
     }.count
     XCUIDevice.shared.press(.home)
     let state = try await control("/test/advance", post: true) as! [String: Any]
@@ -51,12 +51,12 @@ final class HistoryTests: XCTestCase {
     XCTAssertTrue(fresh.waitForExistence(timeout: 3), "Foreground did not refresh immediately")
     let after = try await control("/test/log") as! [[String: Any]]
     XCTAssertGreaterThan(
-      after.filter { ($0["path"] as? String) == "/v1/chats/11111111-1111-1111-1111-111111111111" }
-        .count, count, "Foreground never forced a full refresh")
+      after.filter { ($0["path"] as? String)?.split(separator:"?").first == "/v1/chats/11111111-1111-1111-1111-111111111111" }
+        .count, count, "Foreground never requested a refresh")
     capture("chat-foreground", app)
     // Return to the list and reopen, without sending anything.
     // The back button is named after the tab now, not the Mac.
-    let back = app.navigationBars.buttons.element(boundBy: 0)
+    let back = app.buttons["BackButton"].firstMatch
     XCTAssertTrue(back.waitForExistence(timeout: 3)); back.tap()
     XCTAssertTrue(row.waitForExistence(timeout: 5), "back on the list")
     let next = try await control("/test/advance", post: true) as! [String: Any]
@@ -96,12 +96,9 @@ final class HistoryTests: XCTestCase {
     }
     let calls = try await control("/test/log") as! [[String: Any]]
     XCTAssertTrue(calls.contains { ($0["delayed"] as? Bool) == true })
-    let back = app.navigationBars.buttons.matching(
-      NSPredicate(format: "label CONTAINS %@", "Regression Mac")
-    ).firstMatch
-    if back.exists { back.tap() } else { app.navigationBars.buttons.element(boundBy: 0).tap() }
-    // The project session is on the Projects tab.
-    app.tabBars.buttons["Projects"].tap()
+    let back = app.buttons["BackButton"].firstMatch
+    XCTAssertTrue(back.waitForExistence(timeout: 5)); back.tap()
+    // Both fixture threads live on Chats so switching never depends on a Projects tab.
     let other = app.buttons["chat-33333333-3333-3333-3333-333333333333"]
     XCTAssertTrue(other.waitForExistence(timeout: 3))
     other.tap()
@@ -109,8 +106,7 @@ final class HistoryTests: XCTestCase {
     XCTAssertTrue(
       app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "History ready 1"))
         .firstMatch.waitForExistence(timeout: 3), app.debugDescription)
-    if back.exists { back.tap() } else { app.navigationBars.buttons.element(boundBy: 0).tap() }
-    app.tabBars.buttons["Chats"].tap()
+    XCTAssertTrue(back.waitForExistence(timeout: 5)); back.tap()
     let state = try await control("/test/advance", post: true) as! [String: Any]
     row.tap()
     let ready = app.staticTexts.containing(
