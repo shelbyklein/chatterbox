@@ -177,18 +177,26 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     _ = sender.appendItem(DisplayItem(kind: .user, text: "Ship the release"))
     let titled = try await tell(sender, receiver, "The deploy URL is https://example.test/v2")
     try check(titled.string == "Release checklist", "tell answers the receiving session's title")
-    let arrived = receiver.record.items.last { $0.kind == .user && $0.text.contains("<session_message") }
-    try check(arrived?.automatic == true && arrived?.detail == "From \u{201C}Deploy notes\u{201D}"
-              && arrived?.text.contains(#"hops="1""#) == true && arrived?.text.contains("https://example.test/v2") == true,
+    // A busy receiver defers the message. Simulate the next turn without launching an agent.
+    func beginIncomingTurn(_ chat: ChatSession) throws -> PressureHold.Message {
+        guard let message = chat.popPendingAutomaticMessage() else { throw RuntimeFailure("Missing deferred session message") }
+        var item = DisplayItem(kind: .user, text: message.text)
+        item.automatic = message.automatic
+        item.detail = message.detail
+        _ = chat.appendItem(item)
+        return message
+    }
+    try check(receiver.record.pendingAutomaticMessages?.count == 1 && receiver.turnMessageHops == 0, "a busy thread defers the incoming message")
+    let arrived = try beginIncomingTurn(receiver)
+    try check(arrived.automatic == true && arrived.detail == "From \u{201C}Deploy notes\u{201D}"
+              && arrived.text.contains(#"hops="1""#) == true && arrived.text.contains("https://example.test/v2") == true,
               "it arrives as a <session_message>, labeled with the sender, marked as Chatterbox's own")
     try await refused(sender, sender, "me", "That's this session.")
     try await refused(sender, receiver, "   ", "The message is empty.")
     // A reply goes back once; the reply can't be answered, so two sessions never loop.
-    receiver.record.items[receiver.record.items.lastIndex { $0.kind == .user }!].queued = nil // its turn now
     _ = try await tell(receiver, sender, "Got it, thanks")
-    let reply = sender.record.items.last { $0.kind == .user && $0.text.contains("<session_message") }
-    try check(reply?.text.contains(#"hops="2""#) == true && reply?.text.contains("don't answer it with `tell`") == true, "the reply is hop 2, and says not to answer")
-    sender.record.items[sender.record.items.lastIndex { $0.kind == .user }!].queued = nil
+    let reply = try beginIncomingTurn(sender)
+    try check(reply.text.contains(#"hops="2""#) == true && reply.text.contains("don't answer it with `tell`") == true, "the reply is hop 2, and says not to answer")
     try await refused(sender, receiver, "And another thing", "can't be answered with another message")
     // A few per turn, not a stream.
     let chatty = try runtime.insert(record("Chatty")); chatty.isRunning = true
@@ -219,7 +227,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(read.0 == 0 && read.1.contains("Ship the release"), "tell --read shows its latest messages: \(read.1)")
     let sentByCLI = try await run(["release checklist", "From the command line"], chat: chatty)
     try check(sentByCLI.0 == 0 && sentByCLI.1.contains("Sent to \u{201C}Release checklist\u{201D}"), "tell sends by title: \(sentByCLI.1)")
-    try check(receiver.record.items.contains { $0.text.contains("From the command line") }, "and it arrives")
+    try check(receiver.record.pendingAutomaticMessages?.last?.text.contains("From the command line") == true, "and it arrives in the busy receiver’s queue")
     let missing = try await run(["no such session", "hi"], chat: chatty)
     try check(missing.0 != 0 && missing.1.contains("no session is called"), "an unknown session is named in the error")
     print("PASS tell: --list, --read and sending by title, from an agent's shell")

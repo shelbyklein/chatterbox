@@ -134,7 +134,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(front.items.filter { $0.sidequest == art.id && $0.kind == .user }.count == reports + 1 && reported?.text.contains("Three covers in covers/.") == true
               && reported?.text.contains("reported back") == true && reported?.detail == "Work thread \u{201C}Cover art\u{201D} reported",
               "work report: the result arrives now")
-    art.send("Carry on")   // steers the held turn, which then finishes
+    // Normal Send queues until the turn ends. Steer the held provider fixture directly.
+    art.codexSend(UserMessage(text: "Carry on"))
     try await wait("the second work thread finishes") { !art.isRunning && art.items.contains { $0.kind == .assistant && $0.phase == .final } }
     try await wait("its reply is marked reported") { art.record.workReported != nil }
     try await Task.sleep(for: .milliseconds(300))
