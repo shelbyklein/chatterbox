@@ -3387,6 +3387,13 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(first.waitForExistence(timeout:6))
   try await Task.sleep(for:.seconds(1.6)) // wait past the transient enqueue glow
   XCTAssertEqual(first.value as? String,"Sending next")
+  let icons=app.images.matching(identifier:"queued-sending-next-icon")
+  let icon=icons.firstMatch
+  XCTAssertTrue(icon.waitForExistence(timeout:5), "armed single prompt shows Sending Next icon")
+  XCTAssertEqual(icons.count,1)
+  XCTAssertLessThanOrEqual(icon.frame.maxX,first.frame.minX+1, "Sending Next icon sits to the left of the prompt")
+  XCTAssertLessThanOrEqual(abs(icon.frame.midY-first.frame.midY),16, "Sending Next icon aligns with the prompt top line")
+  XCTAssertFalse(app.staticTexts["Sending next"].exists, "Sending Next badge is icon-only")
   capture("send-next-single",app)
   box.tap(); box.typeText("Review the footer links")
   app.buttons["queueComposerMessage"].tap()
@@ -3397,6 +3404,10 @@ final class HomeNavTests: XCTestCase {
   try await Task.sleep(for:.seconds(1.6))
   XCTAssertEqual(first.value as? String,"Sending next")
   XCTAssertNotEqual(second.value as? String,"Sending next")
+  XCTAssertEqual(icons.count,1)
+  XCTAssertLessThanOrEqual(icon.frame.maxX,first.frame.minX+1)
+  XCTAssertLessThan(abs(icon.frame.midY-first.frame.midY),abs(icon.frame.midY-second.frame.midY), "Sending Next icon sits on the first row")
+  XCTAssertFalse(app.staticTexts["Sending next"].exists)
   capture("send-next-multiple",app)
   let more=app.buttons.matching(identifier:"queued-item-more").element(boundBy:1)
   let next=app.buttons["queued-send-next"]
@@ -3404,9 +3415,12 @@ final class HomeNavTests: XCTestCase {
   let selected = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@", "Sending next"),object:second)
   await fulfillment(of:[selected],timeout:5)
   XCTAssertNotEqual(first.value as? String,"Sending next")
+  XCTAssertEqual(icons.count,1)
+  XCTAssertLessThan(abs(icon.frame.midY-second.frame.midY),abs(icon.frame.midY-first.frame.midY), "Sending Next icon moves to the second row")
   more.tap(); XCTAssertTrue(next.waitForExistence(timeout:5)); next.tap()
   XCTAssertTrue(next.waitForNonExistence(timeout:5))
   XCTAssertNotEqual(second.value as? String,"Sending next")
+  XCTAssertTrue(icon.waitForNonExistence(timeout:5), "Sending Next icon disappears when cleared")
   capture("send-next-cleared",app)
  }
 
