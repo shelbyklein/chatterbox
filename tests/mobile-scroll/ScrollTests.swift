@@ -74,6 +74,27 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for:.seconds(1))
   XCTAssertFalse(first.isHittable,"The opening anchor yields to the reader")
  }
+ @MainActor func testOpenFinishedReplyBeforeFiles() async throws {
+  try await control("reset")
+  try await control("finished")
+  let app=openChat()
+  let first=text(app,"The report is ready.")
+  XCTAssertTrue(first.waitForExistence(timeout:8))
+  try await Task.sleep(for:.seconds(1.6))
+  capture("open-finished-reply",app)
+  assertStartsAtTop(app,first)
+  XCTAssertTrue(text(app,"Report preview").isHittable)
+  XCTAssertTrue(text(app,"Saved to the project").isHittable)
+  // iOS reports rows under the translucent header as hittable. Check
+  // the actual visible boundary, then reveal the prompt with a drag.
+  let transcript=app.scrollViews["chatTranscript"]
+  let top=max(app.navigationBars.firstMatch.frame.maxY,transcript.frame.minY)
+  let prompt=text(app,"Finish the report")
+  XCTAssertLessThanOrEqual(prompt.frame.maxY,top)
+  transcript.swipeDown()
+  XCTAssertGreaterThan(prompt.frame.minY,top)
+  XCTAssertTrue(prompt.isHittable)
+ }
  @MainActor func testTwoTurnsAndEarlier() async throws {
   try await control("reset")
   let app=openChat()

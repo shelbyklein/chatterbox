@@ -112,12 +112,31 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     ]
     check(slicedSession.allTurns.map(\.id) == [realPrompt1.id, realPrompt2.id], "allTurns combines earlier daemon turns and live slice without fake turns")
 
+    let result = DisplayItem(kind: .assistant, text: "The final reply")
+    let completed = [DisplayItem(kind: .user, text: "Generate"),
+                     DisplayItem(kind: .assistant, text: "Checking", phase: .commentary),
+                     result, DisplayItem(kind: .image), DisplayItem(kind: .notice, text: "Saved"),
+                     DisplayItem(kind: .user, text: "Queued", queued: true)]
+    check(TranscriptPaging.finalReplyID(in: completed) == result.id, "files, notices and queued drafts stay below the answer")
+    check(TranscriptPaging.finalReplyID(in: completed + [DisplayItem(kind: .user, text: "New prompt"),
+          DisplayItem(kind: .assistant, text: "Starting", phase: .commentary)]) == nil, "an unfinished turn cannot target a previous reply")
+
+    func captureHistory(_ window: NSWindow, suffix: String = "") async throws {
+        if #available(macOS 14.4, *), let path = ProcessInfo.processInfo.environment["HISTORY_CAPTURE"] {
+            let target = try await SCShareableContent.currentProcess.windows.first { $0.windowID == CGWindowID(window.windowNumber) }!
+            let config = SCStreamConfiguration(); config.width = 900; config.height = 800; config.ignoreShadowsSingleWindow = true
+            let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config)
+            try NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:path.replacingOccurrences(of: ".png", with: suffix + ".png")))
+        }
+    }
+
     // Reaching the top waits for an explicit click, even with a full legacy transcript.
     var long=ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
     long.title="Long chat"
     long.items=(0..<400).map { i in
         i % 2 == 0 ? DisplayItem(kind:.user,text:"Question \(i)") : DisplayItem(kind:.assistant,text:"Answer \(i): "+String(repeating:"Some words in a paragraph. ",count:6))
     }
+    long.items.append(DisplayItem(kind: .notice, text: "Report saved"))
     let session=model.insertSession(long)
     let window=NSWindow(contentRect:NSRect(x:40,y:60,width:900,height:800),styleMask:[.titled],backing:.buffered,defer:false);window.isReleasedWhenClosed=false
     let host=NSHostingView(rootView:ChatView(session:session).environment(model))
@@ -134,9 +153,33 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     }
     try await Task.sleep(for:.seconds(1.5))
     guard let scroll=find(host) else { check(false,"transcript scroll view found"); exit(1) }
-    let opened=scroll.documentView!.frame.height
+    // A short answer fills the remaining viewport. Exclude that flexible
+    // space when checking for unrequested history while the composer sizes.
+    let initialRange=scroll.documentView!.frame.height-scroll.contentView.bounds.height
     try await Task.sleep(for:.seconds(1))
-    check(abs(scroll.documentView!.frame.height-opened)<1,"history doesn't grow on its own after opening (\(Int(opened)) pt)")
+    let opened=scroll.documentView!.frame.height
+    check(abs(opened-scroll.contentView.bounds.height-initialRange)<1,"history doesn't grow on its own after opening (\(Int(opened)) pt)")
+    try await captureHistory(window, suffix: "-reply")
+    let shortTop = scroll.contentView.bounds.minY
+    var tall = long
+    tall.id = UUID()
+    tall.items[tall.items.count - 2].text += String(repeating: "\n\nMore of the answer.", count: 40)
+    let tallSession = model.insertSession(tall)
+    tallSession.transcriptLoaded = false
+    let tallWindow = NSWindow(contentRect: window.contentRect(forFrameRect:window.frame), styleMask:[.titled], backing:.buffered, defer:false)
+    tallWindow.isReleasedWhenClosed = false
+    let tallHost = NSHostingView(rootView:ChatView(session:tallSession).environment(model))
+    tallWindow.contentView = tallHost
+    tallWindow.orderFrontRegardless()
+    try await Task.sleep(for:.milliseconds(400))
+    tallSession.transcriptLoaded = true
+    try await Task.sleep(for:.seconds(1))
+    let tallScroll = find(tallHost)!
+    let tallTop = tallScroll.contentView.bounds.minY
+    check(shortTop > 40 && abs(shortTop - tallTop) < 4 && tallScroll.documentView!.frame.height > tallScroll.contentView.bounds.maxY + 100,
+          "short and delayed long replies start at the same line (\(shortTop), \(tallTop)) with more below")
+    try await captureHistory(tallWindow, suffix: "-long-reply")
+    tallWindow.orderOut(nil)
     let atBottom=scroll.contentView.bounds.maxY >= scroll.documentView!.frame.height-44
     check(atBottom,"opens at the newest message (visible \(Int(scroll.contentView.bounds.minY))–\(Int(scroll.contentView.bounds.maxY)) of \(Int(scroll.documentView!.frame.height)), flipped \(scroll.documentView!.isFlipped), insets \(scroll.contentInsets))")
     scroll.contentView.scroll(to:.zero);scroll.reflectScrolledClipView(scroll.contentView)
@@ -168,12 +211,7 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     let afterRailMinY = scroll.contentView.bounds.minY
     check(afterRailHeight > beforeRailHeight + 500, "clicking an earlier turn dot loads turns back to it (\(Int(beforeRailHeight)) → \(Int(afterRailHeight)) pt)")
     check(afterRailMinY < 120, "clicking an earlier turn dot scrolls to that prompt at the top (minY \(Int(afterRailMinY)) of \(Int(afterRailHeight)))")
-    if #available(macOS 14.4, *), let path = ProcessInfo.processInfo.environment["HISTORY_CAPTURE"] {
-        let target = try await SCShareableContent.currentProcess.windows.first { $0.windowID == CGWindowID(window.windowNumber) }!
-        let config = SCStreamConfiguration(); config.width = 900; config.height = 800; config.ignoreShadowsSingleWindow = true
-        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: target), configuration: config)
-        try NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:path))
-    }
+    try await captureHistory(window)
     // At the newest message, the agent starting (typing dots) keeps the bottom in view.
     let doc=scroll.documentView!
     scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,doc.frame.height-scroll.contentView.bounds.height)));scroll.reflectScrolledClipView(scroll.contentView)
@@ -193,6 +231,7 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     sendRecord.items = [DisplayItem(kind: .user, text: "Older"), DisplayItem(kind: .assistant, text: "Older reply", phase: .final),
                         DisplayItem(kind: .user, text: "Split the view files")]
         + (0..<14).map { DisplayItem(kind: .assistant, text: "Detailed report section \($0) with enough text to span lines.", phase: .final) }
+    sendRecord.items.append(DisplayItem(kind: .assistant, text: String(repeating: "Long report paragraph.\n\n", count: 35)))
     let sendSession = model.insertSession(sendRecord)
     let sendWindow = NSWindow(contentRect: NSRect(x: 40, y: 60, width: 900, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
     sendWindow.isReleasedWhenClosed = false
