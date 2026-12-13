@@ -59,6 +59,53 @@ setbuf(stdout,nil)
     precondition(relevant.map {$0["method"] as! String}==["turn/interrupt","thread/resume"])
     precondition(!requests().contains { ["turn/start","turn/steer","thread/start","thread/archive","thread/delete"].contains($0["method"] as? String ?? "") })
     print("PASS active interrupt before reconnect; queued prompt retained without resend")
+    let windowChat=chat(.codex,"context-test")
+    // A service restart can leave an existing Codex thread loaded with its old limit.
+    CodexAppServer.shared.markLoaded("context-test")
+    windowChat.setCodexModel("gpt-6.3-astra")
+    try await windowChat.codexRestartThread()
+    windowChat.setCodexEffort("low")
+    try await windowChat.codexRestartThread()
+    windowChat.setCodexModel("gpt-6.2-sol")
+    try await windowChat.codexRestartThread()
+    windowChat.setCodexModel(nil)
+    try await windowChat.codexRestartThread()
+    let calls=requests().filter { $0["threadId"] as? String=="context-test" }
+    precondition(calls.map { $0["method"] as! String } == [
+        "thread/unsubscribe","thread/resume","thread/resume",
+        "thread/unsubscribe","thread/resume","thread/resume"
+    ])
+    let resumes=calls.filter { $0["method"] as? String=="thread/resume" }
+    precondition(resumes.prefix(2).allSatisfy { $0["window"] as? Int == 872_000 && $0["model"] as? String=="gpt-6.3-astra" })
+    precondition(resumes.suffix(2).allSatisfy { $0["window"] is NSNull })
+    precondition(windowChat.record.codex?.threadId=="context-test" && b.isRunning)
+    print("PASS GPT-6.3-Astra resumes at 872K, effort keeps it, Sol and Codex default have no override")
+    func runFixtureTurn(_ session:ChatSession) async throws {
+        session.codexSend(UserMessage(text:"Context test"))
+        let deadline=Date().addingTimeInterval(6)
+        while session.isRunning && Date()<deadline { try await pause() }
+        precondition(!session.isRunning)
+    }
+    let fresh=chat(.codex,"fixture")
+    fresh.record.codex?.threadId=nil
+    fresh.setCodexModel("gpt-6.3-astra")
+    try await runFixtureTurn(fresh)
+    try await runFixtureTurn(fresh)
+    fresh.setCodexModel("gpt-6.2-sol")
+    try await runFixtureTurn(fresh)
+    fresh.setCodexModel("gpt-6.3-astra")
+    try await runFixtureTurn(fresh)
+    let branch=chat(.codex,"fixture")
+    branch.record.codex?.threadId=nil
+    branch.record.codex?.forkFrom="fresh"
+    branch.setCodexModel("gpt-6.3-astra")
+    try await runFixtureTurn(branch)
+    let starts=requests().filter { ["thread/start","thread/fork"].contains($0["method"] as? String ?? "") }
+    precondition(starts.count==2 && starts.allSatisfy { $0["window"] as? Int==872_000 })
+    let switches=requests().filter { $0["threadId"] as? String=="fresh" && $0["method"] as? String=="thread/resume" }
+    precondition(switches.count==2 && switches[0]["window"] is NSNull && switches[1]["window"] as? Int==872_000)
+    precondition(fresh.record.codex?.threadId=="fresh" && branch.record.codex?.threadId=="branch")
+    print("PASS 872K for fresh Astra chats, forks and model switches without reloading unchanged turns")
     let stale=chat(.codex,"stale-idle")
     stale.isRunning=true;stale.codexTurnID=nil
     let staleQueue=DisplayItem(kind:.user,text:"Keep queued",queued:true)
