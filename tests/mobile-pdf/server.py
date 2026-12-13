@@ -1,4 +1,4 @@
-import http.server,json,os,time,uuid,io
+import http.server,json,os,time,uuid,io,base64,zipfile
 from pathlib import Path
 ROOT=Path(os.environ['CHATTERBOX_TEST_OUTPUT']); logs=[]; offline=False; mode="normal"
 CHAT='11111111-1111-1111-1111-111111111111'; FILE='22222222-2222-2222-2222-222222222222'
@@ -26,6 +26,21 @@ PDF=tiny_pdf([['0.08 0.20 0.26 rg 0 0 612 792 re f','1 1 1 rg',
                'BT /F1 18 Tf 48 570 Td (Zoom, review, save and share.) Tj ET'] for n in range(1,4)])
 summary={'id':CHAT,'title':'PDF review','backend':'codex','isRunning':False,'isWaitingOnYou':False,'updatedAt':'2026-10-02T00:00:00Z'}
 file={'id':FILE,'name':'Review proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PDF)}
+# The same three inline links as the Sprites reply, plus a missing file.
+archive=io.BytesIO()
+with zipfile.ZipFile(archive,'w') as z:z.writestr('notes.txt','Preview assets')
+samples=[
+ ('Compare all six sizes','compare.html','text/html',b'<meta name="viewport" content="width=device-width"><button onclick="this.textContent=\'Selected 48 pixels\'">Compare sizes</button>'),
+ ('48x48 sprite sheet','shoot-4x2.png','image/png',Path(os.environ['CHATTERBOX_TEST_LINK_IMAGE']).read_bytes() if os.environ.get('CHATTERBOX_TEST_LINK_IMAGE') else base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1JkAAAAASUVORK5CYII=')),
+ ('Download all assets','art assets.zip','application/zip',archive.getvalue()),
+ ('Removed file','missing.txt','text/plain',None)]
+linked={str(uuid.uuid5(uuid.NAMESPACE_URL,name)):(label,name,mime,data) for label,name,mime,data in samples}
+def linked_item():
+ links=[];files=[]
+ for key,(label,name,mime,data) in linked.items():
+  links.append(f'[{label}](chatterbox-document://{key})')
+  files.append(dict(id=key,name=name,mediaType=mime,isImage=mime=='image/png',byteCount=len(data or b'')))
+ return dict(id='88888888-8888-8888-8888-888888888888',kind='assistant',text=' · '.join(links),isStreaming=False,isCommentary=False,isPending=False,attachments=files,isQueued=False)
 class Handler(http.server.BaseHTTPRequestHandler):
  def reply(self,x):
   b=json.dumps(x).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
@@ -40,6 +55,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.startswith('/test/mode/'):
    mode=self.path.rsplit('/',1)[-1];return self.reply({'ok':True})
   logs.append(self.path);(ROOT/'requests.json').write_text(json.dumps(logs))
+  if '/files/' in self.path and self.path.split('?')[0].split('/')[-1].lower() in linked:
+   key=self.path.split('?')[0].split('/')[-1].lower()
+   _,_,mime,data=linked[key]
+   if data is None:return self.send_error(404)
+   self.send_response(200);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(data)));self.end_headers()
+   self.wfile.write(data);return
   if '/files/' in self.path:
    if offline:return self.send_error(503)
    body=(PDF+ b' '* (8*1024*1024)) if mode=='slow' else (b'not a PDF' if mode=='bad' else PDF)
@@ -53,6 +74,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/v1/chats':return self.reply({'revision':1,'groups':[{'id':'chats','kind':'chats','title':'Chats','chats':[summary]}]})
   if self.path=='/v1/addresses':return self.reply({'addresses':['127.0.0.1']})
   if self.path.startswith('/v1/chats/'+CHAT+'?since=1'):return self.reply({'unchanged':True,'revision':1})
+  if mode=='links' and self.path.startswith('/v1/chats/'+CHAT):return self.reply(dict(revision=2,summary=summary,settings='Codex',items=[linked_item()],earlierCount=0))
   if self.path.startswith('/v1/chats/'+CHAT):return self.reply({'revision':1,'summary':summary,'settings':'Codex','items':[{'id':'44444444-4444-4444-4444-444444444444','kind':'assistant','text':f'Your proof is ready. [Review PDF](chatterbox-document://{FILE})','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[file],'isQueued':False}],'earlierCount':0})
   self.send_error(404)
 # The port: CHATTERBOX_TEST_PORT, or 0 for a free one (start_test_server, test-hygiene.sh);

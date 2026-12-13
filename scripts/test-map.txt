@@ -105,3 +105,9 @@ ChatterboxMobile/ConnectView.swift    test-mobile-relay.sh
 tests/local-relay/                    test-local-relay.sh test-mobile-relay.sh
 tests/mobile-home-nav/RelayTests.swift test-mobile-relay.sh
 Shared/RelayPairing.swift             test-local-relay.sh test-mobile-relay.sh
+# Paired document links use the existing per-chat file download on Mac and iOS.
+Core/Chatterbox/Engine/CompanionDocuments.swift test-companion-pdf.sh
+Core/ChatterboxMobile/MobilePDFViewer.swift test-mobile-pdf.sh
+Core/ChatterboxMobile/MobileAboutPanel.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileStore.swift test-mobile-pdf.sh
+Core/ChatterboxMobile/ChatDetailView.swift test-mobile-pdf.sh
