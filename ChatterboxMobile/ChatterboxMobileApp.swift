@@ -164,6 +164,58 @@ private struct ScreenshotShortcut: UIViewRepresentable {
     }
 }
 
+/// Naming is the last step so cancelling or retrying never loses the marks.
+private struct ScreenshotSidechatEditor: View {
+    let review: MobileStore.ScreenshotReview
+    let open: (UUID) -> Void
+    @Environment(MobileStore.self) private var store
+    @State private var feedback: MobileReviewResult?
+    @State private var askingName = false
+    @State private var name = ""
+    @State private var creating = false
+    @State private var problem: String?
+
+    private var title: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        MobileReviewView(source: .image(review.image, name: "Screenshot"),
+                         extras: MobileReviewExtras(image: review.image), submitTitle: "Next",
+                         alwaysAttachImage: true, initialTool: .comment, dismissOnAdd: false) { result in
+            feedback = result
+            askingName = true
+        }
+        .disabled(creating)
+        .overlay { if creating { ProgressView("Creating Sidechat…").padding().background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14)) } }
+        .alert("New Sidechat", isPresented: $askingName) {
+            TextField("Thread name", text: $name).accessibilityIdentifier("sidechat-name")
+            Button("Cancel", role: .cancel) { feedback = nil }
+            Button("Create") { create() }
+                .keyboardShortcut(.defaultAction)
+                .disabled(title.isEmpty || creating)
+        }
+        .alert("Couldn’t Start Screenshot Sidechat", isPresented: Binding(
+            get: { problem != nil }, set: { if !$0 { problem = nil } }
+        )) {
+            Button("OK") { askingName = true }
+        } message: { Text(problem ?? "") }
+    }
+
+    private func create() {
+        let requestedTitle = title
+        guard !creating, !requestedTitle.isEmpty, let feedback else { return }
+        creating = true
+        Task {
+            do {
+                let id = try await store.createScreenshotSidechat(review, title: requestedTitle, feedback: feedback)
+                open(id)
+            } catch {
+                creating = false
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
 /// The iPad layout (sessions beside the open one) on any screen big enough in both directions,
 /// whatever width class iOS reports: an open iPhone Duo is "compact" in portrait, like a phone,
 /// though it has an iPad mini's room. Phones on their side (short) and narrow iPad windows keep
@@ -239,6 +291,7 @@ struct ChatterboxTabs: View {
     @AppStorage("mobileChatsScope") private var chatsScope = Page.chats.rawValue
     /// Desk opens from the Agents tab (via the title button or an Agent card).
     @State private var showingDesk = false
+    @State private var screenshotDestination: UUID?
     /// Optional scope filter when opening the Desk from a specific Agent card.
     @State private var deskFilter: Companion.DeskTagFilter = .all
     private let pages: [Page] = [.activity, .hubs, .chats, .projects]
@@ -290,6 +343,18 @@ struct ChatterboxTabs: View {
         .overlay { MobileRailColumn(tab: selectedTab) }
         // What changed, once after an update brings new lines (Shared/Changelog.swift).
         .whatsNewNote()
+        .fullScreenCover(item: Binding(get: { store.screenshotReview }, set: { store.screenshotReview = $0 }), onDismiss: {
+            guard let id = screenshotDestination else { return }
+            screenshotDestination = nil
+            store.pendingComposerFocus = id
+            MobilePushNotifications.shared.pendingChat = id
+        }) { review in
+            ScreenshotSidechatEditor(review: review) { id in
+                screenshotDestination = id
+                store.screenshotReview = nil
+            }
+            .environment(store)
+        }
         // Feedback: the screenshot opens in the same MobileReviewView editor as images and PDFs,
         // then lands in the Chatterbox session's message box ready to send.
         .fullScreenCover(item: Binding(get: { store.feedbackSketch }, set: { store.feedbackSketch = $0 })) { request in
