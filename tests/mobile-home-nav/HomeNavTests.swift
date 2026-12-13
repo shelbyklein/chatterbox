@@ -401,6 +401,97 @@ final class HomeNavTests: XCTestCase {
   main.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout: 10))
  }
+ @MainActor private func checkScreenshotDraft(_ app: XCUIApplication) async throws {
+  let remove = app.buttons["Remove Screenshot.png"]
+  XCTAssertTrue(remove.waitForExistence(timeout:12), "The screenshot is already attached")
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  XCTAssertFalse(app.alerts["New Sidechat"].exists)
+  XCTAssertFalse(app.buttons["reviewCommentToggle"].exists)
+  XCTAssertTrue(app.buttons["chat-title"].label.contains("Screenshot ·"))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
+  XCTAssertTrue((created.first?["title"] as? String)?.hasPrefix("Screenshot · ") == true)
+  XCTAssertEqual(Set(created.first?.keys.map { $0 } ?? []),["title","project"])
+  let sent = try await fixture("sent",method:"GET") as! [String:Any]
+  XCTAssertTrue(sent.isEmpty)
+ }
+
+ @MainActor func testThreeFingerScreenshot() async throws {
+  try await fixture("reset")
+  let app = openAttachmentChat()
+  let box = field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  box.tap()
+  box.typeText("Keep my original draft")
+  capture("screenshot-source",app)
+  // Leave the keyboard open. The text field itself has a selection overlay
+  // that prevents XCTest from placing three simultaneous touches on it.
+  app.buttons["Review PDF: Magnet proof.pdf"].tap(withNumberOfTaps:1, numberOfTouches:3)
+  try await checkScreenshotDraft(app)
+  capture("screenshot-draft",app)
+  XCTAssertNotEqual(box.value as? String,"Keep my original draft")
+  app.buttons["Annotate Screenshot.png"].tap()
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:6))
+  capture("screenshot-preview",app)
+  app.buttons["Cancel"].tap()
+  app.buttons["BackButton"].tap()
+  XCTAssertTrue(app.buttons["chatterbox-search"].waitForExistence(timeout:6))
+  app.buttons["chatterbox-search"].tap()
+  app.textFields["global-search-field"].typeText("PlayCase Magnets")
+  let chat = app.buttons["global-result-"+uuid("PlayCase Magnets")]
+  XCTAssertTrue(chat.waitForExistence(timeout:6))
+  chat.tap()
+  XCTAssertTrue(box.waitForExistence(timeout:6))
+  XCTAssertEqual(box.value as? String,"Keep my original draft")
+  XCTAssertFalse(app.buttons["Remove Screenshot.png"].exists)
+ }
+
+ @MainActor func testThreeFingerScreenshotOverSheet() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  let changes = app.buttons["chatterbox-changes"]
+  if !changes.isHittable { app.swipeUp() }
+  changes.tap()
+  let sheet = app.navigationBars["What's New"]
+  XCTAssertTrue(sheet.waitForExistence(timeout:6))
+  sheet.tap(withNumberOfTaps:1, numberOfTouches:3)
+  try await checkScreenshotDraft(app)
+  XCTAssertFalse(sheet.exists)
+  app.buttons["Annotate Screenshot.png"].tap()
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:6))
+  capture("screenshot-sheet-preview",app)
+ }
+
+ @MainActor func testThreeFingerScreenshotWhileCreating() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  // Hold the creation refresh so the next tap arrives before navigation.
+  try await fixture("list-delay",body:["seconds":3])
+  let card = app.buttons["chat-"+uuid("Chatterbox")]
+  card.tap(withNumberOfTaps:1, numberOfTouches:3)
+  card.tap(withNumberOfTaps:1, numberOfTouches:3)
+  try await fixture("list-delay",body:["seconds":0])
+  try await checkScreenshotDraft(app)
+ }
+
+ @MainActor func testThreeFingerScreenshotFailure() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  try await fixture("fail",body:["value":true])
+  app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
+  let alert = app.alerts["Couldn’t Start Screenshot Sidechat"]
+  XCTAssertTrue(alert.waitForExistence(timeout:10))
+  alert.buttons["OK"].tap()
+  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].isHittable)
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  let sent = try await fixture("sent",method:"GET") as! [String:Any]
+  XCTAssertTrue(created.isEmpty && sent.isEmpty)
+  try await fixture("fail",body:["value":false])
+  app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
+  try await checkScreenshotDraft(app)
+ }
+
  @MainActor func testChatterboxNewSidechat() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
@@ -3253,15 +3344,11 @@ final class HomeNavTests: XCTestCase {
  /// Screenshot to Chatterbox opens Mark Up and places the screenshot into the Chatterbox composer.
  @MainActor func testFeedback() async throws {
   try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
-                           "CHATTERBOX_PREFERENCES_SUITE":"feedback-menu-"+UUID().uuidString]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Studios",app).tap()
+  let app = chatterboxHome()
   // 1. Usage button is no longer in the top bar / rail; it lives in the ⋯ menu instead.
   XCTAssertFalse(app.buttons["toolbar-usage"].exists, "Usage removed from top bar / rail")
   // 2. Customize ⋯ menu in Settings: verify Usage opens from ⋯, then hide Usage and enable Screenshot to Chatterbox.
-  let menuBtn = app.buttons["Studio options"].firstMatch
+  let menuBtn = app.buttons["Connection"].firstMatch
   XCTAssertTrue(menuBtn.waitForExistence(timeout:5), "⋯ menu exists")
   menuBtn.tap()
   let menuUsage = app.buttons["menu-usage"]
