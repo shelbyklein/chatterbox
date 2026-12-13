@@ -355,13 +355,38 @@ final class HomeNavTests: XCTestCase {
  }
  @MainActor func testChatterboxFeedback() async throws {
   try await fixture("reset")
-  let app = chatterboxHome()
-  app.buttons["chatterbox-feedback"].tap()
-  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout: 10))
-  app.buttons["reviewSend"].tap()
-  XCTAssertTrue(app.buttons["Remove Screenshot"].waitForExistence(timeout: 10))
+  // 1. Copy a real image from a chat onto the system clipboard, then tap Paste on Chatterbox home.
+  let app = openAttachmentChat()
+  let photo = app.descendants(matching: .any)["chat-image-" + uuid("magnet-photo").lowercased()]
+  XCTAssertTrue(photo.waitForExistence(timeout: 10))
+  photo.tap()
+  let copyImage = app.buttons["doc.on.doc"].firstMatch
+  XCTAssertTrue(copyImage.waitForExistence(timeout: 5))
+  copyImage.tap()
+  app.buttons["Cancel"].tap()
+  app.buttons["BackButton"].tap()
+  let pasteBtn = app.buttons["chatterbox-feedback"]
+  XCTAssertTrue(pasteBtn.waitForExistence(timeout: 8))
+  capture("chatterbox-home-paste", app)
+  pasteBtn.tap()
+  XCTAssertFalse(app.buttons["reviewCommentToggle"].exists, "Paste opens the thread directly instead of Mark Up")
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout: 10))
+  XCTAssertTrue(app.buttons["Remove Pasted image"].waitForExistence(timeout: 10))
+  capture("chatterbox-pasted-image", app)
   let sent = try await fixture("sent", method:"GET") as? [String:Any]
-  XCTAssertEqual(sent?.count, 0, "Screenshot stays in the composer")
+  XCTAssertEqual(sent?.count, 0, "Pasted image stays in the composer")
+  // 2. Copy text onto the clipboard and confirm Paste opens the thread with that text in the composer.
+  app.buttons["Remove Pasted image"].tap()
+  let copyText = app.buttons["Copy"].firstMatch
+  XCTAssertTrue(copyText.waitForExistence(timeout: 5))
+  copyText.tap()
+  app.buttons["BackButton"].tap()
+  XCTAssertTrue(pasteBtn.waitForExistence(timeout: 8))
+  pasteBtn.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout: 10))
+  let composer = app.textFields["messageComposer"]
+  XCTAssertTrue(composer.waitForExistence(timeout: 5))
+  XCTAssertEqual(composer.value as? String, "Hi! This is Chatterbox.")
  }
  @MainActor func testChatterboxChangesAndMain() async throws {
   try await fixture("reset")
