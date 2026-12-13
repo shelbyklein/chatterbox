@@ -3094,9 +3094,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(send.isHittable)
   XCTAssertEqual(send.frame.width,send.frame.height,accuracy:1)
   XCTAssertEqual(send.frame.width,app.buttons["queueComposerMessage"].frame.width,accuracy:1)
-  XCTAssertEqual(send.frame.minX,app.buttons["Check the banner sizes"].frame.minX,accuracy:2)
-  XCTAssertLessThan(send.frame.maxX,app.buttons["queued-remove"].frame.minX)
-  capture("queued-left-send",app)
+  let remove=app.buttons["queued-remove"]
+  XCTAssertEqual(remove.frame.minX,app.buttons["Check the banner sizes"].frame.minX,accuracy:2)
+  XCTAssertLessThan(remove.frame.maxX,send.frame.minX)
+  XCTAssertEqual(send.frame.maxX,more.frame.maxX,accuracy:2)
+  capture("queued-right-send",app)
   send.tap()
   XCTAssertTrue(more.waitForNonExistence(timeout:6))
   XCTAssertTrue(app.staticTexts["Check the banner sizes"].waitForExistence(timeout:5))
@@ -3199,7 +3201,12 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(sendNextBtn.waitForExistence(timeout:4) && sendNowBtn.exists && removeBtn.exists, "inline action strip shows Next, Send, and Delete below the row")
   XCTAssertGreaterThanOrEqual(sendNextBtn.frame.minY, prompt1.frame.maxY - 2, "inline actions sit below the prompt text instead of covering it")
   XCTAssertEqual(sendNowBtn.label, "Send Now")
-  XCTAssertLessThan(sendNowBtn.frame.maxX, sendNextBtn.frame.minX)
+  let moveDown=app.buttons["queued-move-down"]
+  XCTAssertLessThan(removeBtn.frame.maxX,moveDown.frame.minX)
+  XCTAssertLessThan(moveDown.frame.maxX,sendNextBtn.frame.minX)
+  XCTAssertLessThan(sendNextBtn.frame.maxX,sendNowBtn.frame.minX)
+  XCTAssertLessThan(sendNowBtn.frame.minX-sendNextBtn.frame.maxX,12)
+  XCTAssertEqual(sendNowBtn.frame.maxX,rowMore.frame.maxX,accuracy:2)
   capture("queued-inline-actions", app)
   rowMore.tap()
 
