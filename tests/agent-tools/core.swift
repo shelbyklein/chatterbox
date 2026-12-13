@@ -120,7 +120,26 @@ func digest(_ path:String) -> String {
     try check(ep.servers.map(\.name)==["wp"],"a project can turn off a Chatterbox-wide server for itself")
     try check(ep.isOff(ToolKey.skill("impeccable")),"Chatterbox-wide offs reach every level")
     var side=projectChat.record;side.id=UUID();side.projectFolder=nil;side.sidechatOf=projectChat.id;side.sidechatProjectFolder=project
-    try check(ToolScopes.effective(for:ChatSession(record:side)).servers.map(\.name)==["wp"],"a project's Sidechats and sidequests get the project's set")
+    let planning = ChatSession(record:side)
+    let sideTools = ToolScopes.effective(for:planning)
+    try check(sideTools.servers.map(\.name) == ["wp","chatterbox_sidechat"], "Sidechat inherits project tools plus its own file and message tools")
+    let expected = [RuntimePaths.sidechatsDirectory.path,RuntimePaths.data.path,side.id.uuidString,projectChat.id.uuidString]
+    let claudeFile = planning.claudeToolsMCPConfigFile(sideTools)!
+    let claudeJSON = try JSONDecoder().decode(JSON.self,from:Data(contentsOf:URL(fileURLWithPath:claudeFile)))
+    let claudeConfig = claudeJSON["mcpServers"]?["chatterbox_sidechat"]
+    let codexConfig = planning.codexToolsConfig(sideTools,codexServers:[])["mcp_servers.chatterbox_sidechat"]
+    let geminiConfig = planning.geminiToolsMCPServers(sideTools).first { $0["name"]?.string == "chatterbox_sidechat" }
+    for config in [claudeConfig,codexConfig,geminiConfig] {
+        let args = config?["args"]?.array?.compactMap(\.string) ?? []
+        try check(config?["command"]?.string == "/usr/bin/python3" && args.first == "-I" &&
+                  args.count == 6 && args[1].hasSuffix("/Resources/bin/sidechat-tools") && Array(args.suffix(4)) == expected,
+                  "isolated helper with a fixed sender, parent and paths")
+    }
+    try check(ToolScopes.fingerprint(for:planning) == ToolScopes.fingerprint(for:planning), "Sidechat tool config is stable")
+    side.sidequestOf=projectChat.id
+    try check(ToolScopes.effective(for:ChatSession(record:side)).servers.map(\.name)==["wp"],"sidequests keep their existing tools")
+    side.sidequestOf=nil;side.workOf=projectChat.id
+    try check(ChatSession(record:side).sidechatServer == nil,"work threads do not get the Sidechat helper")
 
     // T4: Claude's launch
     let file=projectChat.claudeToolsMCPConfigFile(ep)!

@@ -232,6 +232,24 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(missing.0 != 0 && missing.1.contains("no session is called"), "an unknown session is named in the error")
     print("PASS tell: --list, --read and sending by title, from an agent's shell")
 
+    let planner = try runtime.insert(ChatSession.sidechatRecord(of: sender, anchor: sender, number: 1))
+    planner.isRunning = true
+    _ = planner.appendItem(DisplayItem(kind: .user, text: "Make a plan and share it"))
+    let helper = Process()
+    helper.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+    helper.arguments = ["-I", repo + "/tests/project-issues/sidechat_tools.py", planner.id.uuidString, sender.id.uuidString]
+    let status: Int32 = try await withCheckedThrowingContinuation { done in
+        helper.terminationHandler = { process in done.resume(returning: process.terminationStatus) }
+        do { try helper.run() } catch { done.resume(throwing: error) }
+    }
+    try check(status == 0, "Sidechat tools save and revise plans without writing through paths or links")
+    let parentMessage = sender.record.pendingAutomaticMessages?.last?.text ?? ""
+    let peerMessage = receiver.record.pendingAutomaticMessages?.last?.text ?? ""
+    try check(parentMessage.contains("Review this plan") && parentMessage.contains("/Sidechats/\(planner.id.uuidString)/Plan.md"),
+              "parent receives the saved plan path")
+    try check(peerMessage.contains("Plan ready") && peerMessage.contains(planner.id.uuidString),
+              "another session receives a message attributed to the Sidechat")
+
     // The phone: the board by any session in the project, actions, the attachment file only from its place.
     let paired = server.respond(to: HTTPRequest(method: "POST", path: "/v1/pair", query: [:], headers: [:],
                                                 body: try Companion.encoder.encode(Companion.PairRequest(code: server.pairingCode, deviceName: "Issues fixture"))))

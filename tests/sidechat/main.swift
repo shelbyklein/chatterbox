@@ -57,6 +57,9 @@ app.setActivationPolicy(.accessory)
     other.setBackend(.claude)
     let parentInstructions = Prompts.fullInstructions(.pragmatic, backend: .claude, projectFolder: root.path, readOnlySidechat: true)
     precondition(parentInstructions.contains("read-only Sidechat") && parentInstructions.contains("upstream"))
+    precondition(parentInstructions.contains("save_file") && parentInstructions.contains("send_message"))
+    precondition(sideCompanionOptions.modes.first?.detail.contains("message other") == true)
+    precondition(side.sidechatServer != nil && parent.sidechatServer == nil)
     let studio=model.newStudio(named:"Creative")!
     let studioParent=model.chats(in:studio).first!
     let studioSide=model.newSidechat(of:studioParent)

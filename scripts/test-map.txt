@@ -105,3 +105,6 @@ ChatterboxMobile/ConnectView.swift    test-mobile-relay.sh
 tests/local-relay/                    test-local-relay.sh test-mobile-relay.sh
 tests/mobile-home-nav/RelayTests.swift test-mobile-relay.sh
 Shared/RelayPairing.swift             test-local-relay.sh test-mobile-relay.sh
+
+bin/sidechat-tools test-project-issues.sh test-agent-tools.sh test-sidechat.sh
+bin/tell test-project-issues.sh

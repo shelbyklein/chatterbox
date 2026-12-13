@@ -1,0 +1,169 @@
+#!/usr/bin/python3 -I
+"""Local stdio tools for a single Sidechat. The launcher supplies the roots and IDs."""
+import json
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+import uuid
+
+
+def tool(name, description, fields, required, read_only):
+    return dict(name=name, description=description, annotations={"readOnlyHint": read_only},
+                inputSchema=dict(type="object", additionalProperties=False, required=required,
+                                 properties={key: dict(type="string", description=value)
+                                             for key, value in fields.items()}))
+
+
+NAME = "One filename, e.g. plan.md, without a directory."
+TOOLS = [
+    tool("save_file", "Create or revise a UTF-8 file in this Sidechat's own folder. Returns its full path.",
+         {"name": NAME, "content": "The full new text."}, ["name", "content"], False),
+    tool("list_files", "List the files saved by this Sidechat.", {}, [], True),
+    tool("read_file", "Read one of this Sidechat's files.", {"name": NAME}, ["name"], True),
+    tool("find_sessions", "Find active Chatterbox sessions by title, newest first.",
+         {"query": "Optional words from a title."}, [], True),
+    tool("send_message", "Send information to another Chatterbox session using tell.",
+         {"to": "Session ID, unambiguous title, or parent.", "message": "Message for the other session.",
+          "file": "Optional filename saved here. Includes its full local path in the message."},
+         ["to", "message"], False),
+]
+
+
+def filename(name):
+    if (not name.strip() or name != name.strip() or name.startswith(".") or
+            any(c in "/\\:" or not c.isprintable() for c in name)):
+        raise ValueError("Choose a single visible filename without a path.")
+    return name
+
+
+def regular(folder, name):
+    info = os.stat(name, dir_fd=folder, follow_symlinks=False)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError("Only regular Sidechat files are supported.")
+
+
+def file_operation(action, name=None, content=None):
+    if name is not None:
+        filename(name)
+    # Keep the directory open through the operation. Never follow links or write
+    # through an existing inode, including when updating an earlier plan.
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    if action == "save_file":
+        root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    try:
+        base = os.open(root, flags)
+        try:
+            if action == "save_file":
+                try:
+                    os.mkdir(chat, 0o700, dir_fd=base)
+                except FileExistsError:
+                    pass
+            folder = os.open(chat, flags, dir_fd=base)
+        finally:
+            os.close(base)
+    except FileNotFoundError:
+        if action == "list_files":
+            return "No files saved yet."
+        raise
+    try:
+        if action == "list_files":
+            files = []
+            for entry in sorted(os.listdir(folder)):
+                try:
+                    regular(folder, filename(entry))
+                    files.append(str(root / chat / entry))
+                except (OSError, ValueError):
+                    continue
+            return "\n".join(files) or "No files saved yet."
+        try:
+            regular(folder, name)
+        except FileNotFoundError:
+            if action != "save_file":
+                raise
+        if action == "read_file":
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                info = os.fstat(fd)
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                    raise ValueError("Only regular Sidechat files are supported.")
+                return stream.read()
+        if action == "save_file":
+            tmp = "." + uuid.uuid4().hex
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=folder)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                    stream.write(content)
+                os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+            finally:
+                try:
+                    os.unlink(tmp, dir_fd=folder)
+                except FileNotFoundError:
+                    pass
+        return str(root / chat / name)
+    finally:
+        os.close(folder)
+
+
+def call(name, args):
+    spec = next((t["inputSchema"] for t in TOOLS if t["name"] == name), None)
+    if (not spec or not isinstance(args, dict) or not set(spec["required"]) <= args.keys()
+            or not args.keys() <= spec["properties"].keys() or not all(isinstance(v, str) for v in args.values())):
+        raise ValueError("Invalid Sidechat tool or arguments.")
+    if name == "find_sessions":
+        words = args.get("query", "").split()
+        if any(w.startswith("-") for w in words):
+            raise ValueError("Use words from the session title.")
+        command = ["--list", *words]
+    elif name == "send_message":
+        target, message = args["to"].strip(), args["message"].strip()
+        if not target or not message:
+            raise ValueError("Choose a recipient and enter a message.")
+        if "file" in args:
+            message += "\n\n" + file_operation("path", args["file"])
+        command = ["--", parent if target == "parent" else target, message]
+    else:
+        return file_operation(name, **args)
+    # Delegate addressing, limits and delivery to the existing session messenger.
+    result = subprocess.run([sys.executable, "-I", str(Path(__file__).with_name("tell")),
+                             "--chat", chat, *command], env={"CHATTERBOX_DATA_DIR": data},
+                            capture_output=True, text=True, timeout=40)
+    if result.returncode:
+        raise ValueError(result.stderr.strip() or "Could not reach Chatterbox.")
+    return result.stdout.strip()
+
+
+def request(method, params):
+    if method == "initialize":
+        return {"protocolVersion": params.get("protocolVersion", "2025-06-18"),
+                "capabilities": {"tools": {}}, "serverInfo": {"name": "chatterbox_sidechat", "version": "1.0"}}
+    if method == "ping":
+        return {}
+    if method == "tools/list":
+        return {"tools": TOOLS}
+    if method == "tools/call":
+        try:
+            text = call(params.get("name"), params.get("arguments", {}))
+            return {"content": [{"type": "text", "text": text}]}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            return {"isError": True, "content": [{"type": "text", "text": str(error)}]}
+    raise LookupError("Unknown method")
+
+
+if __name__ == "__main__":
+    root, data = Path(sys.argv[1]), sys.argv[2]
+    chat, parent = (str(uuid.UUID(value)).upper() for value in sys.argv[3:5])
+    for line in sys.stdin:
+        response = {"jsonrpc": "2.0", "id": None}
+        try:
+            message = json.loads(line)
+            if "id" not in message:
+                continue
+            response["id"] = message["id"]
+            response["result"] = request(message["method"], message.get("params") or {})
+        except (KeyError, TypeError, ValueError, AttributeError):
+            response["error"] = {"code": -32600, "message": "Invalid request"}
+        except LookupError:
+            response["error"] = {"code": -32601, "message": "Method not found"}
+        print(json.dumps(response), flush=True)
