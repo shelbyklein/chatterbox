@@ -3210,6 +3210,84 @@ final class HomeNavTests: XCTestCase {
  }
  /// A question waiting on you takes the message box's place, as tall as its questions need
  /// (Shelby, 2026-12-08: it was capped at about half the screen and cut off).
+ // Invoked by test-async-questions.sh --duo with a live isolated Mac companion.
+ @MainActor func testPairedAsyncQuestion() throws {
+  let env = ProcessInfo.processInfo.environment
+  guard let code=env["CHATTERBOX_QUESTION_CODE"],let id=env["CHATTERBOX_QUESTION_CHAT"] else {
+   throw XCTSkip("Needs the isolated Mac question fixture")
+  }
+  let app=XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":code,
+                           "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"cb-paired-"+UUID().uuidString]
+  app.launchArguments=["-mobileChatListPage","projects","-mobileChatListCards","YES"]
+  app.launch()
+  let chat=app.buttons["chat-"+id]
+  XCTAssertTrue(chat.waitForExistence(timeout:16))
+  chat.tap()
+  let option=app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Mac only")).firstMatch
+  XCTAssertTrue(option.waitForExistence(timeout:10))
+  capture("paired-question",app)
+  option.tap()
+  app.buttons["question-send-answers"].tap()
+  XCTAssertTrue(app.staticTexts["Answered"].waitForExistence(timeout:6))
+  XCTAssertTrue(app.staticTexts["Mac only"].exists)
+  capture("paired-answered",app)
+ }
+
+ @MainActor private func asyncQuestion(_ state:String = "open") async throws -> XCUIApplication {
+  try await fixture("reset")
+  try await fixture("async-question",body:["state":state])
+  let app = chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap()
+  XCTAssertTrue(app.buttons["question-send-answers"].waitForExistence(timeout:10))
+  XCTAssertTrue(field("messageComposer",app).exists)
+  XCTAssertFalse(app.descendants(matching:.any)["active-question-composer"].exists)
+  XCTAssertFalse(app.buttons["question-send-answers"].isEnabled)
+  return app
+ }
+
+ @MainActor func testAsyncQuestionCard() async throws {
+  let app = try await asyncQuestion()
+  for option in ["Both Mac and iPhone/Duo","iPhone/Duo only","Mac only"] {
+   XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS %@",option)).firstMatch.exists)
+  }
+  capture("async-question",app)
+  app.buttons.matching(NSPredicate(format:"label CONTAINS %@","Mac only")).firstMatch.tap()
+  let before = try await fixture("async-question",method:"GET") as! [String:Any]
+  XCTAssertEqual(before["posts"] as? Int,0)
+  app.buttons["question-send-answers"].tap()
+  XCTAssertTrue(app.staticTexts["Answered"].waitForExistence(timeout:6))
+  capture("async-answered",app)
+  let after = try await fixture("async-question",method:"GET") as! [String:Any]
+  XCTAssertEqual(after["posts"] as? Int,1)
+  XCTAssertEqual(after["answers"] as? [String:[String]],["call-dev-0":["Mac only"]])
+ }
+
+ @MainActor func testAsyncQuestionDismiss() async throws {
+  let app = try await asyncQuestion()
+  app.buttons["question-skip"].tap()
+  XCTAssertTrue(app.staticTexts["Dismissed"].waitForExistence(timeout:6))
+  let after = try await fixture("async-question",method:"GET") as! [String:Any]
+  XCTAssertNil(after["answers"] as? [String:[String]])
+  XCTAssertTrue(field("messageComposer",app).exists)
+ }
+
+ @MainActor func testAsyncQuestionFollowUp() async throws {
+  let app = try await asyncQuestion("ended")
+  let other = app.textFields["Write your own answer…"].firstMatch
+  XCTAssertTrue(other.waitForExistence(timeout:5))
+  other.tap();other.typeText("Tablet only")
+  let add = app.buttons["question-send-answers"]
+  XCTAssertEqual(add.label,"Add to draft")
+  if !add.isHittable { app.scrollViews["chatTranscript"].swipeUp() }
+  add.tap()
+  let box = field("messageComposer",app)
+  XCTAssertTrue((box.value as? String)?.contains("Tablet only") == true)
+  let after = try await fixture("async-question",method:"GET") as! [String:Any]
+  XCTAssertEqual(after["posts"] as? Int,0)
+  capture("async-follow-up",app)
+ }
+
  @MainActor func testQuestionCardHeight() async throws {
   try await fixture("reset"); try await fixture("tall-question")
   let app=deskApp(); app.launch()

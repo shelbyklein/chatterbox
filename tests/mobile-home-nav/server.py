@@ -161,6 +161,7 @@ QUEUED={}
 SEND_NEXT={}
 # /test/tall-question: Tracker Trapper asks three questions at once (the question card's height).
 TALL_QUESTION=False
+ASYNC={}
 RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
 PRESSURE=None
 def pressure(level):
@@ -223,6 +224,7 @@ def browser_status():
 def reset():
  global VIEW_ICONS
  VIEW_ICONS=None
+ ASYNC.clear()
  global HUB_SPACES
  HUB_SPACES=False
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
@@ -352,6 +354,14 @@ def detail(id):
  presets=[{'id':cid('preset-'+t),'title':t,'backend':b,'isActive':t=='Opus','provider':b,'summary':m} for t,b,m in [('Sol','codex','Codex · GPT-6.1-Sol · Low'),('Opus','claude','Claude · Opus 5.5 · Medium'),('Fable','claude','Claude · Fable 5.1'),('Maestro','codex','Codex · GPT-6-Luna')]]
  options={'backend':'claude','model':'opus','effort':'medium','mode':'bypassPermissions','claudeModels':[{'id':'opus','name':'Opus 5.5','detail':'Best for everyday, complex tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'fable','name':'Fable 5.1','detail':'Most capable for your hardest and longest-running tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'sonnet','name':'Sonnet 5','detail':'Efficient for routine tasks','efforts':['low','medium','high'],'defaultEffort':'medium'},{'id':'haiku','name':'Haiku 5','detail':'Fastest for quick answers','efforts':[],'defaultEffort':None}],'codexModels':[{'id':'gpt-6.1-sol','name':'GPT-6.1-Sol','detail':'','efforts':['low','medium','high'],'defaultEffort':'medium'}],'modes':[{'id':'auto','title':'Auto','detail':'Claude handles permission decisions','systemImage':'wand.and.stars','isUnrestricted':False},{'id':'default','title':'Manual','detail':'Always ask before making changes','systemImage':'hand.raised','isUnrestricted':False},{'id':'acceptEdits','title':'Accept edits','detail':'Automatically accept all file edits','systemImage':'pencil','isUnrestricted':False},{'id':'plan','title':'Plan','detail':'Create a plan before making changes','systemImage':'list.bullet.clipboard','isUnrestricted':False},{'id':'bypassPermissions','title':'Bypass permissions','detail':'Accepts all permissions','systemImage':'exclamationmark.shield','isUnrestricted':True}],'presets':[],'openModels':[{'id':'qwen3.5:9b','name':'qwen3.5:9b','detail':'On Shelby-PC','efforts':[]}]}
  d={'revision':1,'summary':s,'settings':'Claude · Opus','items':items,'earlierCount':0,'options':options}
+ if ASYNC and s['title']=='Chatterbox':
+  q=dict(id='call-dev-0',header='',question='Which devices should open finished threads at the response?',options=[dict(label=l,detail='') for l in ['Both Mac and iPhone/Duo','iPhone/Duo only','Mac only']],multiSelect=False,isSecret=False)
+  d['items']=[dict(id=cid('async-start'),kind='user',text='Change the scroll position.',isStreaming=False,isCommentary=False,isPending=False,attachments=[],isQueued=False),
+              dict(id=cid('async-question'),kind='questions',text=q['question'],isStreaming=False,isCommentary=False,isPending=False,attachments=[],isQueued=False,questions=[q],asyncQuestionState=ASYNC['state'],answers=ASYNC.get('answers'))]
+  d['revision']=ASYNC['revision']
+  s['backend']='codex'
+  s['isRunning']=ASYNC['state']!='ended'
+  if s['isRunning']:s['turnStartedAt']=STARTED
  if s['title']=='Chatterbox' and s.get('isRunning'):
   d.update(turnStartedAt=s['turnStartedAt'],contextFraction=0.28)
  # ABOUT: the same thread's About data, without the work threads in the list (whose running rows
@@ -480,6 +490,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
     BROWSER_TABS[:]=[x for x in BROWSER_TABS if x['id']!=body['tabID']]
     if BROWSER_SELECTED==body['tabID']:BROWSER_SELECTED=BROWSER_TABS[0]['id'] if BROWSER_TABS else ''
    return self.reply(dict(ok=True,status=browser_status()))
+  if self.path=='/test/async-question':
+   ASYNC.update(state=body.get('state','open'),revision=86,posts=0)
+   return self.reply({'ok':True})
+  if self.path.lower()=='/v1/chats/'+cid('Chatterbox')+'/answers/'+cid('async-question'):
+   ASYNC.update(state='answered' if body.get('answers') else 'dismissed',answers=body.get('answers'),posts=ASYNC['posts']+1,revision=ASYNC['revision']+1)
+   return self.reply(detail(cid('Chatterbox')))
   if self.path=='/test/reset':reset();return self.reply({'ok':True})
   global WIDGET_NEW,WIDGET_FAIL
   if self.path=='/test/widget-new-chats':WIDGET_NEW=True;return self.reply({'ok':True})
@@ -779,6 +795,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    REMOVED.add(self.path.split('/')[3].lower());MUTATIONS.append('delete');return self.reply({'ok':True})
   self.send_error(404)
  def do_GET(self):
+  if self.path=="/test/async-question":return self.reply(ASYNC)
   global USAGE_READS,USAGE_REFRESHES
   if HUB_SPACES and self.path.lower()=='/v1/hubs/'+cid('playcase-hub')+'/context?spacefolder=/users/fixture/playcase.gg':
    return self.reply({'title':'Website guide','subtitle':'PlayCase','path':'/Users/fixture/playcase.gg/CONTEXT.md','content':'Space guide for the store.'})
