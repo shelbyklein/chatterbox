@@ -18,9 +18,12 @@ if ! git diff --cached --quiet && [[ -z "${1:-}" ]]; then
 fi
 # The Xcode project must match project.yml, and the service's source lists must be sound.
 ./scripts/check-sources.sh
+# Run outside the build lock: the checks acquire their own slots.
+release_tree=$(scripts/check-release.py mac prepare)
 mac_ship() {
   mac_check_no_overwrite
   mac_build
+  scripts/check-release.py mac verify "$release_tree"
   if ! git diff --cached --quiet; then
     git commit -m "$1"
   fi

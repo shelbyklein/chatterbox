@@ -3,7 +3,75 @@ import XCTest
 /// through TEST_RUNNER_CHATTERBOX_TEST_PORT); 19647 when run by hand against a server on it.
 let fixturePort = ProcessInfo.processInfo.environment["CHATTERBOX_TEST_PORT"] ?? "19647"
 final class PDFTests: XCTestCase {
+ // Reinstalling the test host leaves its prior exports in the simulator's Files app.
+ // On Duo, SpringBoard owns the duplicate-name prompt.
+ @MainActor private func finishExport(_ app:XCUIApplication) {
+  let systemAlert=XCUIApplication(bundleIdentifier:"com.apple.springboard").alerts["Replace Existing Item"]
+  if systemAlert.waitForExistence(timeout:3) {
+   if systemAlert.buttons["Keep Both"].exists { systemAlert.buttons["Keep Both"].tap() }
+   else { systemAlert.buttons["Replace"].tap() }
+  } else if app.alerts.buttons["Replace"].firstMatch.exists {
+   app.alerts.buttons["Replace"].firstMatch.tap()
+  }
+  XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout:8), "the Files picker closes")
+ }
+
+ @MainActor func testFileLinks() async throws {
+  _ = try await URLSession.shared.data(from: URL(string:"http://127.0.0.1:\(fixturePort)/test/mode/links")!)
+  let app = XCUIApplication()
+  app.launchArguments = ["-mobileChatListPage","chats"]
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
+  app.launch()
+  let chat=app.buttons["chat-11111111-1111-1111-1111-111111111111"]
+  XCTAssertTrue(chat.waitForExistence(timeout:15));chat.tap()
+  let save=app.buttons["linked-file-save"], share=app.buttons["linked-file-share"]
+  func open(_ title:String) {
+   let link=app.links[title]
+   XCTAssertTrue(link.waitForExistence(timeout:8), title)
+   link.tap()
+  }
+  func close() {
+   let done=app.navigationBars.buttons["Done"].firstMatch
+   XCTAssertTrue(done.waitForExistence(timeout:4))
+   done.tap()
+   XCTAssertTrue(done.waitForNonExistence(timeout:4))
+  }
+  open("Compare all six sizes")
+  let page=app.webViews.firstMatch
+  XCTAssertTrue(page.buttons["Compare sizes"].waitForExistence(timeout:10))
+  page.buttons["Compare sizes"].tap()
+  XCTAssertTrue(page.buttons["Selected 48 pixels"].waitForExistence(timeout:4))
+  XCTAssertTrue(save.isHittable && share.isHittable)
+  capture("linked-html",app)
+  close()
+  open("48x48 sprite sheet")
+  XCTAssertTrue(save.waitForExistence(timeout:8) && share.isHittable)
+  try await Task.sleep(for:.seconds(2.5))
+  capture("linked-image",app)
+  close()
+  open("Download all assets")
+  XCTAssertTrue(save.waitForExistence(timeout:8) && share.isHittable)
+  XCTAssertTrue(app.staticTexts["art assets.zip"].firstMatch.exists)
+  capture("linked-zip",app)
+  save.tap()
+  XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:15))
+  capture("linked-save",app)
+  app.buttons["Save"].tap()
+  finishExport(app)
+  share.tap()
+  try await Task.sleep(for:.seconds(1.8))
+  XCTAssertTrue(app.buttons["Copy"].firstMatch.isHittable || app.otherElements["ActivityListView"].exists || app.buttons["Close"].firstMatch.isHittable)
+  capture("linked-share",app)
+  app.terminate()
+  app.launch()
+  if chat.waitForExistence(timeout:4) { chat.tap() }
+  open("Removed file")
+  XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout:7))
+  XCTAssertFalse(save.exists)
+  close()
+ }
  @MainActor func testReviewExportAndOfflineReopen() async throws {
+  _ = try await URLSession.shared.data(from: URL(string:"http://127.0.0.1:\(fixturePort)/test/mode/normal")!)
   let app = XCUIApplication()
   // A fresh install opens on the Desk; this session is a plain chat, on Chats.
   app.launchArguments = ["-mobileChatListPage", "chats"]
@@ -14,17 +82,27 @@ final class PDFTests: XCTestCase {
   let tile = app.buttons["Review PDF: Review proof.pdf"]
   XCTAssertTrue(tile.waitForExistence(timeout:10));app.links["Review PDF"].tap()
   XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout:10));try await Task.sleep(for:.seconds(3));capture("pdf-review",app)
+  // The Duo may replace the accessibility node for Done while zooming the PDF.
+  let closePDF = app.navigationBars.buttons["Done"].firstMatch
+  XCTAssertTrue(closePDF.waitForExistence(timeout:4))
+  let doneFrame=closePDF.frame
+  func dismissPDF() {
+   // Pinching can collapse the navigation bar. Restore it before tapping Done.
+   if !closePDF.exists {
+    app.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:doneFrame.midX,dy:doneFrame.midY)).tap()
+   }
+   if closePDF.waitForExistence(timeout:3) { closePDF.tap() }
+   XCTAssertTrue(app.buttons["Refresh PDF"].waitForNonExistence(timeout:5))
+  }
   app.swipeUp()
   XCTAssertTrue(app.staticTexts["2 of 3"].waitForExistence(timeout:5))
   app.pinch(withScale:1.3,velocity:1)
-  app.buttons["Done"].tap();tile.tap()
+  dismissPDF()
+  XCTAssertTrue(tile.waitForExistence(timeout:5));tile.tap()
   XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout:5))
   app.buttons["Save to Files"].tap()
-  XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:5));capture("pdf-export",app);app.buttons["Save"].tap()
-  // Files keeps what earlier runs saved (outside the app, so a reinstall doesn't clear it): an
-  // existing copy asks Replace or Keep Both, and the picker stays open until it's answered.
-  if app.buttons["Replace"].waitForExistence(timeout:2) { app.buttons["Replace"].tap() }
-  XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout:5), "the Files picker closes")
+  XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:15));capture("pdf-export",app);app.buttons["Save"].tap()
+  finishExport(app)
   XCTAssertTrue(app.buttons["Refresh PDF"].waitForExistence(timeout:5))
   XCTAssertTrue(app.buttons["Share"].exists)
   app.buttons["Share"].tap()
@@ -47,7 +125,7 @@ final class PDFTests: XCTestCase {
   app.buttons["Try Again"].tap()
   try await Task.sleep(for:.seconds(2))
   XCTAssertFalse(app.buttons["Try Again"].exists)
-  app.buttons["Done"].tap()
+  dismissPDF()
   // Saved PDFs left the ⋯ menu (Shelby, 2026-11-09), so the offline reopen from that list is gone.
  }
  @MainActor func capture(_ name:String,_ app:XCUIApplication){let a=XCTAttachment(screenshot:app.screenshot());a.name=name;a.lifetime = .keepAlways;add(a)}
