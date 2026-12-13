@@ -484,7 +484,11 @@ import CoreFoundation
                 s.answerQuestions(id,answers:raw == nil || raw == .null ? nil : try raw!.decode([String:[String]].self))
             }
             else {guard let decision=r.body["decision"]?.string.flatMap(DisplayItem.ApprovalState.init(rawValue:)),[.approved,.approvedForSession,.denied].contains(decision) else{throw RuntimeFailure("invalid_decision")};s.resolveApproval(id,decision)}
-        case "archive":let s=try chat(r.body);s.setArchived(r.body["archived"]?.bool ?? true);return revision(s)
+        case "archive":
+            let s=try chat(r.body)
+            let archived = r.body["archived"]?.bool ?? true
+            if archived, s.record.isMainChatterboxThread { throw RuntimeFailure("The main Chatterbox thread can't be archived.") }
+            s.setArchived(archived);return revision(s)
         case "rename":let s=try chat(r.body);s.setTitle(r.body["title"]?.string ?? "");return revision(s)
         case "promote":
             // Make Project / Move to Studio from the Mac (the phone uses /v1/chats/<id>/promote).
@@ -502,7 +506,11 @@ import CoreFoundation
                   let text=r.body["text"]?.string else{throw RuntimeFailure("item_not_found")}
             s.updateItemText(id,text:text)
             return revision(s)
-        case "delete":guard role=="ui" else{throw RuntimeFailure("permission_denied")};let s=try chat(r.body);try runtime.remove(s.id)
+        case "delete":
+            guard role=="ui" else{throw RuntimeFailure("permission_denied")}
+            let s=try chat(r.body)
+            if s.record.isMainChatterboxThread { throw RuntimeFailure("The main Chatterbox thread can't be deleted.") }
+            try runtime.remove(s.id)
         case "sidequest":
             let task=(r.body["task"]?.string ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             guard !task.isEmpty else{throw RuntimeFailure("invalid_sidequest")}

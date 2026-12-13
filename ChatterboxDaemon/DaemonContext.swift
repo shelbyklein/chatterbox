@@ -217,7 +217,7 @@ typealias AppModel=DaemonContext
         try runtime.flush()
         return session
     }
-    func archive(_ s:ChatSession){s.shutdown();s.setArchived(true)}
+    func archive(_ s:ChatSession){guard !s.record.isMainChatterboxThread else{return};s.shutdown();s.setArchived(true)}
     /// Pin or unpin from the phone: the service keeps the Mac's pin list and tells the app.
     func setPinned(_ s:ChatSession,_ pinned:Bool){
         var ids=AppPreferences.defaults.stringArray(forKey:"macPinnedThreads") ?? []
