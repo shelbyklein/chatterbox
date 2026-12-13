@@ -53,6 +53,32 @@ app.setActivationPolicy(.accessory)
         let http = response as! HTTPURLResponse
         if http.statusCode != 200 { throw CompanionRetry.Failure(message:String(data:data,encoding:.utf8) ?? "error") }
     }
+    // An icon-only change must invalidate a conditional chat-list GET even if
+    // no chat has changed. Use the fixture's volatile overrides exclusively.
+    func iconList(_ since: Int? = nil) async throws -> Companion.ChatList {
+        let path = "/v1/chats" + (since.map { "?since=\($0)" } ?? "")
+        let (data, response) = try await URLSession.shared.data(for: make("127.0.0.1", path, "GET", Data(), token))
+        try validate(data, response)
+        return try Companion.decoder.decode(Companion.ChatList.self, from: data)
+    }
+    var overrides = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    let original = overrides
+    overrides[MacToolbarView.preferenceKey] = [String: String]()
+    UserDefaults.standard.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+    let initial = try await iconList()
+    precondition(initial.viewIcons == [:], "initial icons \(String(describing: initial.viewIcons)) from \(CompanionMapper.viewIcons)")
+    overrides[MacToolbarView.preferenceKey] = ["hubs":"square.grid.2x2","agents":"brain","unrelated":"other"]
+    UserDefaults.standard.setVolatileDomain(overrides, forName: UserDefaults.argumentDomain)
+    let customized = try await iconList(initial.revision)
+    precondition(customized.revision > initial.revision && customized.viewIcons == ["hubs":"square.grid.2x2","agents":"brain"])
+    let cachedRequest = make("127.0.0.1", "/v1/chats?since=\(customized.revision)", "GET", Data(), token)
+    let cached = try await URLSession.shared.data(for: cachedRequest)
+    let unchanged = try Companion.decoder.decode(Companion.Unchanged.self, from: cached.0)
+    precondition(unchanged.unchanged)
+    UserDefaults.standard.setVolatileDomain(original, forName: UserDefaults.argumentDomain)
+    let reset = try await iconList(customized.revision)
+    precondition(reset.revision > customized.revision && reset.viewIcons == [:])
+    print("PASS paired chat list publishes only known icons, invalidates on icon changes, caches and resets")
     var posts: [(String,String?)] = []
     var discarded: Data?
     func lostReply(_ path: String, body: Data, afterFirst: () -> Void = {}) async throws -> Companion.ChatDetail {

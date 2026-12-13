@@ -21,6 +21,7 @@ MUTATIONS=[]
 RENAMES={}
 PROMOTIONS={}
 LIST_DELAY=0
+VIEW_ICONS=None
 USAGE_COLD=False;USAGE_READS=0;USAGE_REFRESHES=0
 # The UX panel tour (testUXPanelTour): fuller transcripts for Galley and SDHQ, off unless asked for.
 RICH=False
@@ -220,6 +221,8 @@ def browser_status():
  return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
 def reset():
+ global VIEW_ICONS
+ VIEW_ICONS=None
  global HUB_SPACES
  HUB_SPACES=False
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
@@ -300,6 +303,7 @@ def chats():
   groups[0]['chats'][at:at]=[listed_summary(k,h) for k,h in LISTED]
  for g in groups:g['chats']=[c for c in g['chats'] if c['id'].lower() not in REMOVED]
  out={'revision':1,'groups':groups,'activity':ACTIVITY}
+ if VIEW_ICONS is not None:out['viewIcons']=VIEW_ICONS
  # The Mac's pressure (the Activity header's dot), when a test sets one.
  if PRESSURE:out['pressure']=PRESSURE
  return out
@@ -448,7 +452,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
  def do_POST(self):
   global FAIL,STARTED,LIST_DELAY,DESK_WAITING,DESK_INCOMING,DESK_REVISION,DESK_SILENCED,DESK_READY,DESK_DONE,AUTOMATION_RAN,AUTOMATION_REPORT_PREPARED,RICH,OFFLINE,WORK_LISTED
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
-  global RATE_LIMIT,RATE_RETRIED
+  global RATE_LIMIT,RATE_RETRIED,VIEW_ICONS
+  if self.path=="/test/view-icons":VIEW_ICONS=body;return self.reply({"ok":True})
   global USAGE_COLD,USAGE_READS,USAGE_REFRESHES
   if self.path=='/test/usage-cold':
    USAGE_COLD=True;USAGE_READS=0;USAGE_REFRESHES=0;return self.reply({'ok':True})

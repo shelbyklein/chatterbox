@@ -48,6 +48,24 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
     try check(runtime.loadedHistoryCount == 0, "reopened chats start unloaded")
     try check(CompanionMapper.chatList(context).seenAt == nil, "seenAt starts empty before any chat is viewed")
 
+    // The paired list follows a preference written by a separate process, even if
+    // no message or revision changed. Only touch this test's disposable domain.
+    let suite = ProcessInfo.processInfo.environment["CHATTERBOX_PREFERENCES_SUITE"]!
+    precondition(suite.hasPrefix("chatterbox.seen-sync."))
+    let key = MacToolbarView.preferenceKey
+    func writeIcon(_ symbol: String?) throws {
+        let writer = Process()
+        writer.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        writer.arguments = symbol.map { ["write",suite,key,"-dict","hubs",$0] } ?? ["delete",suite,key]
+        try writer.run()
+        writer.waitUntilExit()
+        try check(writer.terminationStatus == 0, "fixture updated Mac view icons")
+    }
+    try writeIcon("square.grid.2x2")
+    try check(CompanionMapper.chatList(context).viewIcons == ["hubs":"square.grid.2x2"], "service reads new Hubs choice from another process")
+    try writeIcon(nil)
+    try check(CompanionMapper.chatList(context).viewIcons == [:], "service follows Reset Icons")
+
     // Viewing chat A on mobile (POST /v1/chats/<id>/seen -> markChatSeen):
     context.markChatSeen(aID)
     let seenEvent = events.last

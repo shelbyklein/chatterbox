@@ -10,6 +10,16 @@ import Foundation
         let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CHATTERBOX_TEST_TRANSCRIPT_CACHE"]!)
         precondition(folder.path.contains("mobile-transcript-cache."))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let legacy = try Companion.decoder.decode(Companion.ChatList.self, from: Data(#"{"revision":1,"groups":[]}"#.utf8))
+        precondition(legacy.viewIcons == nil)
+        let selection = ["hubs":"square.grid.2x2","desk":"checklist"]
+        MobileTranscriptCache.saveList(.init(revision: 2, groups: [], viewIcons: selection))
+        MobileTranscriptCache.flush()
+        precondition(MobileTranscriptCache.loadList()?.viewIcons == selection)
+        MobileTranscriptCache.saveList(.init(revision: 3, groups: [], viewIcons: [:]))
+        MobileTranscriptCache.flush()
+        precondition(MobileTranscriptCache.loadList()?.viewIcons == [:])
+        print("PASS offline icons, reset and old Mac responses")
         let base = #"{"revision":1,"summary":{"id":"11111111-1111-1111-1111-111111111111","title":"Chat","backend":"codex","isRunning":false,"isWaitingOnYou":false,"updatedAt":"2026-10-02T00:00:00Z"},"settings":"Codex","items":[],"earlierCount":7}"#
         var detail = try Companion.decoder.decode(Companion.ChatDetail.self, from: Data(base.utf8))
         let id = detail.summary.id
