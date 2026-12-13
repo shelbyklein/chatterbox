@@ -108,3 +108,7 @@ Shared/RelayPairing.swift             test-local-relay.sh test-mobile-relay.sh
 
 bin/sidechat-tools test-project-issues.sh test-agent-tools.sh test-sidechat.sh
 bin/tell test-project-issues.sh
+Chatterbox/Engine/ChatSession+Codex.swift test-async-questions.sh
+Chatterbox/Engine/ChatSession+Host.swift test-async-questions.sh
+Chatterbox/Views/ItemView.swift test-async-questions.sh
+ChatterboxMobile/Cards.swift test-mobile-home-nav.sh
