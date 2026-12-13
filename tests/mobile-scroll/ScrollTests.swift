@@ -241,7 +241,7 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(atEnd(app))
   let label = String(anchor.label.prefix(10)), frame = anchor.frame   // "Answer NN."
   capture("2-reading-above", app)
-  XCTAssertFalse(app.buttons["Scroll to newest message"].exists, "floating down scroll arrow is removed")
+  XCTAssertFalse(app.buttons["scroll-to-bottom"].exists, "scroll-to-bottom stays hidden while reading above")
   XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow is removed")
   // Several streamed revisions (the app polls about every 1.2s): the position must not move.
   for _ in 0..<5 {
@@ -343,12 +343,33 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping hide-keyboard should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear once keyboard closes")
-  // 2. Scroll away from the bottom: neither floating up nor floating down scroll arrow appears.
+  // 2. Scroll away from the bottom (upward toward older messages): neither scroll arrow appears.
   let transcript = app.scrollViews["chatTranscript"]
+  let earlier = app.buttons["load-earlier-messages"]
+  for _ in 0..<5 where !earlier.isHittable { transcript.swipeDown(velocity: .fast) }
+  if earlier.isHittable {
+   earlier.tap()
+   XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
+  }
   for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
-  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow is removed")
-  XCTAssertFalse(app.buttons["Scroll to newest message"].exists, "floating down scroll arrow is removed")
-  capture("10-scrolled-no-arrows", app)
+  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow stays removed")
+  let scrollBottom = app.buttons["scroll-to-bottom"]
+  XCTAssertFalse(scrollBottom.exists, "scroll-to-bottom stays hidden while scrolling up")
+  capture("10-scrolled-up-no-button", app)
+  // 3. Scroll down toward the bottom (short drag up inside the visible transcript above the composer):
+  // Scroll to bottom button appears and jumps straight to the end.
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let midX = box.frame.midX
+  let dragStart = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 60))
+  let dragEnd = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 220))
+  dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.15)
+  XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "scroll-to-bottom appears when scrolling down toward the bottom")
+  capture("11-scroll-to-bottom-visible", app)
+  scrollBottom.tap()
+  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 4), "scroll-to-bottom hides after jumping to bottom")
+  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertTrue(text(app, "Answer 30").isHittable, "tapping scroll-to-bottom reaches the end of the thread")
+  capture("12-scroll-to-bottom-tapped", app)
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
