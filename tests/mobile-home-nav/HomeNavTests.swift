@@ -240,27 +240,42 @@ final class HomeNavTests: XCTestCase {
   try await Task.sleep(for:.seconds(1))
   // Duo exposes labels, not symbol names. Compare the rendered buttons directly.
   let buttons=["Agents","Activity","Hubs","Chats"].map { app.buttons[$0] } + [desk]
-  let original=buttons.map { $0.screenshot().pngRepresentation }
-  let hubs=buttons[2]
+  // Compare the center of each glyph in grayscale. Animated glass and the
+  // unread badge at the edge can change individual pixels on an idle bar.
+  func glyph(_ button: XCUIElement) -> [UInt8] {
+   let image=button.screenshot().image.cgImage!
+   var pixels=[UInt8](repeating:0,count:32*32)
+   pixels.withUnsafeMutableBytes { bytes in
+    let ctx=CGContext(data:bytes.baseAddress,width:32,height:32,bitsPerComponent:8,bytesPerRow:32,
+                      space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue)!
+    ctx.draw(image,in:CGRect(x:-6,y:-6,width:44,height:44))
+   }
+   return pixels
+  }
+  let original=buttons.map { glyph($0) }
+  func difference(_ index:Int) -> Double {
+   let delta=zip(original[index],glyph(buttons[index])).reduce(0) { $0 + abs(Int($1.0)-Int($1.1)) }
+   return Double(delta)/1024
+  }
   capture("mac-icons-default",app)
   try await fixture("view-icons",body:["activity":"bolt","hubs":"square.grid.2x2","chats":"star","agents":"brain","desk":"checklist"])
   for _ in 0..<16 {
-   if hubs.screenshot().pngRepresentation != original[2] { break }
+   if difference(2) > 5 { break }
    try await Task.sleep(for:.milliseconds(400))
   }
   try await Task.sleep(for:.milliseconds(400))
   for (i,button) in buttons.enumerated() {
-   XCTAssertNotEqual(button.screenshot().pngRepresentation,original[i],button.label)
+   XCTAssertGreaterThan(difference(i),5,button.label)
   }
   capture("mac-icons-custom",app)
   try await fixture("view-icons",body:["hubs":"unavailable.symbol.on.this.phone"])
   for _ in 0..<16 {
-   if hubs.screenshot().pngRepresentation == original[2] { break }
+   if difference(2) < 3 { break }
    try await Task.sleep(for:.milliseconds(400))
   }
   try await Task.sleep(for:.milliseconds(400))
   for (i,button) in buttons.enumerated() {
-   XCTAssertEqual(button.screenshot().pngRepresentation,original[i],"Reset or unsupported icon: \(button.label)")
+   XCTAssertLessThan(difference(i),3,"Reset or unsupported icon: \(button.label)")
   }
   XCTAssertTrue(desk.isHittable)
   capture("mac-icons-restored",app)
