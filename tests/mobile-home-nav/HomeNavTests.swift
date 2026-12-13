@@ -230,6 +230,41 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(thread.waitForExistence(timeout:6))
  }
 
+ @MainActor func testSyncedViewIcons() async throws {
+  try await fixture("reset")
+  let app=chatterboxHome()
+  // Keep the same selection so selection tint and neighboring badges stay fixed.
+  app.buttons["Agents"].tap()
+  let desk=app.buttons["agents-open-desk"]
+  XCTAssertTrue(desk.waitForExistence(timeout:8))
+  try await Task.sleep(for:.seconds(1))
+  // Duo exposes labels, not symbol names. Compare the rendered buttons directly.
+  let buttons=["Agents","Activity","Hubs","Chats"].map { app.buttons[$0] } + [desk]
+  let original=buttons.map { $0.screenshot().pngRepresentation }
+  let hubs=buttons[2]
+  capture("mac-icons-default",app)
+  try await fixture("view-icons",body:["activity":"bolt","hubs":"square.grid.2x2","chats":"star","agents":"brain","desk":"checklist"])
+  for _ in 0..<16 {
+   if hubs.screenshot().pngRepresentation != original[2] { break }
+   try await Task.sleep(for:.milliseconds(400))
+  }
+  try await Task.sleep(for:.milliseconds(400))
+  for (i,button) in buttons.enumerated() {
+   XCTAssertNotEqual(button.screenshot().pngRepresentation,original[i],button.label)
+  }
+  capture("mac-icons-custom",app)
+  try await fixture("view-icons",body:["hubs":"unavailable.symbol.on.this.phone"])
+  for _ in 0..<16 {
+   if hubs.screenshot().pngRepresentation == original[2] { break }
+   try await Task.sleep(for:.milliseconds(400))
+  }
+  try await Task.sleep(for:.milliseconds(400))
+  for (i,button) in buttons.enumerated() {
+   XCTAssertEqual(button.screenshot().pngRepresentation,original[i],"Reset or unsupported icon: \(button.label)")
+  }
+  XCTAssertTrue(desk.isHittable)
+  capture("mac-icons-restored",app)
+ }
  @MainActor func testGlobalThreadSearchHeaders() async throws {
   try await fixture("reset")
   let app = chatterboxHome()

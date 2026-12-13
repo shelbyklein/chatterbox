@@ -321,7 +321,7 @@ struct ChatterboxTabs: View {
                 }
             }
             .environment(\.railTab, Self.agents)
-            .tabItem { Label("Agents", systemImage: "person.2") }
+            .tabItem { Label("Agents", systemImage: store.viewIcon(.agents)).environment(\.symbolVariants, .none) }
             .badge(agentsTabBadge)
             .tag(Self.agents)
             ForEach(pages) { page in
@@ -334,7 +334,7 @@ struct ChatterboxTabs: View {
                     }
                 }
                 .environment(\.railTab, page.rawValue)
-                .tabItem { Label(page.title, systemImage: page.icon) }
+                .tabItem { Label(page.title, systemImage: page.icon(in: store)).environment(\.symbolVariants, .none) }
                 .badge(waiting(on: page))
                 .tag(page.rawValue)
             }

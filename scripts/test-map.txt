@@ -112,3 +112,9 @@ Chatterbox/Engine/ChatSession+Codex.swift test-async-questions.sh
 Chatterbox/Engine/ChatSession+Host.swift test-async-questions.sh
 Chatterbox/Views/ItemView.swift test-async-questions.sh
 ChatterboxMobile/Cards.swift test-mobile-home-nav.sh
+# Paired document links use the existing per-chat file download on Mac and iOS.
+Core/Chatterbox/Engine/CompanionDocuments.swift test-companion-pdf.sh
+Core/ChatterboxMobile/MobilePDFViewer.swift test-mobile-pdf.sh
+Core/ChatterboxMobile/MobileAboutPanel.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileStore.swift test-mobile-pdf.sh
+Core/ChatterboxMobile/ChatDetailView.swift test-mobile-pdf.sh
