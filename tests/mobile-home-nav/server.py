@@ -326,7 +326,7 @@ def detail(id):
  if s['title']=='Loose chat':
   items.append({'id':cid('actions-reply'),'kind':'assistant','text':"Installed to Chatterbox Dev. Try it there; when it's right:\n\n```actions\nShip to the real app | ship\nStart the next part | start the next part\n```",'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
  for n,text in enumerate(SENT.get(id.lower(),[])):
-  items.append({'id':cid(id+'sent%d'%n),'kind':'user','text':text,'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':n in QUEUED.get(id.lower(),set())})
+  items.append({'id':cid(id.lower()+'sent%d'%n),'kind':'user','text':text,'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':n in QUEUED.get(id.lower(),set())})
  # A reply with a PDF proof and a photo, to comment on.
  if s['title']=='PlayCase Magnets':items.append({'id':cid('proof-reply'),'kind':'assistant','text':'The proof and a product photo are ready.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[
   {'id':cid('magnet-proof'),'name':'Magnet proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PROOF)},
@@ -728,6 +728,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
    id=self.path.split('/')[3].lower();result=detail(id);result['isArchived']=True
    REMOVED.add(id);MUTATIONS.append('archive');return self.reply(result)
   if self.path=='/v1/pair':return self.reply({'token':'fixture','macName':'Regression Mac','addresses':['127.0.0.1']})
+  if self.path.startswith('/v1/chats/') and '/queued/' in self.path and self.path.endswith('/now'):
+   parts=self.path.split('/');chat,item=parts[3].lower(),parts[5].lower()
+   index=next((n for n in QUEUED.get(chat,()) if cid(chat+'sent%d'%n)==item),None)
+   if index is None:return self.reply({'error':'Missing queued message'},404)
+   QUEUED[chat].remove(index)
+   return self.reply(detail(chat))
   if self.path.startswith('/v1/chats/') and self.path.endswith('/messages'):
    id=self.path.split('/')[3].lower();SENT.setdefault(id,[]).append(body.get('text',''))
    for upload in body.get('images') or []:

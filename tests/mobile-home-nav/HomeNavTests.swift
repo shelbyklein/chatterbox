@@ -3054,6 +3054,31 @@ final class HomeNavTests: XCTestCase {
  /// - One queued prompt shows directly with no header (and its ⋯ beside the prompt).
  /// - Two+ queued prompts show a header with Auto-resume on the far left; tapping anywhere on
  ///   the header bar expands and collapses it.
+ @MainActor func testQueuedSendIcon() async throws {
+  try await fixture("reset")
+  let app=chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap()
+  let box=field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  box.tap(); box.typeText("Check the banner sizes")
+  app.buttons["queueComposerMessage"].tap()
+  let more=app.buttons["queued-item-more"]
+  XCTAssertTrue(more.waitForExistence(timeout:6))
+  more.tap()
+  let send=app.buttons["queued-send-now"]
+  XCTAssertTrue(send.waitForExistence(timeout:4))
+  XCTAssertEqual(send.label,"Send")
+  XCTAssertTrue(send.isHittable)
+  XCTAssertEqual(send.frame.width,send.frame.height,accuracy:1)
+  XCTAssertEqual(send.frame.width,app.buttons["queueComposerMessage"].frame.width,accuracy:1)
+  XCTAssertEqual(send.frame.minX,app.buttons["Check the banner sizes"].frame.minX,accuracy:2)
+  XCTAssertLessThan(send.frame.maxX,app.buttons["queued-remove"].frame.minX)
+  capture("queued-left-send",app)
+  send.tap()
+  XCTAssertTrue(more.waitForNonExistence(timeout:6))
+  XCTAssertTrue(app.staticTexts["Check the banner sizes"].waitForExistence(timeout:5))
+ }
+
  @MainActor func testQueuedSinglePrompt() async throws {
   try await fixture("reset")
   let app=deskApp(); app.launch()
@@ -3114,6 +3139,8 @@ final class HomeNavTests: XCTestCase {
   let removeBtn=app.buttons["queued-remove"]
   XCTAssertTrue(sendNextBtn.waitForExistence(timeout:4) && sendNowBtn.exists && removeBtn.exists, "inline action strip shows Next, Send, and Delete below the row")
   XCTAssertGreaterThanOrEqual(sendNextBtn.frame.minY, prompt1.frame.maxY - 2, "inline actions sit below the prompt text instead of covering it")
+  XCTAssertEqual(sendNowBtn.label, "Send Now")
+  XCTAssertLessThan(sendNowBtn.frame.maxX, sendNextBtn.frame.minX)
   capture("queued-inline-actions", app)
   rowMore.tap()
 
