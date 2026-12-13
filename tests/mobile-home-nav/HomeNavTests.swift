@@ -3102,6 +3102,42 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.staticTexts["Check the banner sizes"].waitForExistence(timeout:5))
  }
 
+ @MainActor func testQueuedHighlight() async throws {
+  try await fixture("reset")
+  try await fixture("start",body:["name":"Chatterbox"])
+  let app=chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap()
+  let box=field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  box.tap(); box.typeText("Check the banner sizes")
+  app.buttons["sendNextComposerMessage"].tap()
+  let first=app.buttons["Check the banner sizes"]
+  XCTAssertTrue(first.waitForExistence(timeout:6))
+  try await Task.sleep(for:.seconds(1.6)) // wait past the transient enqueue glow
+  XCTAssertEqual(first.value as? String,"Sending next")
+  capture("send-next-single",app)
+  box.tap(); box.typeText("Review the footer links")
+  app.buttons["queueComposerMessage"].tap()
+  let toggle=app.buttons["queued-toggle"]
+  XCTAssertTrue(toggle.waitForExistence(timeout:6)); toggle.tap()
+  let second=app.buttons["Review the footer links"]
+  XCTAssertTrue(second.waitForExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1.6))
+  XCTAssertEqual(first.value as? String,"Sending next")
+  XCTAssertNotEqual(second.value as? String,"Sending next")
+  capture("send-next-multiple",app)
+  let more=app.buttons.matching(identifier:"queued-item-more").element(boundBy:1)
+  let next=app.buttons["queued-send-next"]
+  more.tap(); XCTAssertTrue(next.waitForExistence(timeout:5)); next.tap()
+  let selected = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@", "Sending next"),object:second)
+  await fulfillment(of:[selected],timeout:5)
+  XCTAssertNotEqual(first.value as? String,"Sending next")
+  more.tap(); XCTAssertTrue(next.waitForExistence(timeout:5)); next.tap()
+  XCTAssertTrue(next.waitForNonExistence(timeout:5))
+  XCTAssertNotEqual(second.value as? String,"Sending next")
+  capture("send-next-cleared",app)
+ }
+
  @MainActor func testQueuedSinglePrompt() async throws {
   try await fixture("reset")
   let app=deskApp(); app.launch()
