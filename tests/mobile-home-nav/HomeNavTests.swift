@@ -948,26 +948,17 @@ final class HomeNavTests: XCTestCase {
   capture("2-sidequest-popover", app)
   app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)).tap()
   XCTAssertTrue(app.buttons["sidequest-open"].waitForNonExistence(timeout: 5))
-  // The model line under the title opens Session Settings too (the name opens About).
+  // The picker opens from the composer. The title still opens About.
   let modelLine=app.buttons["chat-model-line"]
-  XCTAssertTrue(modelLine.waitForExistence(timeout:5), "the model line is a button of its own")
+  XCTAssertTrue(modelLine.waitForExistence(timeout:5))
   modelLine.tap()
-  XCTAssertTrue(app.navigationBars["Session Settings"].waitForExistence(timeout:5), "tapping the model line opens Session Settings")
-  app.navigationBars["Session Settings"].buttons["Done"].tap()
-  XCTAssertTrue(app.navigationBars["Session Settings"].waitForNonExistence(timeout:5))
-  // Session Settings, a top-level button on the session's bar (also in About's Status).
-  // Closed: the name on the left, the model on the right, and the sidebar's button where the
-  // agent's glyph was.
-  // A closed Duo (Back sits in iOS's rail, not the bar): the name left, the model's pill right,
-  // on one line. A plain iPhone keeps the name over the model, clear of Back and the buttons.
+  XCTAssertTrue(app.navigationBars["Model & Settings"].waitForExistence(timeout:5))
+  app.navigationBars["Model & Settings"].buttons["Done"].tap()
+  XCTAssertTrue(app.navigationBars["Model & Settings"].waitForNonExistence(timeout:5))
   let title=app.buttons["chat-title"]
-  if app.navigationBars.firstMatch.buttons["BackButton"].exists || app.navigationBars.firstMatch.buttons.element(boundBy:0).label.contains("Back") {
-    XCTAssertLessThan(title.frame.midY, modelLine.frame.midY, "a plain iPhone: the name over the model")
-  } else {
-    XCTAssertLessThan(title.frame.midX, modelLine.frame.midX, "the name left of the model")
-    XCTAssertEqual(title.frame.midY, modelLine.frame.midY, accuracy: 6, "on one line")
-  }
-  XCTAssertTrue(modelLine.isHittable && title.isHittable, "neither covered by the bar's buttons")
+  XCTAssertGreaterThan(modelLine.frame.minY,title.frame.maxY)
+  XCTAssertEqual(modelLine.frame.midY,app.buttons["queueComposerMessage"].frame.midY,accuracy:2)
+  XCTAssertTrue(modelLine.isHittable && title.isHittable)
   XCTAssertFalse(app.buttons["rail-settings"].exists, "no agent glyph button")
   XCTAssertTrue(app.buttons["header-sidebar"].exists, "the sidebar's button instead")
   capture("2-chat-header", app)
@@ -1406,14 +1397,12 @@ final class HomeNavTests: XCTestCase {
   app.buttons["desk-tab-working"].tap()
   XCTAssertTrue(galley.waitForExistence(timeout:5)); galley.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Galley."].waitForExistence(timeout:10), "a working card opens its session")
-  // A running session's Stop: right beside the agent, after the globe (Shelby, 2026-12-08).
   let stop=app.buttons["header-stop-turn"], globe=app.buttons["header-browser"], agent=app.buttons["chat-model-line"]
   XCTAssertTrue(stop.waitForExistence(timeout:5), "a running session has Stop in its header")
-  if globe.exists, agent.exists, abs(agent.frame.midY - stop.frame.midY) < 20 {
+  if globe.exists, abs(globe.frame.midY - stop.frame.midY) < 20 {
    XCTAssertGreaterThan(stop.frame.minX, globe.frame.maxX - 1, "Stop after the globe")
-   XCTAssertLessThan(stop.frame.maxX, agent.frame.minX + 1, "and right before the agent")
-   XCTAssertLessThan(agent.frame.minX - stop.frame.maxX, 16, "beside it")
   }
+  XCTAssertGreaterThan(agent.frame.minY,stop.frame.maxY)
   capture("session-header-stop", app)
  }
  /// Agents is Tab 1 (primary pathway to the Desk), keeping the tab bar at five so Chats
@@ -3050,6 +3039,35 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(last.isHittable, "the last option, scrolled to inside the card")
   capture("question-card-scrolled", app)
  }
+ @MainActor func testComposerModelPosition() async throws {
+  try await fixture("reset")
+  try await fixture("start",body:["name":"Chatterbox"])
+  let app=chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap()
+  let box=field("messageComposer",app)
+  XCTAssertTrue(box.waitForExistence(timeout:10))
+  box.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  let model=app.buttons["chat-model-line"], next=app.buttons["sendNextComposerMessage"]
+  let status=app.descendants(matching:.any)["composer-status"].firstMatch
+  XCTAssertTrue(next.waitForExistence(timeout:5) && model.isHittable && status.exists)
+  XCTAssertEqual(app.buttons.matching(identifier:"chat-model-line").count,1)
+  XCTAssertEqual(model.frame.midY,next.frame.midY,accuracy:2)
+  XCTAssertLessThan(model.frame.maxX,next.frame.minX)
+  XCTAssertLessThan(next.frame.minX-model.frame.maxX,14)
+  XCTAssertLessThan(status.frame.maxX,model.frame.minX)
+  XCTAssertTrue(status.label.contains("28%") && status.label.contains("s"),status.label)
+  XCTAssertFalse(status.label.contains("Working"))
+  XCTAssertTrue(app.buttons["header-stop-turn"].isHittable)
+  capture("composer-model-running",app)
+  model.tap()
+  let sheet=app.navigationBars["Model & Settings"]
+  XCTAssertTrue(sheet.waitForExistence(timeout:5))
+  sheet.buttons["Done"].tap()
+  XCTAssertTrue(sheet.waitForNonExistence(timeout:5))
+  XCTAssertTrue(app.buttons["header-stop-turn"].isHittable)
+ }
+
  /// Queued tray (Shelby, 2026-12-08):
  /// - One queued prompt shows directly with no header (and its ⋯ beside the prompt).
  /// - Two+ queued prompts show a header with Auto-resume on the far left; tapping anywhere on
@@ -3061,7 +3079,12 @@ final class HomeNavTests: XCTestCase {
   let box=field("messageComposer",app)
   XCTAssertTrue(box.waitForExistence(timeout:10))
   box.tap(); box.typeText("Check the banner sizes")
-  app.buttons["queueComposerMessage"].tap()
+  let model=app.buttons["chat-model-line"], queue=app.buttons["queueComposerMessage"]
+  XCTAssertTrue(model.isHittable)
+  XCTAssertEqual(model.frame.midY,queue.frame.midY,accuracy:2)
+  XCTAssertLessThan(model.frame.maxX,queue.frame.minX)
+  capture("composer-model-idle",app)
+  queue.tap()
   let more=app.buttons["queued-item-more"]
   XCTAssertTrue(more.waitForExistence(timeout:6))
   more.tap()
