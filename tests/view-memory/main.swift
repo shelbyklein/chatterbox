@@ -71,13 +71,15 @@ app.setActivationPolicy(.accessory)
     }
     click(0)
     precondition(model.showingActivity,"native Activity button opens Activity")
-    click(3)
+    click(2)
     precondition(model.showingChatsSidebar && !model.showingActivity,"native Chats button opens Chats")
     click(1)
-    precondition(at(sidechat) && !model.showingChatsSidebar,"native Projects button restores the project Sidechat")
+    precondition(model.showingHubs && !model.showingChatsSidebar,"native Hubs button opens Hubs")
     let before=model.sidebarRevealRequest
     click(1)
-    precondition(at(sidechat) && model.sidebarRevealRequest == before+1,"native Projects repeat click reveals instead of toggling")
+    precondition(model.showingHubs && model.sidebarRevealRequest == before+1,"repeated Hubs click reveals the sidebar")
+    click(3)
+    precondition(model.showingAgentsSidebar && !model.showingHubs,"native Agents button opens Agents")
     for session in model.activeSessions { session.setArchived(true) }
     model.showView(.projects)
     precondition(model.selectedID == nil && !model.showingHome && !model.showingChatsSidebar && !model.showingStudiosSidebar,"empty Projects clears the old session")

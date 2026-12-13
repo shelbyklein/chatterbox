@@ -63,7 +63,7 @@ struct ChatterboxApp: App {
                 Button("Previous Chat") { model.selectAdjacentChat(-1) }
                     .keyboardShortcut("[", modifiers: [.command, .shift])
                 Divider()
-                // ⌘0 opens the Desk; ⌘1–⌘5 switch views, in the toolbar's order.
+                // ⌘0 opens the Desk; ⌘1–⌘4 switch views, in the toolbar's order.
                 Button("Desk") { model.showDesk() }
                 .keyboardShortcut("0")
                 Button("Activity") { model.showActivity() }
@@ -74,10 +74,6 @@ struct ChatterboxApp: App {
                 .keyboardShortcut("3")
                 Button("Agents") { model.showView(.agents) }
                 .keyboardShortcut("4")
-                Button("Command Center") {
-                    model.showingSettings = false; model.showingHome = false; model.showingHubs = false; model.showingActivity = false; model.showingCommandCenter = true
-                }
-                .keyboardShortcut("5")
                 if let chatterbox = model.chatterboxProject {
                     Divider()
                     Button("Chatterbox") { model.openInCurrentSidebar(chatterbox) }

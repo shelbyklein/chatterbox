@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Run through scripts/test-chat-toolbar.sh. Uses copies of saved chats; no agent is resumed.
+// Run through scripts/test-chat-toolbar.sh. Uses test chats by default; no agent is resumed.
 // Checks #29: the chat's toolbar items survive a chat switch and show the new chat.
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
@@ -25,18 +25,13 @@ func save(_ window: NSWindow, _ name: String, _ out: String) {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
 }
 
-func pressAccessible(_ label: String, in root: Any) -> Bool {
-    guard let object = root as? NSObject else { return false }
-    if object.responds(to: NSSelectorFromString("accessibilityLabel")),
-       (object.value(forKey: "accessibilityLabel") as? String) == label,
-       object.responds(to: NSSelectorFromString("accessibilityPerformPress")) {
-        return object.perform(NSSelectorFromString("accessibilityPerformPress")) != nil || true
+@MainActor
+func click(_ window: NSWindow, at point: NSPoint) {
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        window.sendEvent(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                            context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
     }
-    if object.responds(to: NSSelectorFromString("accessibilityChildren")),
-       let kids = object.value(forKey: "accessibilityChildren") as? [Any] {
-        for kid in kids where pressAccessible(label, in: kid) { return true }
-    }
-    return false
 }
 
 @MainActor
@@ -47,16 +42,26 @@ func run() async throws {
     UserDefaults.standard.setVolatileDomain([
         "companionEnabled": false, "notifyNeeds": false,
         "notifyFinished": false, "keepMacAwake": false,
-        "themeBackground": ProcessInfo.processInfo.environment["TOOLBAR_THEME"] ?? "standard", "settingsPage": ProcessInfo.processInfo.environment["TOOLBAR_PAGE"] ?? "models"
+        "themeBackground": ProcessInfo.processInfo.environment["TOOLBAR_THEME"] ?? "standard", "settingsPage": ProcessInfo.processInfo.environment["TOOLBAR_PAGE"] ?? "appearance"
     ], forName: UserDefaults.argumentDomain)
     let model = AppModel()
     for pin in PinStore.shared.pins { PinStore.shared.remove(pin) }
     for path in ["/Applications", "/System/Applications/Notes.app", "/System/Applications/Calendar.app"] {
         PinStore.shared.add(Pin(title: URL(fileURLWithPath: path).lastPathComponent, kind: path.hasSuffix(".app") ? .app : .file, target: path, place: nil))
     }
-    let chats = model.activeSessions.filter { $0.record.backend == .claude && $0.record.projectFolder != nil }
-    let others = model.activeSessions.filter { $0.record.backend == .codex }
-    guard chats.count >= 2, let codex = others.first else { fatalError("Need two Claude project chats and a Codex chat") }
+    // Avoid depending on the user's mix of providers or saved projects.
+    func sample(_ name: String, backend: Backend) -> ChatSession {
+        var record = ConversationRecord(model: "opus", effort: "medium", personality: .pragmatic)
+        record.title = name
+        record.activeBackend = backend
+        record.projectFolder = root + "/" + name
+        record.items = [DisplayItem(kind: .user, text: "Review the latest changes")]
+        if backend == .codex { record.codex = CodexSettings(model: "gpt-6.3-astra", folder: root, canEdit: false) }
+        return model.insertSession(record)
+    }
+    var chats = model.activeSessions.filter { $0.record.backend == .claude && $0.record.projectFolder != nil }
+    while chats.count < 2 { chats.append(sample(chats.isEmpty ? "Studio" : "Website", backend: .claude)) }
+    let codex = model.activeSessions.first { $0.record.backend == .codex } ?? sample("Chatterbox", backend: .codex)
     let pinned = ProcessInfo.processInfo.environment["TOOLBAR_FIRST"].flatMap { t in chats.first { $0.title.hasPrefix(t) } }
     let a = pinned ?? chats[0], b = chats.first { $0.projectName != a.projectName } ?? chats[1]
 
@@ -70,7 +75,6 @@ func run() async throws {
 
     // The window installs its toolbar (and opens on Home) once it's on screen.
     try await Task.sleep(for: .milliseconds(1500))
-    let openedOnHome = model.showingHome
     func show(_ s: ChatSession) async throws {
         model.showingHome = false; model.showingCommandCenter = false; model.showingSettings = false
         model.selectedID = s.id
@@ -147,7 +151,26 @@ func run() async throws {
     check(Attention.shared.viewCounts(in: model) == counts, "opening completion clears its view count")
     try await Task.sleep(for: .milliseconds(600))
     if let group = item("views") as? NSToolbarItemGroup {
-        check(group.subitems[0].toolTip?.contains("sessions need you") == true && group.subitems[1].toolTip?.contains("sessions need you") == true && group.subitems[2].toolTip?.contains("sessions need you") == true, "all three view buttons expose waiting counts")
+        check(group.subitems.enumerated().allSatisfy { i, item in item.toolTip?.contains("⌘\(i + 1)") == true }, "each view exposes its keyboard shortcut")
+        check(group.subitems[0].toolTip?.contains("sessions need you") == true && group.subitems[2].toolTip?.contains("sessions need you") == true, "Activity and Chats expose waiting counts")
+        let icons = MacViewIcons.shared
+        let badges = group.subitems.map(\.toolTip)
+        let oldImage = group.subitems[0].image?.tiffRepresentation
+        let oldDesk = item("desk")?.image?.tiffRepresentation
+        icons.set("bolt", for: .activity)
+        icons.set("checklist", for: .desk)
+        icons.set("not.a.valid.icon.1234", for: .chats)
+        try await Task.sleep(for: .milliseconds(350))
+        let reloaded = MacViewIcons()
+        check(reloaded.icon(for: .activity) == "bolt" && reloaded.icon(for: .desk) == "checklist" && reloaded.icon(for: .chats) == "bubble.left", "independent saved icon choices and invalid-symbol fallback")
+        check(group.subitems[0].image?.tiffRepresentation != oldImage && item("desk")?.image?.tiffRepresentation != oldDesk, "icons change live without a badge change")
+        check(badges == group.subitems.map(\.toolTip) && items() == first, "badges, shortcuts and toolbar items survive icon edits")
+        save(window, "custom-view-icons", out)
+        icons.set(MacToolbarView.activity.defaultIcon, for: .activity)
+        check(icons.icon(for: .desk) == "checklist" && icons.icon(for: .activity) == "waveform.path", "reset one view independently")
+        icons.reset()
+        try await Task.sleep(for: .milliseconds(350))
+        check(!MacViewIcons().isCustomized && group.subitems[0].image?.tiffRepresentation == oldImage && item("desk")?.image?.tiffRepresentation == oldDesk, "Reset Icons restores all original icons live")
     }
     save(window, "11-view-badges", out)
     for session in [badgeProject, badgeStudio, badgeChat, finishedChat] { session.record.archivedAt = Date() }
@@ -176,6 +199,27 @@ func run() async throws {
     check(!hidden("terminal") && item("terminal")?.isEnabled == false, "Settings retains disabled Terminal")
     checkGlobalBar("Settings")
     save(window, "5-settings", out)
+    // Exercise the isolated SwiftUI row with a mouse event. The main window does not
+    // consistently expose the nested settings form through its accessibility tree.
+    let preview = NSWindow(contentRect: NSRect(x: 160, y: 360, width: 500, height: 80),
+                           styleMask: [.titled], backing: .buffered, defer: false)
+    preview.appearance = NSAppearance(named: .darkAqua)
+    preview.contentView = NSHostingView(rootView: ViewIconControls().frame(width: 500, height: 80))
+    preview.makeKeyAndOrderFront(nil)
+    try await Task.sleep(for: .milliseconds(300))
+    let oldWindows = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+    let point = preview.contentView!.convert(NSPoint(x: 250, y: 40), to: nil)
+    click(preview, at: point)
+    try await Task.sleep(for: .milliseconds(450))
+    if let picker = NSApp.windows.first(where: { $0.isVisible && !oldWindows.contains(ObjectIdentifier($0)) && $0.frame.width > 300 }) {
+        save(picker, "view-icon-picker", out)
+        // The center column in row two, one row down from person.2.
+        click(picker, at: NSPoint(x: picker.frame.width / 2, y: picker.frame.height - 156))
+        try await Task.sleep(for: .milliseconds(400))
+        check(!picker.isVisible && MacViewIcons().icon(for: .chats) == "flame", "the choice is saved and closes the popover (selected \(MacViewIcons.shared.icon(for: .chats)), size \(picker.frame.size))")
+        MacViewIcons.shared.reset()
+    } else { check(false, "Chats icon picker must open") }
+    preview.orderOut(nil)
     model.showingSettings = false
     try await Task.sleep(for: .milliseconds(1500))
     check(items() == first && !hidden("terminal"), "chat items return, same items, after Settings")
@@ -196,17 +240,17 @@ func run() async throws {
     check(!hidden("terminal") && window.title == a.title && items() == first, "back from Home: chat items, title and same items")
     model.showingHome = true
     if let group = item("views") as? NSToolbarItemGroup, let action = group.action {
-        check(group.subitems.count == 6 && group.subitems.map(\.label) == ["Activity", "Projects", "Hubs", "Chats", "Agents", "Command Center"], "six navigation views share the group, in order")
+        check(group.subitems.map(\.label) == ["Activity", "Hubs", "Chats", "Agents"], "four navigation views in shortcut order")
         if let automations = item("automations"), let open = automations.action {
             NSApp.sendAction(open, to: automations.target, from: automations)
         } else { check(false, "Automations has its own button") }
-        check(model.showingAutomations && !(0..<6).contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\((0..<6).map(group.isSelected(at:))))")
+        check(model.showingAutomations && !group.subitems.indices.contains(where: group.isSelected(at:)), "Automations opens from its own toolbar button (automations=\(model.showingAutomations) index=\(group.selectedIndex) selected=\(group.subitems.indices.map(group.isSelected(at:))))")
         try await Task.sleep(for: .milliseconds(600))
         checkGlobalBar("Automations")
         check(item("terminal")?.isEnabled == false, "Automations Terminal is disabled")
         save(window, "7-automations", out)
         let count = model.sessions.count
-        group.selectedIndex = 3
+        group.selectedIndex = 2
         NSApp.sendAction(action, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(500))
         checkGlobalBar("Chats")
@@ -222,12 +266,12 @@ func run() async throws {
             check(model.showingChatsSidebar && model.selected?.record.projectFolder == nil && model.selected?.items.isEmpty == true && model.selected?.title == "Logo ideas", "and opens a standalone session with that name")
             let unnamed = model.startNewSession(.init(studio: nil, backend: nil), name: "  ")
             check(unnamed.title == "New chat", "an empty name leaves it to be named from the first message")
-            check(group.isSelected(at: 3) && !group.isSelected(at: 1), "New Chat keeps Chats navigation selected")
+            check(group.isSelected(at: 2) && !group.isSelected(at: 1), "New Chat keeps Chats navigation selected")
         } else { check(false, "New Chat + has an action") }
         group.selectedIndex = 1
         NSApp.sendAction(group.action!, to: group.target, from: group)
-        check(!model.showingChatsSidebar, "folder navigation returns to Projects")
-        checkGlobalBar("Projects")
+        check(model.showingHubs && !model.showingChatsSidebar, "Hubs opens its own sidebar")
+        checkGlobalBar("Hubs")
         group.selectedIndex = 0
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(800))
@@ -235,17 +279,11 @@ func run() async throws {
         checkGlobalBar("Activity")
         check(item("terminal")?.isEnabled == true, "Activity keeps Terminal enabled for the open session")
         save(window, "11-activity", out)
-        group.selectedIndex = 4
+        group.selectedIndex = 3
         NSApp.sendAction(group.action!, to: group.target, from: group)
         try await Task.sleep(for: .milliseconds(600))
-        check(model.showingAgentsSidebar && !model.showingChatsSidebar && !model.showingActivity && group.isSelected(at: 4), "Agents tab opens dedicated Agents sidebar (agents=\(model.showingAgentsSidebar) chats=\(model.showingChatsSidebar) selected=\(group.isSelected(at: 4)))")
+        check(model.showingAgentsSidebar && !model.showingChatsSidebar && !model.showingActivity && group.isSelected(at: 3), "Agents tab opens dedicated Agents sidebar (agents=\(model.showingAgentsSidebar) chats=\(model.showingChatsSidebar) selected=\(group.isSelected(at: 3)))")
         save(window, "12-agents", out)
-        group.selectedIndex = 5
-        NSApp.sendAction(group.action!, to: group.target, from: group)
-        try await Task.sleep(for: .milliseconds(800))
-        checkGlobalBar("Command Center")
-        check(item("terminal")?.isEnabled == false, "Command Center Terminal is disabled")
-        save(window, "10-command-center", out)
         group.selectedIndex = 1
         NSApp.sendAction(group.action!, to: group.target, from: group)
     } else { check(false, "view group has a working action") }
