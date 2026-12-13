@@ -401,17 +401,29 @@ final class HomeNavTests: XCTestCase {
   main.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout: 10))
  }
- @MainActor private func checkScreenshotDraft(_ app: XCUIApplication) async throws {
-  let remove = app.buttons["Remove Screenshot.png"]
+ @MainActor private func nameScreenshot(_ app: XCUIApplication, name: String) {
+  let next = app.buttons["reviewSend"]
+  XCTAssertTrue(next.waitForExistence(timeout:8))
+  next.tap()
+  let prompt = app.alerts["New Sidechat"]
+  let field = prompt.textFields.firstMatch
+  XCTAssertTrue(field.waitForExistence(timeout:6))
+  XCTAssertFalse(prompt.buttons["Create"].isEnabled)
+  field.typeText("  " + name + "  ")
+  XCTAssertTrue(prompt.buttons["Create"].isEnabled)
+ }
+
+ @MainActor private func checkScreenshotDraft(_ app: XCUIApplication, name: String, marked: Bool = false) async throws {
+  let remove = app.buttons[marked ? "Remove Marked up Screenshot" : "Remove Screenshot"]
   XCTAssertTrue(remove.waitForExistence(timeout:12), "The screenshot is already attached")
   XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
   XCTAssertFalse(app.alerts["New Sidechat"].exists)
   XCTAssertFalse(app.buttons["reviewCommentToggle"].exists)
-  XCTAssertTrue(app.buttons["chat-title"].label.contains("Screenshot ·"))
+  XCTAssertTrue(app.buttons["chat-title"].label.contains(name))
   let created = try await fixture("created",method:"GET") as! [[String:Any]]
   XCTAssertEqual(created.count,1)
   XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
-  XCTAssertTrue((created.first?["title"] as? String)?.hasPrefix("Screenshot · ") == true)
+  XCTAssertEqual(created.first?["title"] as? String,name)
   XCTAssertEqual(Set(created.first?.keys.map { $0 } ?? []),["title","project"])
   let sent = try await fixture("sent",method:"GET") as! [String:Any]
   XCTAssertTrue(sent.isEmpty)
@@ -428,13 +440,36 @@ final class HomeNavTests: XCTestCase {
   // Leave the keyboard open. The text field itself has a selection overlay
   // that prevents XCTest from placing three simultaneous touches on it.
   app.buttons["Review PDF: Magnet proof.pdf"].tap(withNumberOfTaps:1, numberOfTouches:3)
-  try await checkScreenshotDraft(app)
+  let picture = app.descendants(matching:.any)["reviewPicture"]
+  XCTAssertTrue(picture.waitForExistence(timeout:8))
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].isSelected)
+  capture("screenshot-editor",app)
+  picture.coordinate(withNormalizedOffset:CGVector(dx:0.42,dy:0.26)).tap()
+  let note = field("reviewNote-1",app)
+  XCTAssertTrue(note.waitForExistence(timeout:5))
+  note.typeText("Move this up\n")
+  XCTAssertTrue(note.waitForNonExistence(timeout:5))
+  app.buttons["reviewPenToggle"].tap()
+  XCTAssertTrue(app.buttons["reviewPenColor-red"].waitForExistence(timeout:5))
+  picture.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.6))
+   .press(forDuration:0.05,thenDragTo:picture.coordinate(withNormalizedOffset:CGVector(dx:0.68,dy:0.72)))
+  XCTAssertTrue(app.buttons["reviewMarkupPin"].waitForExistence(timeout:5))
+  capture("screenshot-annotated",app)
+  nameScreenshot(app,name:"Magnet layout")
+  capture("screenshot-name",app)
+  let prompt = app.alerts["New Sidechat"]
+  prompt.buttons["Cancel"].tap()
+  XCTAssertTrue(prompt.waitForNonExistence(timeout:5))
+  XCTAssertTrue(app.buttons["reviewMarkupPin"].exists)
+  let before = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(before.isEmpty)
+  app.buttons["reviewSend"].tap()
+  XCTAssertTrue(prompt.waitForExistence(timeout:5))
+  prompt.buttons["Create"].tap()
+  try await checkScreenshotDraft(app,name:"Magnet layout",marked:true)
   capture("screenshot-draft",app)
-  XCTAssertNotEqual(box.value as? String,"Keep my original draft")
-  app.buttons["Annotate Screenshot.png"].tap()
-  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:6))
-  capture("screenshot-preview",app)
-  app.buttons["Cancel"].tap()
+  XCTAssertTrue((box.value as? String)?.contains("Move this up") == true)
+  XCTAssertFalse((box.value as? String)?.contains("Keep my original draft") == true)
   app.buttons["BackButton"].tap()
   XCTAssertTrue(app.buttons["chatterbox-search"].waitForExistence(timeout:6))
   app.buttons["chatterbox-search"].tap()
@@ -444,7 +479,7 @@ final class HomeNavTests: XCTestCase {
   chat.tap()
   XCTAssertTrue(box.waitForExistence(timeout:6))
   XCTAssertEqual(box.value as? String,"Keep my original draft")
-  XCTAssertFalse(app.buttons["Remove Screenshot.png"].exists)
+  XCTAssertFalse(app.buttons["Remove Marked up Screenshot"].exists)
  }
 
  @MainActor func testThreeFingerScreenshotOverSheet() async throws {
@@ -456,23 +491,35 @@ final class HomeNavTests: XCTestCase {
   let sheet = app.navigationBars["What's New"]
   XCTAssertTrue(sheet.waitForExistence(timeout:6))
   sheet.tap(withNumberOfTaps:1, numberOfTouches:3)
-  try await checkScreenshotDraft(app)
-  XCTAssertFalse(sheet.exists)
-  app.buttons["Annotate Screenshot.png"].tap()
-  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:6))
+  XCTAssertTrue(app.buttons["reviewCommentToggle"].waitForExistence(timeout:8))
   capture("screenshot-sheet-preview",app)
+  nameScreenshot(app,name:"Release notes")
+  app.alerts["New Sidechat"].buttons["Create"].tap()
+  try await checkScreenshotDraft(app,name:"Release notes")
+  XCTAssertFalse(sheet.exists)
+ }
+
+ @MainActor func testThreeFingerScreenshotCancel() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
+  XCTAssertTrue(app.buttons["reviewSend"].waitForExistence(timeout:8))
+  app.buttons["Cancel"].tap()
+  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout:6))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(created.isEmpty)
  }
 
  @MainActor func testThreeFingerScreenshotWhileCreating() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
-  // Hold the creation refresh so the next tap arrives before navigation.
-  try await fixture("list-delay",body:["seconds":3])
-  let card = app.buttons["chat-"+uuid("Chatterbox")]
-  card.tap(withNumberOfTaps:1, numberOfTouches:3)
-  card.tap(withNumberOfTaps:1, numberOfTouches:3)
+  app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
+  nameScreenshot(app,name:"Once")
+  try await fixture("list-delay",body:["seconds":4])
+  app.alerts["New Sidechat"].buttons["Create"].tap()
+  app.activityIndicators["Creating Sidechat…"].tap(withNumberOfTaps:1, numberOfTouches:3)
   try await fixture("list-delay",body:["seconds":0])
-  try await checkScreenshotDraft(app)
+  try await checkScreenshotDraft(app,name:"Once")
  }
 
  @MainActor func testThreeFingerScreenshotFailure() async throws {
@@ -480,16 +527,20 @@ final class HomeNavTests: XCTestCase {
   let app = chatterboxHome()
   try await fixture("fail",body:["value":true])
   app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
+  nameScreenshot(app,name:"Retry this")
+  let prompt = app.alerts["New Sidechat"]
+  prompt.buttons["Create"].tap()
   let alert = app.alerts["Couldn’t Start Screenshot Sidechat"]
   XCTAssertTrue(alert.waitForExistence(timeout:10))
   alert.buttons["OK"].tap()
-  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].isHittable)
+  XCTAssertTrue(prompt.waitForExistence(timeout:6))
+  XCTAssertEqual((prompt.textFields.firstMatch.value as? String)?.trimmingCharacters(in:.whitespaces),"Retry this")
   let created = try await fixture("created",method:"GET") as! [[String:Any]]
   let sent = try await fixture("sent",method:"GET") as! [String:Any]
   XCTAssertTrue(created.isEmpty && sent.isEmpty)
   try await fixture("fail",body:["value":false])
-  app.buttons["chat-"+uuid("Chatterbox")].tap(withNumberOfTaps:1, numberOfTouches:3)
-  try await checkScreenshotDraft(app)
+  prompt.buttons["Create"].tap()
+  try await checkScreenshotDraft(app,name:"Retry this")
  }
 
  @MainActor func testChatterboxNewSidechat() async throws {
