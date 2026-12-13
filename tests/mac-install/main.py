@@ -98,12 +98,34 @@ class Delivery(unittest.TestCase):
         opened = next(e for e in events if e[0] == 'open')
         self.assertEqual(opened[1], ['/Applications/Chatterbox.app', '--args', '--fixture', 'two words'])
         self.assertIsNone(opened[3])
-        # Only reading which commit is installed (for scripts/rollback.sh), never committing.
-        self.assertFalse(any(e[0] == 'git' and 'rev-parse' not in e[1] for e in events))
+        # The installer checks ancestry and refreshes origin/main, and never publishes.
+        git = [e[1][2:] if e[1][:2] == ['-C', 'Core'] else e[1] for e in events if e[0] == 'git']
+        for command in git:
+            self.assertIn(command[0], ('rev-parse', 'cat-file', 'merge-base', 'fetch'))
+            if command[0] == 'fetch':
+                self.assertEqual(command, ['fetch', '--quiet', 'origin', 'main'])
         # The app being replaced is kept, zipped, before it's removed.
         names = [e[0] for e in events]
         keep = next(i for i, e in enumerate(events) if e[0] == 'ditto' and '-c' in e[1])
         self.assertLess(keep, next(i for i, e in enumerate(events) if e[0] == 'ditto' and '-c' not in e[1]))
+
+    def test_local_install_uses_cached_inputs_and_never_publishes(self):
+        result, events = self.run_delivery('install.sh', CHATTERBOX_LOCAL_ONLY='1')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = next(e[1] for e in events if e[0] == 'xcodebuild')
+        self.assertIn('-skipPackageUpdates', args)
+        self.assertIn('-disableAutomaticPackageResolution', args)
+        checks = []
+        for name, args, *_ in events:
+            if name != 'git':
+                continue
+            cmd = args[2:] if args[:2] == ['-C', 'Core'] else args
+            self.assertIn(cmd[0], ('rev-parse', 'cat-file', 'merge-base'))
+            if cmd[0] == 'merge-base':
+                self.assertEqual(cmd, ['merge-base', '--is-ancestor', 'origin/main', 'HEAD'])
+                checks.append(args)
+        self.assertTrue(any(a[:2] == ['-C','Core'] for a in checks))
+        self.assertTrue(any(a[0] == 'merge-base' for a in checks))
 
     def test_failures_leave_installed_app_untouched(self):
         for failure in ('build', 'signature', 'push', 'commit'):

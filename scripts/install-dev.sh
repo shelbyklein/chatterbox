@@ -31,9 +31,13 @@ DATA="$HOME/Library/Application Support/$NAME"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 domain="gui/$(id -u)"
 
+extra=()
+if [[ "${CHATTERBOX_LOCAL_ONLY:-0}" == 1 ]]; then
+  extra=(-disableAutomaticPackageResolution -skipPackageUpdates)
+fi
 # Build first, so what's installed is always the current code.
 xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Dev \
-  -derivedDataPath build/DerivedData-Dev build -quiet
+  -derivedDataPath build/DerivedData-Dev ${extra[@]+"${extra[@]}"} build -quiet
 [[ -d "$BUILD" ]] || { echo "No build at $BUILD." >&2; exit 1; }
 
 # Only a Dev build goes in: every identity must be Dev's, or nothing is installed.

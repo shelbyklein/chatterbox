@@ -3108,10 +3108,8 @@ final class HomeNavTests: XCTestCase {
  /// and automatically pushes it into the chat's real Queue once the Mac answers again.
  @MainActor func testOfflineSendQueuesOnReconnect() async throws {
   try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
-  tab("Projects", app).tap()
-  let chat=app.staticTexts["Chatterbox"]
+  let app = chatterboxHome()
+  let chat = app.buttons["chat-"+uuid("Chatterbox")]
   XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
   let box=field("messageComposer", app)
   XCTAssertTrue(box.waitForExistence(timeout:10))
@@ -3241,7 +3239,8 @@ final class HomeNavTests: XCTestCase {
   let app = XCUIApplication()
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
   app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
+  // Activity keeps the view options in the short menu without a sort picker.
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15)); tab("Activity",app).tap()
   app.buttons["Connection"].tap()
   XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout:5) && app.buttons["Automations"].exists, "Automations and Settings")
   // Usage came back to the menu (Shelby, 2026-11-20).
@@ -3253,17 +3252,24 @@ final class HomeNavTests: XCTestCase {
   capture("menu-slim",app)
   app.buttons["Settings"].tap()
   XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout:5))
-  XCTAssertTrue(app.buttons["Notifications"].exists && app.buttons["Appearance"].exists && app.buttons["settings-unpair"].exists, "Settings holds Notifications, Appearance and Unpair")
+  XCTAssertTrue(app.buttons["Notifications"].exists && app.buttons["Appearance"].exists, "Settings holds Notifications and Appearance")
   capture("settings",app)
   app.buttons["Appearance"].tap()
   XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout:5) && app.buttons["Dark"].exists, "Appearance opens inside Settings")
   let geminiSection = app.staticTexts["GEMINI"]
   let geminiText = app.staticTexts["Gemini"]
-  for _ in 0..<3 where !(geminiSection.exists || geminiText.exists) { app.swipeUp() }
+  for _ in 0..<6 where !(geminiSection.exists || geminiText.exists) { app.swipeUp() }
   XCTAssertTrue(geminiSection.exists || geminiText.exists, "Appearance has a Gemini color section")
   capture("appearance",app)
-  app.navigationBars.buttons.element(boundBy:0).tap()
-  app.buttons["settings-unpair"].tap()
+  // Duo renders Back on the right edge, outside the sheet's navigation bar.
+  let back = app.buttons["BackButton"]
+  (back.exists ? back : app.navigationBars["Appearance"].buttons.firstMatch).tap()
+  XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout:5))
+  // Settings loads the last rows only when they scroll into view on Duo.
+  let unpair = app.buttons["settings-unpair"]
+  for _ in 0..<5 where !unpair.isHittable { app.swipeUp() }
+  XCTAssertTrue(unpair.isHittable, "Unpair is reachable in Settings")
+  unpair.tap()
   // On iPhone the confirmation is a popover; its own Unpair button is the question.
   let confirm = app.buttons.matching(NSPredicate(format:"label == %@","Unpair")).firstMatch
   XCTAssertTrue(confirm.waitForExistence(timeout:5), "Unpair asks first")
@@ -3271,8 +3277,11 @@ final class HomeNavTests: XCTestCase {
   if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
   else { app.navigationBars["Settings"].tap() }   // a tap outside the popover dismisses it
   XCTAssertTrue(confirm.waitForNonExistence(timeout:5), "dismissed without unpairing")
+  // Scrolling to the footer hides the navigation bar on Duo.
+  for _ in 0..<4 where !app.buttons["Done"].exists { app.swipeDown() }
+  XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout:5))
   app.buttons["Done"].tap()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:5), "still paired")
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:5), "still paired")
  }
  /// Usage sheet from the Home Screen widget plus widget quick-start new chats, error recovery,
  /// and returning to a saved draft in one consolidated widget deep-link pass.

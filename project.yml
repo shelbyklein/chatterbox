@@ -24,8 +24,10 @@ settings:
     CHATTERBOX_URL_SCHEME: chatterbox
     CHATTERBOX_BONJOUR_TYPE: _chatterbox._tcp
   configs:
+    Release:
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) CHATTERBOX_RELAY
     Dev:
-      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG CHATTERBOX_DEV
+      SWIFT_ACTIVE_COMPILATION_CONDITIONS: DEBUG CHATTERBOX_DEV CHATTERBOX_RELAY
       CHATTERBOX_FLAVOR: dev
       CHATTERBOX_APP_NAME: Chatterbox Dev
       CHATTERBOX_URL_SCHEME: chatterbox-dev
@@ -71,6 +73,12 @@ targets:
     # Chatterbox Dev's service is chatterboxd-dev, so it's never taken for the real one by name
     # (pgrep -x chatterboxd). The embed step can only copy the product under its own name, so it
     # is renamed here, before the app is signed; its own signature doesn't depend on its name.
+    - name: Include local relay
+      basedOnDependencyAnalysis: false
+      script: |
+        if [ "$CONFIGURATION" = Release ] || [ "$CHATTERBOX_FLAVOR" = dev ]; then
+          "$SRCROOT/scripts/build-dev-relay.sh"
+        fi
     - name: Name Chatterbox Dev's service
       basedOnDependencyAnalysis: false
       script: |
@@ -181,6 +189,7 @@ targets:
         - UIInterfaceOrientationPortraitUpsideDown
         - UIInterfaceOrientationLandscapeLeft
         - UIInterfaceOrientationLandscapeRight
+        NSCameraUsageDescription: Scan the pairing code shown by $(CHATTERBOX_APP_NAME) on your Mac.
         NSLocalNetworkUsageDescription: Chatterbox finds and talks to Chatterbox on
           your Mac over your network.
         NSBonjourServices:
@@ -208,8 +217,20 @@ targets:
               NSExceptionAllowsInsecureHTTPLoads: true
             fc00::/7:
               NSExceptionAllowsInsecureHTTPLoads: true
+    # The configured public IP is local to the Mac building the app.
+    preBuildScripts:
+    - name: Prepare paired relay transport settings
+      basedOnDependencyAnalysis: false
+      inputFiles:
+      - $(SRCROOT)/ChatterboxMobile/Info.plist
+      - $(SRCROOT)/scripts/mobile-relay-plist.py
+      outputFiles:
+      - $(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist
+      script: |
+        /usr/bin/python3 -I "$SCRIPT_INPUT_FILE_1" "$SCRIPT_INPUT_FILE_0" "$SCRIPT_OUTPUT_FILE_0"
     settings:
       base:
+        INFOPLIST_FILE: $(DERIVED_FILE_DIR)/ChatterboxMobile-Info.plist
         PRODUCT_BUNDLE_IDENTIFIER: com.shelbyklein.Chatterbox.mobile
         PRODUCT_NAME: Chatterbox
         MARKETING_VERSION: 0.1.0
@@ -402,6 +423,7 @@ targets:
     - path: Core/Chatterbox/Support/HTTPFileTransfer.swift
     - path: Core/Shared/CompanionAPI.swift
     - path: Core/Shared/CompanionRetry.swift
+    - path: Core/Shared/RelayPairing.swift
     - path: Core/Shared/MobileSharedMedia.swift
     - path: Core/Shared/PlaceSuggestion.swift
     - path: ChatterboxDaemon

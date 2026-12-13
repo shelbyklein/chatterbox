@@ -1,0 +1,36 @@
+[Unit]
+Description=Chatterbox Dev encrypted relay
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+LoadCredential=relay.key:/etc/chatterbox-relay-dev/relay.key
+ExecStart=/usr/local/libexec/chatterbox-relay-dev --public-relay /etc/chatterbox-relay-dev/config.json %d/relay.key
+Restart=on-failure
+RestartSec=5s
+Environment=GOMAXPROCS=1 GOMEMLIMIT=80MiB
+MemoryMax=128M
+TasksMax=64
+LimitNOFILE=256
+LimitCORE=0
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
