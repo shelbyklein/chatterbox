@@ -12,6 +12,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source scripts/lib/build-lock.sh
+release_tree=$(scripts/check-release.py mobile prepare)
 # Signs and uploads with an App Store Connect API key when one is set up, otherwise with the
 # Apple ID signed in to Xcode (Xcode → Settings → Accounts).
 config="$HOME/.appstoreconnect/config"
@@ -53,7 +54,9 @@ cat > "$out/ExportOptions.plist" <<PLIST
 </dict></plist>
 PLIST
 
+scripts/check-release.py mobile verify "$release_tree"
 echo "Uploading to App Store Connect…"
 xcodebuild -exportArchive -archivePath "$archive" -exportOptionsPlist "$out/ExportOptions.plist" \
   -exportPath "$out/export" "${auth[@]}"
+scripts/check-release.py mobile record "$release_tree"
 echo "Uploaded build $build. It appears in TestFlight once Apple finishes processing (usually 5–15 minutes)."

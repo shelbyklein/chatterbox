@@ -16,6 +16,9 @@ source scripts/lib/build-lock.sh
 # build folder. The real app keeps Release in build/DerivedDataMobile.
 build_config=Release derived=build/DerivedDataMobile
 if [[ "${1:-}" == --dev ]]; then build_config=Dev derived=build/DerivedDataMobile-Dev; shift; fi
+if [[ "$build_config" == Release ]]; then
+  release_tree=$(scripts/check-release.py mobile prepare)
+fi
 config="$HOME/.appstoreconnect/config"
 auth=(-allowProvisioningUpdates)
 # For local-only Dev trials, use the profiles and Swift packages already on this Mac.
@@ -65,6 +68,12 @@ if [[ "$build_config" == Dev ]]; then
 fi
 source scripts/lib/check-embedded.sh
 check_embedded "$app"
+if [[ "$build_config" == Release ]]; then
+  scripts/check-release.py mobile verify "$release_tree"
+fi
 xcrun devicectl device install app --device "$udid" "$app" | tail -3
+if [[ "$build_config" == Release ]]; then
+  scripts/check-release.py mobile record "$release_tree"
+fi
 bundle=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$app/Info.plist")
 xcrun devicectl device process launch --device "$udid" "$bundle" >/dev/null 2>&1 && echo "Installed and opened on ${device#* }." || echo "Installed on ${device#* } (open it there)."

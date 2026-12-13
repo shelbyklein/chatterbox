@@ -54,6 +54,9 @@ class Delivery(unittest.TestCase):
             check = root / 'scripts/check-sources.sh'
             check.write_text('#!/bin/sh\nexit 0\n')
             check.chmod(0o755)
+            gate = root / 'scripts/check-release.py'
+            gate.write_text('#!/bin/bash\n[[ "$2" != "$FAIL" ]] || exit 1\nif [[ "$2" == prepare ]]; then echo checked-tree; else test "$3" = checked-tree; fi\n')
+            gate.chmod(0o755)
             commands = root / 'commands'
             commands.mkdir()
             for name in ('xcodebuild', 'git', 'codesign', 'osascript', 'pgrep', 'rm',
@@ -128,7 +131,7 @@ class Delivery(unittest.TestCase):
         self.assertTrue(any(a[0] == 'merge-base' for a in checks))
 
     def test_failures_leave_installed_app_untouched(self):
-        for failure in ('build', 'signature', 'push', 'commit'):
+        for failure in ('prepare', 'verify', 'build', 'signature', 'push', 'commit'):
             with self.subTest(failure=failure):
                 result, events = self.run_delivery(FAIL=failure, STAGED='1', args=('Fixture',))
                 self.assertNotEqual(result.returncode, 0)
