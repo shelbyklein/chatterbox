@@ -1,7 +1,5 @@
 import SwiftUI
-#if DEBUG
 import UIKit
-#endif
 
 @main
 struct ChatterboxMobileApp: App {
@@ -31,6 +29,7 @@ struct ChatterboxMobileApp: App {
                     // Redrawn when the agents' colors change (Appearance).
                     ChatterboxTabs().id(claudeColor + "|" + codexColor)
                         .modifier(TabletLayoutOnBigScreens())
+                        .background { ScreenshotShortcut(store: store).allowsHitTesting(false) }
                         #if DEBUG
                         // A native safe-area fixture for keyboard-sized occlusion on an
                         // open screen. The window stays large while usable height shrinks.
@@ -123,6 +122,44 @@ struct ChatterboxMobileApp: App {
                 }
             }
             #endif
+        }
+    }
+}
+
+/// Observe the window so the shortcut also reaches content presented above the tabs.
+/// A full-screen cover can temporarily remove the underlying view from the hierarchy.
+private struct ScreenshotShortcut: UIViewRepresentable {
+    let store: MobileStore
+
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ view: Probe, context: Context) { view.store = store }
+    static func dismantleUIView(_ view: Probe, coordinator: ()) {
+        view.tap.view?.removeGestureRecognizer(view.tap)
+    }
+
+    final class Probe: UIView {
+        weak var store: MobileStore?
+        lazy var tap: UITapGestureRecognizer = {
+            let gesture = UITapGestureRecognizer(target: self, action: #selector(capture(_:)))
+            gesture.numberOfTouchesRequired = 3
+            gesture.numberOfTapsRequired = 1
+            gesture.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            gesture.delaysTouchesBegan = false
+            gesture.delaysTouchesEnded = false
+            return gesture
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard let window, tap.view !== window else { return }
+            tap.view?.removeGestureRecognizer(tap)
+            window.addGestureRecognizer(tap)
+        }
+
+        @objc private func capture(_ sender: UITapGestureRecognizer) {
+            guard sender.state == .ended, let window = sender.view as? UIWindow,
+                  window.windowScene?.activationState == .foregroundActive else { return }
+            store?.startScreenshotSidechat(in: window)
         }
     }
 }
