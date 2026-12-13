@@ -8,6 +8,7 @@ final class ImageTests: XCTestCase {
     let imageID = "22222222-2222-2222-2222-222222222222"
     let olderID = "11111111-1111-1111-1111-111111111111"
     let gifID = "44444444-4444-4444-4444-444444444444"
+    let videoID = "66666666-6666-6666-6666-666666666666"
 
     func control(_ path: String, mode: String = "") async throws {
         var request = URLRequest(url: URL(string: base + "/test/" + path)!)
@@ -298,5 +299,45 @@ final class ImageTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(requests["batch"] ?? 0, 1, "8-card grid should fetch via the batched endpoint")
         XCTAssertNil(requests[olderID], "Offscreen older image must still stay unloaded")
         capture("grid8-all-loaded", app)
+    }
+
+    @MainActor func testCachedVideoReopensWithoutSpinning() async throws {
+        // 1. First open downloads the MP4 and mounts the video player.
+        let app = try await open("video")
+        let video = app.descendants(matching: .any)["chat-media-" + videoID].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 10), "Video player should appear on initial load")
+        let firstCounts = try await counts()
+        XCTAssertEqual(firstCounts[videoID], 1, "Video should be fetched once on initial load")
+        capture("video-initial-loaded", app)
+
+        // 2. Navigate back and reopen the same chat via NavigationSplitView: cached video plays
+        // immediately without stalling on a spinner or re-fetching from the Mac.
+        let back = app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy: 0)
+        if back.waitForExistence(timeout: 3) {
+            back.tap()
+            let chat = app.buttons["chat-33333333-3333-3333-3333-333333333333"]
+            XCTAssertTrue(chat.waitForExistence(timeout: 10))
+            chat.tap()
+            XCTAssertTrue(app.staticTexts["Visible image retry proof."].waitForExistence(timeout: 10))
+            XCTAssertTrue(video.waitForExistence(timeout: 6), "Cached video should mount immediately after Back + reopen")
+            capture("video-reopened-after-back", app)
+        }
+
+        // 3. Cold relaunch with the same revision (no server reset): cached transcript + cached
+        // video must still render the video player directly with zero extra network fetches.
+        app.terminate()
+        let app2 = XCUIApplication()
+        app2.launchArguments = ["-mobileChatListPage", "projects", "-drafts", "{}"]
+        app2.launchEnvironment = ["CHATTERBOX_TEST_HOST": "127.0.0.1", "CHATTERBOX_TEST_CODE": "123456", "CHATTERBOX_TEST_PORT": fixturePort]
+        app2.launch()
+        let chat2 = app2.buttons["chat-33333333-3333-3333-3333-333333333333"]
+        XCTAssertTrue(chat2.waitForExistence(timeout: 15))
+        chat2.tap()
+        XCTAssertTrue(app2.staticTexts["Visible image retry proof."].waitForExistence(timeout: 10))
+        let video2 = app2.descendants(matching: .any)["chat-media-" + videoID].firstMatch
+        XCTAssertTrue(video2.waitForExistence(timeout: 6), "Cached video should mount immediately after relaunch")
+        let finalCounts = try await counts()
+        XCTAssertEqual(finalCounts[videoID], 1, "Cached video revisit must not re-fetch from the Mac")
+        capture("video-reopened-after-relaunch", app2)
     }
 }
