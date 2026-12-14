@@ -189,7 +189,7 @@ targets:
         - UIInterfaceOrientationPortraitUpsideDown
         - UIInterfaceOrientationLandscapeLeft
         - UIInterfaceOrientationLandscapeRight
-        NSCameraUsageDescription: Scan the pairing code shown by $(CHATTERBOX_APP_NAME) on your Mac.
+        NSCameraUsageDescription: Take photos to attach to chats, or scan the pairing code shown by $(CHATTERBOX_APP_NAME) on your Mac.
         NSLocalNetworkUsageDescription: Chatterbox finds and talks to Chatterbox on
           your Mac over your network.
         NSBonjourServices:
