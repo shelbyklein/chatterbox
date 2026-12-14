@@ -123,3 +123,7 @@ scripts/install.sh test-release-guard.sh
 scripts/ship.sh test-release-guard.sh
 scripts/install-phone.sh test-release-guard.sh
 scripts/testflight.sh test-release-guard.sh
+
+Core/ChatterboxRuntime/RecentlyDeleted.swift  test-recently-deleted.sh
+Core/Shared/RecentlyDeletedView.swift  test-archived-view.sh
+Core/Shared/RecentlyDeletedView.swift  test-mobile-home-nav.sh

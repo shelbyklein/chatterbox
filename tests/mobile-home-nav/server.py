@@ -4,6 +4,7 @@ PORT=int(os.environ.get('CHATTERBOX_TEST_PORT','47411'))
 NEWCHAT=[];CREATED=[]
 WIDGET_NEW=False;WIDGET_FAIL=False;WIDGET_DETAILS={}
 def cid(n):return str(uuid.uuid5(uuid.NAMESPACE_URL,'home:'+n))
+DELETED={}
 PROJECTS=[('Chatterbox','Shipped the Next Steps plugin and the new message box.',None,False),
  ('optimization','Speed up switching between long chats.','optimization',False),
  ('SDHQ','Read SSL mode, cache rules and zone settings.',None,True),
@@ -463,6 +464,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
  def do_POST(self):
   global FAIL,STARTED,LIST_DELAY,DESK_WAITING,DESK_INCOMING,DESK_REVISION,DESK_SILENCED,DESK_READY,DESK_DONE,AUTOMATION_RAN,AUTOMATION_REPORT_PREPARED,RICH,OFFLINE,WORK_LISTED
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
+  if self.path=='/test/recently-deleted':
+   DELETED.clear()
+   now=datetime.datetime.now(datetime.timezone.utc)
+   for i,title in enumerate(['Layout review','Campaign notes']):
+    stamp=lambda days:(now+datetime.timedelta(days=days)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    DELETED[cid(title)]=dict(id=cid(title),chatID=cid(title+'-thread'),title=title,deletedAt=stamp(-i-1),expiresAt=stamp(29-i),wasArchived=bool(i))
+   return self.reply({'ok':True})
+  if self.path.lower()=='/v1/recently-deleted/'+cid('Layout review')+'/restore':
+   DELETED.pop(cid('Layout review'));return self.reply({'ok':True})
   global RATE_LIMIT,RATE_RETRIED,VIEW_ICONS
   if self.path=="/test/view-icons":VIEW_ICONS=body;return self.reply({"ok":True})
   global USAGE_COLD,USAGE_READS,USAGE_REFRESHES
@@ -791,11 +801,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
    CREATED.append(body);return self.reply(detail(cid('SDHQ')))
   self.send_error(404)
  def do_DELETE(self):
+  if self.path.lower()=='/v1/recently-deleted/'+cid('Campaign notes'):
+   DELETED.pop(cid('Campaign notes'));return self.reply({'ok':True})
   if self.path.startswith('/v1/chats/'):
    if FAIL:return self.reply({'error':'Fixture delete failed. Try again.'},503)
    REMOVED.add(self.path.split('/')[3].lower());MUTATIONS.append('delete');return self.reply({'ok':True})
   self.send_error(404)
  def do_GET(self):
+  if self.path in ('/v1/recently-deleted','/test/recently-deleted'):return self.reply(list(DELETED.values()))
   if self.path=="/test/async-question":return self.reply(ASYNC)
   global USAGE_READS,USAGE_REFRESHES
   if HUB_SPACES and self.path.lower()=='/v1/hubs/'+cid('playcase-hub')+'/context?spacefolder=/users/fixture/playcase.gg':
