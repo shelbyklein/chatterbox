@@ -239,6 +239,11 @@ import CoreFoundation
             case "pressure":
                 // How hard the Mac is working, and what's held back (PressureMonitor).
                 result=try PressureHooks.snapshot().map{try JSON.value($0)} ?? .null
+            case "browserLibrary":
+                guard role == "ui" else { throw RuntimeFailure("permission_denied") }
+                let action = try r.body.decode(BrowserLibrary.Request.self)
+                let resultState = try await BrowserHousekeeping.shared.perform(action) { self.runtime.sessions }
+                result = try .value(resultState)
             case "list":
                 let working=r.body["workingOnly"]?.bool == true
                 result=r.body["summaryOnly"]?.bool == true ? try runtime.navigationList(workingOnly:working) : try .value(runtime.snapshots(workingOnly:working))

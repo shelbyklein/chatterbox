@@ -1324,13 +1324,27 @@ async function withPage(tabSelector, fn, opts = {}) {
   if (!tab?.webSocketDebuggerUrl) {
     throw new Error('Could not attach to a browser tab.');
   }
+  // Record real use separately from passive status polling. Never store page content.
+  const noteUse = () => {
+    try {
+      if (!/^[a-zA-Z0-9_-]+$/.test(tab.id)) return;
+      const folder = path.join(BROWSER_ROOT, 'tab-use');
+      ensureDir(folder, 0o700);
+      writeJsonAtomic(path.join(folder, tab.id), { time: Date.now()/1000, session: getCurrentSessionId(opts.sessionId) || null }, 0o600);
+    } catch (_) {}
+  };
+  noteUse();
   const cdp = await new CDPClient(tab.webSocketDebuggerUrl).connect(10000);
+  const lease = setInterval(noteUse, 20000);
+  lease.unref();
   try {
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
     await cdp.send('DOM.enable');
     return await fn(cdp, tab);
   } finally {
+    clearInterval(lease);
+    noteUse();
     await cdp.close();
   }
 }

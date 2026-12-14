@@ -133,6 +133,18 @@ func accentBand(_ rep: NSBitmapImageRep) -> (rows: Int, top: Int) {
     }
     client.dismissSecretPrompt()
     check(client.pendingSecretPrompt == nil && client.pendingPasswordForReveal().isEmpty, "dismissing save-secret popup wipes password from memory")
+    let demo = BrowserLibrary(rows: [
+        .init(id: "mail", title: "Inbox", url: "https://example.test/mail", group: "Studio", pinned: true, reasons: ["Duplicate"], lastUsed: 90),
+        .init(id: "campaign", title: "Campaign preview", url: "https://example.test/preview", reasons: ["Unassigned", "Idle for 3d"], lastUsed: 40),
+        .init(id: "other", title: "Project notes", url: "https://example.test/notes", protectedBy: "Agent working", reasons: ["Unassigned"], lastUsed: 10)
+    ])
+    check(demo.rows[0].matches("studio inbox") && !demo.rows[0].isCandidate, "Search includes group name and keeps pins")
+    check(demo.rows.filter(\.isCandidate).map(\.id) == ["campaign"], "Protect active tabs")
+    for section in [BrowserTabManager.Section.tabs, .cleanup] {
+        let view = BrowserTabManager(section: section, send: { _ in demo }, select: { _ in })
+        _ = try await render(view.background(Color(nsColor: .windowBackgroundColor)), width: 540,
+                             to: out + (section == .tabs ? "/browser-search.png" : "/browser-cleanup.png"))
+    }
     print("PASS Agent Browser tab list (full + icons-only) + Save to Secrets popup. Evidence: \(out)")
 }
 Task { @MainActor in

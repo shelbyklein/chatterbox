@@ -206,6 +206,8 @@ def issue_action(body):
   return detail(cid('Galley'))
  return issue_board()
 
+BROWSER_PINS=set()
+BROWSER_CLOSED=[]
 BROWSER_TABS = []
 BROWSER_SELECTED = 'tab-one'
 BROWSER_ACTIONS = []
@@ -222,6 +224,7 @@ def browser_status():
  return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
 def reset():
+ BROWSER_PINS.clear();BROWSER_CLOSED.clear()
  ASYNC.clear()
  global VIEW_ICONS
  VIEW_ICONS=None
@@ -480,6 +483,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
    RATE_RETRIED=body['backend']
    return self.reply(detail(id))
   global BROWSER_SELECTED
+  if self.path=='/v1/browser/library':
+   action=body['action']
+   if action=='pin':BROWSER_PINS.add(body['id'])
+   if action=='unpin':BROWSER_PINS.discard(body['id'])
+   if action=='cleanup':
+    for row in body['targets']:
+     BROWSER_CLOSED.append(row)
+     BROWSER_TABS[:]=[t for t in BROWSER_TABS if t['id']!=row['id']]
+   rows=[]
+   for tab in BROWSER_TABS:
+    group=next((g for g in BROWSER_GROUPS if tab['id'] in g['tabIDs']),None)
+    rows.append(dict(tab,group=group['name'] if group else None,pinned=tab['id'] in BROWSER_PINS,lastUsed=100,reasons=[] if group else ['Unassigned']))
+   return self.reply(dict(rows=rows,recentlyClosed=BROWSER_CLOSED,options=dict(automatic=False,idleDays=3,closeArchived=True,savedDays=30,recoveryDays=7)))
   if self.path=='/v1/browser/detach':return self.reply({'ok':True})
   if self.path=='/v1/browser/viewport':return self.reply(dict(ok=True,status=browser_status()))
   if self.path=='/v1/browser/action':

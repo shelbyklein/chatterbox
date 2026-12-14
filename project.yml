@@ -411,6 +411,7 @@ targets:
     - path: Core/ChatterboxRuntime/Hub.swift
     - path: Core/ChatterboxRuntime/ChatCategory.swift
     - path: Core/Chatterbox/Engine/CompanionServer.swift
+    - path: Core/Chatterbox/Engine/BrowserHousekeeping.swift
     - path: Core/Chatterbox/Engine/ConnectorServer.swift
     - path: Core/Chatterbox/Engine/ConnectorTools.swift
     - path: Core/Chatterbox/Engine/DeskStore.swift

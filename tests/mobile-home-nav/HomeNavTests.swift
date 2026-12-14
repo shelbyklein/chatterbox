@@ -681,13 +681,45 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
  }
 
+ @MainActor func testBrowserTabManager() async throws {
+  try await fixture("reset")
+  try await fixture("browser-groups")
+  let app=chatterboxHome()
+  app.buttons["Connection"].firstMatch.tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  let toggle=app.buttons["browser-tabs-toggle"].firstMatch
+  XCTAssertTrue(toggle.waitForExistence(timeout:10))
+  toggle.tap()
+  let search=app.buttons["browser-tab-search"]
+  XCTAssertTrue(search.waitForExistence(timeout:5))
+  capture("browser-manager-rail",app)
+  search.tap()
+  let field=app.textFields["tab-search-field"]
+  XCTAssertTrue(field.waitForExistence(timeout:5))
+  field.tap()
+  field.typeText("coach second")
+  let match=app.buttons["tab-result-tab-two"]
+  XCTAssertTrue(match.waitForExistence(timeout:5))
+  XCTAssertFalse(app.buttons["tab-result-tab-one"].exists)
+  capture("browser-manager-search",app)
+  app.buttons["Pin Second document"].tap()
+  XCTAssertTrue(app.buttons["Unpin Second document"].waitForExistence(timeout:4))
+  app.buttons["Clean Up Tabs"].tap()
+  let loose=app.buttons["tab-result-tab-three"]
+  XCTAssertTrue(loose.waitForExistence(timeout:4))
+  loose.tap()
+  capture("browser-manager-review",app)
+  app.buttons["cleanup-close"].tap()
+  app.alerts.firstMatch.buttons["Close Selected"].tap()
+  XCTAssertTrue(loose.waitForNonExistence(timeout:5))
+  app.buttons["Closed"].firstMatch.tap()
+  XCTAssertTrue(loose.waitForExistence(timeout:4))
+ }
+
  @MainActor func testBrowserVerticalTabs() async throws {
   try await fixture("reset")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15))
-  tab("Projects",app).tap()
+  let app=chatterboxHome()
   XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
   app.buttons["Connection"].tap()
   XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))

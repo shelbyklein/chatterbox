@@ -100,6 +100,7 @@ Task { @MainActor in
         Task { await BedrockModels.shared.refresh() }
         let started=Date()
         await runtime.resume()
+        BrowserHousekeeping.shared.start { runtime.sessions }
         let waiting=runtime.sessions.filter(\.awaitingHostResume).count
         RuntimeHooks.note("Checked the background host in \(String(format:"%.1f",Date().timeIntervalSince(started)))s"+(waiting>0 ? "; \(waiting) chat(s) still reconnecting":""))
     } catch {fputs("chatterboxd: \(error.localizedDescription)\n",stderr);exit(1)}
