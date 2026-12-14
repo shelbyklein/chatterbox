@@ -78,6 +78,47 @@ final class ScrollTests: XCTestCase {
   start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
  }
 
+ @MainActor func testSmallTablesFitConversation() async throws {
+  try await control("reset")
+  try await control("table")
+  let app = openChat()
+  let label = text(app,"Balance after covering")
+  XCTAssertTrue(label.waitForExistence(timeout: 6))
+  try await Task.sleep(for: .seconds(1.3))
+  capture("compact-tables", app)
+  let value = text(app,"$3,080.00")
+  let first = text(app,"$5,200.00")
+  let rightEdge = composer(app).frame.maxX + 12
+  XCTAssertTrue(first.isHittable)
+  XCTAssertTrue(value.isHittable)
+  XCTAssertLessThanOrEqual(value.frame.maxX, rightEdge)
+  XCTAssertGreaterThan(label.frame.height, value.frame.height * 1.5)
+  XCTAssertLessThan(label.frame.maxX, value.frame.minX)
+  XCTAssertEqual(first.frame.maxX, value.frame.maxX, accuracy: 2)
+  XCTAssertLessThan(label.frame.maxY, text(app,"Next period").frame.minY)
+  let actual = text(app,"$399.00")
+  XCTAssertTrue(actual.exists)
+  XCTAssertLessThanOrEqual(actual.frame.maxX, rightEdge)
+  XCTAssertLessThan(text(app,"$420.00").frame.maxX, actual.frame.minX)
+ }
+
+ @MainActor func testWideTableStillScrolls() async throws {
+  try await control("reset")
+  try await control("wide-table")
+  let app = openChat()
+  let first = text(app,"Period 01")
+  XCTAssertTrue(first.waitForExistence(timeout: 6))
+  try await Task.sleep(for: .seconds(1.3))
+  let y = text(app,"$100.00").frame.midY
+  XCTAssertGreaterThan(first.frame.width, 110, "Wide tables preserve the width of longer headers")
+  let x = first.frame.minX
+  dragAcross(app, y: y, from: 0.8, to: 0.2)
+  XCTAssertLessThan(first.frame.minX, x - 20)
+  capture("wide-table-scrolled", app)
+  dragAcross(app, y: y, from: 0.25, to: 0.8)
+  XCTAssertTrue(first.isHittable, "Scrolling back inside a wide table must keep the chat open")
+ }
+
  @MainActor func testRightSwipeFromMiddleOfThread() async throws {
   try await control("reset")
   try await control("long")
