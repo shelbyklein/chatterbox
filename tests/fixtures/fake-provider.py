@@ -94,6 +94,9 @@ for line in sys.stdin:
   with open(log,'a') as f:f.write(json.dumps({'method':op,'threadId':p.get('threadId')})+'\n')
   if p.get('threadId'):thread=p['threadId']
   if op in ('thread/start','thread/resume','thread/fork'):
+   if op=='thread/resume':
+    env=(p.get('config') or {}).get('shell_environment_policy.set') or {}
+    note('codex-avatar.jsonl',{'method':op,'instructions':p.get('developerInstructions',''),'hasAvatarKey':bool(env.get('CHATTERBOX_AVATAR_KEY'))})
    note('codex-system.jsonl',{'method':op,'instructions':((p.get('config') or {}).get('developer_instructions') or p.get('developerInstructions') or '')})
    if op in ('thread/start','thread/fork'):thread='fixture-'+str(uuid.uuid4())
    emit({'id':rid,'result':{'thread':{'id':thread}}})

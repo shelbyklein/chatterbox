@@ -91,6 +91,20 @@ func lines(_ name:String) -> [String] {
     try FileManager.default.createDirectory(at:home,withIntermediateDirectories:true)
     try "[mcp_servers.indesign]\ncommand = \"indesign-mcp\"\n".write(to:home.appendingPathComponent("config.toml"),atomically:true,encoding:.utf8)
     try check(ChatSession.agentHasServer("indesign",.codex,session:s) && !ChatSession.agentHasServer("figma",.codex,session:s),"a server in Codex's config counts; one it lacks doesn't")
+    // A Desk Agent created before this release should learn the command on normal resume.
+    var existing = ConversationRecord(model:"default", effort:"", personality:.neutral)
+    existing.activeBackend = .codex
+    existing.agentID = UUID()
+    existing.codex = s.record.codex
+    existing.codex?.threadId = "existing-agent"
+    let resumed = try runtime.insert(existing)
+    resumed.send("Resume this Agent")
+    try await wait("resumed Agent") { !resumed.isRunning && !lines("codex-avatar.jsonl").isEmpty }
+    let instructions = lines("codex-avatar.jsonl").last ?? ""
+    try check(instructions.contains("desk avatar") && !instructions.contains(resumed.avatarKey),
+              "resumed Codex Agent learns the command without disclosing its key in the prompt")
+    let resumeLog = try String(contentsOf:root.appendingPathComponent("codex-avatar.jsonl"),encoding:.utf8)
+    try check(resumeLog.contains("\"hasAvatarKey\": true"), "resumed Agent receives its avatar key in the shell")
     for s in runtime.sessions {s.shutdown()}
     try runtime.flush()
     print("PASS session brief and tool context")
