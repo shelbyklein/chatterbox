@@ -1518,7 +1518,18 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try await denied(["agentID":.string(other.id.uuidString)], "No cross-agent avatar updates")
         try await denied(["avatarKey":.string("wrong")], "Agent IDs alone are insufficient")
         try await denied(["id":.string(other.id.uuidString)], "No target override")
-        try await denied(["action":"setAgentAvatar"], "UI avatar route stays locked")
+        for action in ["setAgentAvatar", "setAssistantAvatar"] {
+            var redirected = false
+            do {
+                _ = try await agent.request("desk", body: ["action":.string(action), "id":.string(agentID),
+                                                         "data":.string(png.base64EncodedString())])
+            } catch {
+                let reason = error.localizedDescription
+                redirected = reason.contains("permission_denied") && reason.contains("desk avatar ") &&
+                             !reason.contains(session.avatarKey)
+            }
+            try check(redirected, "App-only avatar action denies the raw request and explains the scoped command")
+        }
         try await denied(["action":"deleteAgentAvatar"], "UI removal stays locked")
         try await denied(["data":"YWJj"], "Reject malformed images")
         session.record.sidechatOf = other.sessionID

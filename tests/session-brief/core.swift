@@ -105,6 +105,13 @@ func lines(_ name:String) -> [String] {
               "resumed Codex Agent learns the command without disclosing its key in the prompt")
     let resumeLog = try String(contentsOf:root.appendingPathComponent("codex-avatar.jsonl"),encoding:.utf8)
     try check(resumeLog.contains("\"hasAvatarKey\": true"), "resumed Agent receives its avatar key in the shell")
+    let reminder = lines("codex-input.jsonl").last ?? ""
+    try check(reminder.contains("desk avatar ") && reminder.contains("permission_denied") &&
+              !reminder.contains(resumed.avatarKey), "existing Agent gets the recovery instructions in the first turn")
+    let sent = lines("codex-input.jsonl").count
+    resumed.send("Second message")
+    try await wait("next Agent turn") { !resumed.isRunning && lines("codex-input.jsonl").count > sent }
+    try check(lines("codex-input.jsonl").last?.contains("desk avatar ") == false, "later turns do not repeat the reminder")
     for s in runtime.sessions {s.shutdown()}
     try runtime.flush()
     print("PASS session brief and tool context")

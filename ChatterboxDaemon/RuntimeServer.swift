@@ -294,6 +294,11 @@ import CoreFoundation
                 // The Desk (DeskStore): the app does everything; an agent may look, propose work,
                 // track its own running session (makeTask), or update its own linked task's goal (setGoal).
                 let action=r.body["action"]?.string ?? "get"
+                if role == "agent", action == "setAgentAvatar" || action == "setAssistantAvatar" {
+                    // Old conversations may know only the UI operation. Keep it denied and
+                    // point the caller at the session-bound command without trusting its target.
+                    throw RuntimeFailure("permission_denied: this action is reserved for the app. " + Prompts.agentAvatarInstructions)
+                }
                 if action == "setOwnAvatar" || action == "restoreOwnAvatar" {
                     // The user-facing set/delete operations remain UI-only. Never accept
                     // a caller-selected target, even for an otherwise valid Agent chat.
