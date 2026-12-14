@@ -343,8 +343,19 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for: .milliseconds(600))
   XCTAssertEqual(app.keyboards.count, 0, "tapping hide-keyboard should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear once keyboard closes")
-  // 2. Scroll away from the bottom (upward toward older messages): neither scroll arrow appears.
+  // 1b. Open keyboard again and scroll the thread: scrolling immediately hides the keyboard.
+  box.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should reopen when tapping composer")
   let transcript = app.scrollViews["chatTranscript"]
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let midX = box.frame.midX
+  let scrollTop = max(transcript.frame.minY, app.navigationBars.firstMatch.frame.maxY) + 30
+  let scrollUpStart = origin.withOffset(CGVector(dx: midX, dy: scrollTop))
+  let scrollUpEnd = origin.withOffset(CGVector(dx: midX, dy: min(scrollTop + 160, box.frame.minY - 30)))
+  scrollUpStart.press(forDuration: 0.05, thenDragTo: scrollUpEnd, withVelocity: .slow, thenHoldForDuration: 0.05)
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "scrolling a thread should dismiss the keyboard")
+  XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear when scroll hides keyboard")
+  // 2. Scroll away from the bottom (upward toward older messages): neither scroll arrow appears.
   let earlier = app.buttons["load-earlier-messages"]
   for _ in 0..<5 where !earlier.isHittable { transcript.swipeDown(velocity: .fast) }
   if earlier.isHittable {
@@ -358,8 +369,6 @@ final class ScrollTests: XCTestCase {
   capture("10-scrolled-up-no-button", app)
   // 3. Scroll down toward the bottom (short drag up inside the visible transcript above the composer):
   // Scroll to bottom button appears, stays visible after releasing for ~3 seconds, then auto-hides.
-  let origin = app.coordinate(withNormalizedOffset: .zero)
-  let midX = box.frame.midX
   let dragStart = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 60))
   let dragEnd = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 220))
   dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
