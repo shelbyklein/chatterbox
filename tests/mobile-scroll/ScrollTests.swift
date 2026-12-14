@@ -68,6 +68,52 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue((top...top+19).contains(y) || (expanded...expanded+19).contains(y),
                 "First line at \(y) should start at the visible top (\(top) collapsed, \(expanded) expanded)")
  }
+ @MainActor func dragAcross(_ app: XCUIApplication, y: CGFloat, from: CGFloat, to: CGFloat) {
+  // The transcript extends under the Duo rail. Use the editor's horizontal
+  // bounds so these swipes stay in the content and clear both edge gestures.
+  let frame = composer(app).frame
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let start = origin.withOffset(CGVector(dx: frame.minX + frame.width * from, dy: y))
+  let end = origin.withOffset(CGVector(dx: frame.minX + frame.width * to, dy: y))
+  start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0)
+ }
+
+ @MainActor func testRightSwipeFromMiddleOfThread() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let transcript = app.scrollViews["chatTranscript"]
+  let y = (app.navigationBars.firstMatch.frame.maxY + composer(app).frame.minY) / 2
+  dragAcross(app, y: y, from: 0.74, to: 0.24)
+  XCTAssertTrue(transcript.isHittable, "A left swipe inside the conversation leaves it open")
+  dragAcross(app, y: y, from: 0.4, to: 0.48)
+  XCTAssertTrue(transcript.isHittable, "Small sideways movements should not navigate")
+  capture("before-right-swipe", app)
+  dragAcross(app, y: y, from: 0.38, to: 0.88)
+  XCTAssertTrue(app.buttons[chat].waitForExistence(timeout: 5))
+  XCTAssertTrue(app.buttons[chat].isHittable)
+  capture("after-right-swipe", app)
+ }
+
+ @MainActor func testBackSwipeLeavesCodeAndComposerAlone() async throws {
+  try await control("reset")
+  try await control("code")
+  let app = openChat()
+  let code = text(app,"horizontalExample")
+  XCTAssertTrue(code.waitForExistence(timeout: 5))
+  try await Task.sleep(for: .seconds(1.2))
+  let y = code.frame.midY
+  let originalX = code.frame.minX
+  capture("code-before-swipe", app)
+  dragAcross(app, y: y, from: 0.8, to: 0.2)
+  capture("code-after-swipe", app)
+  XCTAssertLessThan(code.frame.minX, originalX - 10, "Code scrolls horizontally")
+  dragAcross(app, y: y, from: 0.25, to: 0.8)
+  XCTAssertTrue(code.exists, "A right swipe in the code scroller should leave the thread open")
+  dragAcross(app, y: composer(app).frame.midY, from: 0.25, to: 0.8)
+  XCTAssertTrue(app.scrollViews["chatTranscript"].isHittable)
+ }
+
  @MainActor func testOpenAtLastMessage() async throws {
   try await control("reset")
   try await control("long")

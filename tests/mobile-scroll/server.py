@@ -42,6 +42,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
   if self.path=='/v1/pair':return self.reply({'token':'fixture','macName':'Regression Mac','addresses':['127.0.0.1']})
   if self.path=='/test/advance':streamed+=1;revision+=1;return self.reply({'revision':revision})
+  if self.path=='/test/code':
+   fence=chr(96)*3
+   extra=[item('code','assistant','Scroll this code sample.\n\n'+fence+'swift\nlet horizontalExample = "'+'wide '*60+'"\n'+fence)]
+   revision+=1;return self.reply({})
   if self.path=='/test/finished':
    extra=[item('latest','user','Finish the report'),dict(item('progress','assistant','Checking the report'),isCommentary=True),
           item('result','assistant','The report is ready.'),item('file','image','Report preview'),
