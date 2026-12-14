@@ -357,16 +357,22 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(scrollBottom.exists, "scroll-to-bottom stays hidden while scrolling up")
   capture("10-scrolled-up-no-button", app)
   // 3. Scroll down toward the bottom (short drag up inside the visible transcript above the composer):
-  // Scroll to bottom button appears and jumps straight to the end.
+  // Scroll to bottom button appears, stays visible after releasing for ~3 seconds, then auto-hides.
   let origin = app.coordinate(withNormalizedOffset: .zero)
   let midX = box.frame.midX
   let dragStart = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 60))
   let dragEnd = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 220))
-  dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.15)
+  dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
   XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "scroll-to-bottom appears when scrolling down toward the bottom")
+  try await Task.sleep(for: .seconds(1.5))
+  XCTAssertTrue(scrollBottom.exists, "scroll-to-bottom stays visible after letting go during the 3s delay")
   capture("11-scroll-to-bottom-visible", app)
+  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 4), "scroll-to-bottom hides automatically after the 3s delay")
+  // 4. Scroll down again and tap the button: jumps straight to the end and hides immediately.
+  dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+  XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "scroll-to-bottom reappears on next downward scroll")
   scrollBottom.tap()
-  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 4), "scroll-to-bottom hides after jumping to bottom")
+  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 4), "scroll-to-bottom hides immediately after jumping to bottom")
   try await Task.sleep(for: .milliseconds(500))
   XCTAssertTrue(text(app, "Answer 30").isHittable, "tapping scroll-to-bottom reaches the end of the thread")
   capture("12-scroll-to-bottom-tapped", app)
