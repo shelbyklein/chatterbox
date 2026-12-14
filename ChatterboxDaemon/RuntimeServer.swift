@@ -86,7 +86,7 @@ import CoreFoundation
                 peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }
             guard let role=roles[peer.id] else {throw RuntimeFailure("handshake_required")}
-            if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
+            if ["approve","answer","studios","hubs","chatCategories","metadata","delete","recentlyDeleted","restoreDeleted","purgeDeleted","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
                 throw RuntimeFailure("permission_denied")
             }
             let result:JSON
@@ -244,6 +244,8 @@ import CoreFoundation
                 let action = try r.body.decode(BrowserLibrary.Request.self)
                 let resultState = try await BrowserHousekeeping.shared.perform(action) { self.runtime.sessions }
                 result = try .value(resultState)
+            case "recentlyDeleted":
+                result = try .value(runtime.recentlyDeleted())
             case "list":
                 let working=r.body["workingOnly"]?.bool == true
                 result=r.body["summaryOnly"]?.bool == true ? try runtime.navigationList(workingOnly:working) : try .value(runtime.snapshots(workingOnly:working))
@@ -511,6 +513,12 @@ import CoreFoundation
                   let text=r.body["text"]?.string else{throw RuntimeFailure("item_not_found")}
             s.updateItemText(id,text:text)
             return revision(s)
+        case "restoreDeleted", "purgeDeleted":
+            guard role == "ui", let id = r.body["deletedID"]?.string.flatMap(UUID.init(uuidString:)) else {
+                throw RuntimeFailure("permission_denied")
+            }
+            if r.operation == "restoreDeleted" { try runtime.restoreDeleted(id) }
+            else { try runtime.purgeDeleted(id) }
         case "delete":
             guard role=="ui" else{throw RuntimeFailure("permission_denied")}
             let s=try chat(r.body)
