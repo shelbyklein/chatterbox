@@ -350,6 +350,32 @@ final class HomeNavTests: XCTestCase {
   loose.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Loose chat."].waitForExistence(timeout:10))
  }
+ @MainActor func testRecentlyDeleted() async throws {
+  try await fixture("recently-deleted")
+  let app = chatterboxHome()
+  app.buttons["Connection"].firstMatch.tap()
+  let folder = app.buttons["menu-recently-deleted"]
+  XCTAssertTrue(folder.waitForExistence(timeout: 5))
+  folder.tap()
+  let restore = app.buttons["Restore Layout review"]
+  XCTAssertTrue(restore.waitForExistence(timeout: 8))
+  capture("RecentlyDeleted", app)
+  restore.tap()
+  XCTAssertTrue(app.staticTexts["Thread restored"].waitForExistence(timeout: 5))
+  XCTAssertFalse(restore.exists)
+  let purge = app.buttons["Permanently delete Campaign notes"]
+  purge.tap()
+  let alert = app.alerts.firstMatch
+  XCTAssertTrue(alert.waitForExistence(timeout: 4))
+  alert.buttons["Cancel"].tap()
+  XCTAssertTrue(purge.exists)
+  purge.tap()
+  alert.buttons["Delete Permanently"].tap()
+  XCTAssertTrue(app.staticTexts["No deleted threads"].waitForExistence(timeout: 5))
+  let rows = try await fixture("recently-deleted", method:"GET") as! [[String:Any]]
+  XCTAssertTrue(rows.isEmpty)
+ }
+
  @MainActor func testChatterboxSearchArchives() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
