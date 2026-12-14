@@ -3815,6 +3815,12 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(start.waitForExistence(timeout: 6))
   XCTAssertTrue(app.buttons["new-chat-place"].label.contains("Chats"))
   XCTAssertFalse(app.buttons["new-project-browse"].exists)
+  let attach = app.buttons["new-chat-attach"]
+  let model = app.buttons["new-chat-model"]
+  XCTAssertTrue(attach.isHittable && model.isHittable, "New Chat composer shows + attach and model buttons")
+  XCTAssertLessThan(attach.frame.maxX, model.frame.minX + 4, "+ button sits to the left of the model picker")
+  XCTAssertFalse(model.label.contains("Full access") || model.label.contains("Bypass") || model.label.contains("Ask"), "permissions label stays out of the New Chat composer row")
+  XCTAssertFalse(app.staticTexts["Start"].exists, "New Chat start button is icon-only")
   XCTAssertTrue(app.buttons["quick-switch-claude|opus|high"].isHittable)
   capture("new-chat", app)
   let field = entry.exists ? entry : app.textFields["new-chat-message"].firstMatch
