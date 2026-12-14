@@ -38,6 +38,8 @@
                     "waiting on them" or "answered". Pass --resume when an On hold /
                     Waiting for response card is resolved (ClickUp update, reply, or
                     sent email); REF may be omitted when --task and --resume are given.
+  desk avatar IMAGE | desk avatar --restore
+                    set your own picture or undo the last change in this Agent chat
   desk list         all stored Desk tasks, including linked and completed work
   desk places       the Studios and projects work can go in
 
@@ -192,12 +194,36 @@ def main():
     scope_rm = scope_sub.add_parser("remove", help="request removing a Studio or Project from this Agent's scopes (requires Shelby's Allow)")
     scope_rm.add_argument("place", help="Studio or Project name")
     scope_rm.add_argument("--reason", help="why this scope should be removed")
+    avatar = commands.add_parser("avatar", help="use a user-selected image as this Agent's own picture")
+    choice = avatar.add_mutually_exclusive_group(required=True)
+    choice.add_argument("image", nargs="?", help="image file, up to 16 MB")
+    choice.add_argument("--restore", action="store_true", help="undo the latest avatar change while the service is running")
     args = parser.parse_args()
     agent_id = os.environ.get("CHATTERBOX_AGENT_ID") or os.environ.get("CHATTERBOX_ASSISTANT_ID")
     chat_id = os.environ.get("CHATTERBOX_CHAT_ID")
     service = Service()
 
-    if args.command == "ingest":
+    if args.command == "avatar":
+        import base64
+        key = os.environ.get("CHATTERBOX_AVATAR_KEY")
+        if not (chat_id and agent_id and key):
+            fail("Run this from your main Agent chat. Restart the thread if it predates the avatar update.")
+        body = {"action": "restoreOwnAvatar" if args.restore else "setOwnAvatar",
+                "chatID": chat_id, "agentID": agent_id, "avatarKey": key}
+        if not args.restore:
+            try:
+                with open(os.path.expanduser(args.image), "rb") as image:
+                    data = image.read(16 * 1024 * 1024 + 1)
+            except OSError as error:
+                fail(str(error))
+            if not data or len(data) > 16 * 1024 * 1024:
+                fail("Choose a nonempty image up to 16 MB.")
+            body["data"] = base64.b64encode(data).decode("ascii")
+        result = service.request("desk", body)
+        if not result or not result.get("ok"):
+            fail("The service did not confirm the profile picture change.")
+        print(result["message"])
+    elif args.command == "ingest":
         if not args.chat:
             fail("ingest needs the active check's --chat ID or CHATTERBOX_CHAT_ID.")
         try:

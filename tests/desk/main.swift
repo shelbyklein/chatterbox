@@ -136,6 +136,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         cli.environment = ProcessInfo.processInfo.environment.merging(["CHATTERBOX_DATA_DIR": root.path]) { _, new in new }
         if let chat { cli.environment?["CHATTERBOX_CHAT_ID"] = chat.uuidString }
         else { cli.environment?.removeValue(forKey: "CHATTERBOX_CHAT_ID") }
+        if let chat, let session = runtime.session(chat), let owner = session.record.agentID {
+            cli.environment?["CHATTERBOX_AGENT_ID"] = owner.uuidString
+            cli.environment?["CHATTERBOX_AVATAR_KEY"] = session.avatarKey
+        }
         cli.standardOutput = out; cli.standardError = err
         try cli.run(); try await wait("desk CLI") { !cli.isRunning }
         return (cli.terminationStatus,
@@ -151,7 +155,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try await runConfidenceAndSocketTasks()
         try await runHoldAndSourceIngest()
         try await runCLITrackAndGoals()
-        try runAgentsAndDone()
+        try await runAgentsAndDone()
         try check(runtime.sessions.allSatisfy { $0.claudeProcess == nil } && !CodexAppServer.shared.isRunning, "still no agent started")
         runtime.waitForSaves()
     }
@@ -1491,7 +1495,61 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "Studio and loose sessions receive Desk tracking and combined goal instructions")
     }
 
-    func runAgentsAndDone() throws {
+    func verifyOwnAvatar(_ owner: Companion.DeskAgent, other: Companion.DeskAgent) async throws {
+        let session = runtime.session(owner.sessionID)!
+        let tab = session.id.uuidString
+        let agentID = owner.id.uuidString
+        let photo = root.appendingPathComponent("test avatar.png")
+        let png = Data(base64Encoded:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")!
+        try png.write(to: photo)
+        let body: [String:JSON] = ["action":"setOwnAvatar", "chatID":.string(tab),
+                                   "agentID":.string(agentID), "avatarKey":.string(session.avatarKey),
+                                   "data":.string(png.base64EncodedString())]
+        func denied(_ overrides: [String:JSON], _ reason: String) async throws {
+            do { _ = try await agent.request("desk",body:.object(body.merging(overrides){_,new in new})) }
+            catch { try check(error.localizedDescription.contains("own active chat") ||
+                              error.localizedDescription.contains("permission_denied") ||
+                              error.localizedDescription.contains("valid image"), reason); return }
+            throw RuntimeFailure("Unexpectedly allowed: \(reason)")
+        }
+        try await denied([:], "Idle agent cannot change its picture")
+        session.isRunning = true
+        defer { session.isRunning = false }
+        try await denied(["agentID":.string(other.id.uuidString)], "No cross-agent avatar updates")
+        try await denied(["avatarKey":.string("wrong")], "Agent IDs alone are insufficient")
+        try await denied(["id":.string(other.id.uuidString)], "No target override")
+        try await denied(["action":"setAgentAvatar"], "UI avatar route stays locked")
+        try await denied(["action":"deleteAgentAvatar"], "UI removal stays locked")
+        try await denied(["data":"YWJj"], "Reject malformed images")
+        session.record.sidechatOf = other.sessionID
+        try await denied([:], "Sidechat may not update an avatar")
+        session.record.sidechatOf = nil
+        session.record.automationID = UUID()
+        try await denied([:], "Scheduled work may not update an avatar")
+        session.record.automationID = nil
+        try check(try desk.agentAvatar(owner.id) == nil && desk.agentAvatar(other.id) == nil, "No picture changed on rejection")
+        let applied = try await runDeskCLI(["avatar", photo.path], chat: session.id)
+        try check(applied.0 == 0 && applied.1.contains("Updated") && (try desk.agentAvatar(owner.id)) != nil,
+                  "Agent avatar through desk CLI and daemon: \(applied.2)")
+        let stamp = DeskMemory.forAgent(owner.id).avatarUpdatedAt!
+        let undo = try await runDeskCLI(["avatar","--restore"],chat:session.id)
+        try check(undo.0 == 0 && (try desk.agentAvatar(owner.id)) == nil, "Undo restores default icon")
+        let previous = Data([1,2,3])
+        try desk.setAgentAvatar(owner.id,data:previous)
+        _ = try await agent.request("desk",body:.object(body))
+        try check(DeskMemory.forAgent(owner.id).avatarUpdatedAt! > stamp, "Quick changes invalidate cached images")
+        _ = try await agent.request("desk",body:.object(body.merging(["action":"restoreOwnAvatar"]){_,new in new}))
+        try check(try desk.agentAvatar(owner.id) == previous, "Undo restores previous bytes")
+        _ = try await agent.request("desk",body:.object(body))
+        try desk.setAgentAvatar(owner.id,data:previous)
+        var blocked = false
+        do { _ = try await agent.request("desk",body:.object(body.merging(["action":"restoreOwnAvatar"]){_,new in new})) }
+        catch { blocked = error.localizedDescription.contains("no matching") }
+        try check(blocked && (try desk.agentAvatar(owner.id)) == previous, "An intervening user edit cancels undo")
+        try desk.deleteAgentAvatar(owner.id)
+    }
+
+    func runAgentsAndDone() async throws {
     let autoBeforeTrack = desk.autoStartOverride
     // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
     let archeryStudio = Studio(name: "USA Archery", folder: try folder("usa-archery"))
@@ -1575,6 +1633,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(desk.snapshot().agents?.first { $0.id == archeryAgent.id }?.avatarUpdatedAt == nil
               && (try desk.agentAvatar(archeryAgent.id)) == nil,
               "deleteAgentAvatar clears avatar file and snapshot timestamp")
+    try await verifyOwnAvatar(archeryAgent, other: playcaseAgent)
+
     // Card added by an Agent auto-tags its scope, carries provenance, and NEVER auto-starts even with confidence=yes.
     desk.autoStartOverride = true
     let agentCard = try desk.add(.init(text: "Review 2026 JOAD handbook proof", note: "Samantha uploaded v2", confidence: "yes", reason: "Clear edit pass", agentID: archeryAgent.id), source: "claude")

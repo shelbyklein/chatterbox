@@ -294,6 +294,26 @@ import CoreFoundation
                 // The Desk (DeskStore): the app does everything; an agent may look, propose work,
                 // track its own running session (makeTask), or update its own linked task's goal (setGoal).
                 let action=r.body["action"]?.string ?? "get"
+                if action == "setOwnAvatar" || action == "restoreOwnAvatar" {
+                    // The user-facing set/delete operations remain UI-only. Never accept
+                    // a caller-selected target, even for an otherwise valid Agent chat.
+                    guard role == "agent", let session = try? chat(r.body),
+                          session.isRunning, session.record.archivedAt == nil,
+                          !session.isSidequest, session.record.sidechatOf == nil,
+                          session.record.workOf == nil, session.record.automationID == nil,
+                          let owner = DeskStore.shared.agent(forSession: session.id),
+                          owner.id == session.record.agentID,
+                          r.body["avatarKey"]?.string == session.avatarKey,
+                          r.body["agentID"]?.string.flatMap(UUID.init(uuidString:)) == owner.id,
+                          r.body["id"] == nil, r.body["assistantID"] == nil
+                    else { throw RuntimeFailure("Only an Agent’s own active chat can change its picture. Restart the thread if it predates this update.") }
+                    let fingerprint = SHA256.hash(data: try r.body.encoded()).map { String(format:"%02x", $0) }.joined()
+                    result = try runtime.execute(id:r.id, operation:r.operation, fingerprint:fingerprint) {
+                        let message = try DeskStore.shared.changeOwnAvatar(owner, restore: action == "restoreOwnAvatar", encoded: r.body["data"]?.string)
+                        return ["ok": true, "message": .string(message)]
+                    }
+                    break
+                }
                 var effectiveBody = r.body
                 let agentCanTrack: Bool
                 let deskAgentCanAct: Bool
