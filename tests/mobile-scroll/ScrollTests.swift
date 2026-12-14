@@ -100,16 +100,47 @@ final class ScrollTests: XCTestCase {
   XCTAssertEqual(jump.label,"Jump to latest reply")
   XCTAssertFalse(first.isHittable)
   jump.tap()
-  XCTAssertTrue(jump.waitForNonExistence(timeout:3))
-  try await Task.sleep(for:.milliseconds(600))
+  XCTAssertEqual(jump.label,"Scroll to bottom")
+  try await Task.sleep(for:.milliseconds(400))
   capture("jump-to-reply",app)
   assertJumpAtTop(app,first)
   XCTAssertFalse(text(app,"End of the long reply").isHittable)
   XCTAssertTrue(app.buttons["Queued draft"].exists)
-  // A new drag cancels any remaining scroll retries.
-  transcript.swipeUp()
+ }
+
+ @MainActor func testSecondTapJumpsToEnd() async throws {
+  try await control("reset")
+  try await control("long")
+  let app=openChat()
+  let first=text(app,"Start of the long reply")
+  let jump=app.buttons["scroll-to-bottom"]
+  app.scrollViews["chatTranscript"].swipeUp()
+  XCTAssertTrue(jump.waitForExistence(timeout:3))
+  // Keep the two taps together. Inspecting the whole accessibility tree can
+  // take longer than the three-second timeout on a busy simulator.
+  jump.tap()
+  jump.tap()
+  XCTAssertTrue(jump.waitForNonExistence(timeout:3))
   try await Task.sleep(for:.seconds(1.2))
   XCTAssertFalse(first.isHittable)
+  XCTAssertTrue(text(app,"End of the long reply").isHittable)
+  capture("second-tap-bottom",app)
+ }
+
+ @MainActor func testReplyJumpResetsOnDrag() async throws {
+  try await control("reset")
+  try await control("long")
+  let app=openChat()
+  let transcript=app.scrollViews["chatTranscript"]
+  let jump=app.buttons["scroll-to-bottom"]
+  transcript.swipeUp()
+  XCTAssertTrue(jump.waitForExistence(timeout:3))
+  jump.tap()
+  XCTAssertEqual(jump.label,"Scroll to bottom")
+  transcript.swipeUp()
+  XCTAssertEqual(jump.label,"Jump to latest reply")
+  try await Task.sleep(for:.seconds(1.2))
+  XCTAssertFalse(text(app,"Start of the long reply").isHittable)
  }
 
  @MainActor func testJumpToStreamingReply() async throws {
@@ -126,12 +157,38 @@ final class ScrollTests: XCTestCase {
   let jump=app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   jump.tap()
-  XCTAssertTrue(jump.waitForNonExistence(timeout:3))
+  XCTAssertEqual(jump.label,"Scroll to bottom")
   assertJumpAtTop(app,reply)
   try await advance()
   try await Task.sleep(for:.seconds(2))
+  XCTAssertTrue(jump.waitForNonExistence(timeout:4))
   assertJumpAtTop(app,reply)
   capture("jump-to-stream",app)
+ }
+
+ @MainActor func testSecondTapFollowsStreamingReply() async throws {
+  try await control("reset")
+  try await control("long")
+  let app=openChat()
+  let transcript=app.scrollViews["chatTranscript"]
+  transcript.swipeUp()
+  try await advance()
+  let reply=text(app,"Streaming reply")
+  XCTAssertTrue(reply.waitForExistence(timeout:8))
+  transcript.swipeUp(velocity:.slow)
+  let jump=app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout:3))
+  jump.tap()
+  jump.tap()
+  XCTAssertTrue(jump.waitForNonExistence(timeout:3))
+  try await Task.sleep(for:.seconds(1.3))
+  XCTAssertTrue(reply.isHittable)
+  let endY=reply.frame.maxY
+  let originalText=reply.label
+  try await advance()
+  try await Task.sleep(for:.seconds(2.5))
+  XCTAssertNotEqual(reply.label,originalText)
+  XCTAssertEqual(reply.frame.maxY,endY,accuracy:12,"The growing reply stays pinned to the bottom")
  }
 
  @MainActor func testOpenFinishedReplyBeforeFiles() async throws {
@@ -441,10 +498,16 @@ final class ScrollTests: XCTestCase {
   dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
   XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "scroll-to-bottom reappears on next downward scroll")
   scrollBottom.tap()
-  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 4), "the arrow hides immediately after jumping to the reply")
-  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertEqual(scrollBottom.label, "Scroll to bottom")
+  try await Task.sleep(for: .milliseconds(400))
   capture("12-scroll-to-bottom-tapped", app)
-  assertJumpAtTop(app,text(app,"Answer 30"))
+  let answer = text(app,"Answer 30")
+  assertJumpAtTop(app,answer)
+  let firstY = answer.frame.minY
+  scrollBottom.tap()
+  XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 3))
+  try await Task.sleep(for: .milliseconds(900))
+  XCTAssertGreaterThan(answer.frame.minY, firstY + 20, "Second tap removes the padding below short replies")
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
