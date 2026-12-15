@@ -260,6 +260,33 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(app.staticTexts["latest-response"].exists)
  }
 
+ @MainActor func testIncomingTurnFollowsBottom() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let end = text(app, "End of the long reply")
+  XCTAssertTrue(end.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.5))
+  XCTAssertTrue(end.isHittable)
+  // A small nudge that leaves us in the bottom zone must not disable following.
+  let area = app.scrollViews["chatTranscript"].frame
+  let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: area.midX, dy: 230))
+  let before = end.frame.minY
+  start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 26)),
+              withVelocity: .slow, thenHoldForDuration: 0.3)
+  try await Task.sleep(for: .milliseconds(600))
+  XCTAssertLessThan(abs(end.frame.minY - before), 40)
+  XCTAssertTrue(end.isHittable)
+  try await control("multipart")
+  let last = text(app, "End of this answer")
+  XCTAssertTrue(last.waitForExistence(timeout: 10))
+  try await Task.sleep(for: .seconds(1.4))
+  capture("incoming-at-bottom", app)
+  XCTAssertTrue(last.isHittable, "Follow the new turn all the way to its last line")
+  XCTAssertLessThan(last.frame.maxY, composer(app).frame.minY)
+  XCTAssertFalse(text(app,"The layout is ready").isHittable)
+ }
+
  @MainActor func testNewTurnKeepsReadingPosition() async throws {
   try await control("reset")
   let app = openChat()
