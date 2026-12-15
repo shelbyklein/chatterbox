@@ -8,15 +8,16 @@
 #                                   finish (scripts/restart-service.sh --dev), reopen Dev's app
 #   scripts/install-dev.sh --now    restart Dev's service right away
 #   scripts/install-dev.sh --no-open   leave Dev's app closed
+#   scripts/install-dev.sh --studio-pilot   first install from an already signed
+#       Dev build on a second Mac without Xcode. No scheduled or external jobs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# A few builds at a time across worktrees (by the Mac's pressure); xcodebuild waits for a slot (AGENTS.md).
-source scripts/lib/build-lock.sh
-now=0 reopen=1
+now=0 reopen=1 pilot=0
 for arg in "$@"; do
   case "$arg" in
     --now) now=1 ;;
     --no-open) reopen=0 ;;
+    --studio-pilot) pilot=1 ;;
     *) echo "Unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -31,13 +32,28 @@ DATA="$HOME/Library/Application Support/$NAME"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 domain="gui/$(id -u)"
 
-extra=()
-if [[ "${CHATTERBOX_LOCAL_ONLY:-0}" == 1 ]]; then
-  extra=(-disableAutomaticPackageResolution -skipPackageUpdates)
+if (( pilot )); then
+  # A copied runtime or existing LaunchAgent could own live jobs. Never replace either.
+  for path in "$APP" "$AGENT" "$DATA" "$HOME/$NAME"; do
+    if [[ -e "$path" || -L "$path" ]]; then
+      echo "Studio pilot requires a fresh Dev install. Already present: $path" >&2
+      exit 1
+    fi
+  done
+  if (( now )) || launchctl print "$domain/$LABEL" >/dev/null 2>&1 || pgrep -xq "$NAME"; then
+    echo "Studio pilot requires an unused Dev service and app." >&2
+    exit 1
+  fi
+else
+  source scripts/lib/build-lock.sh
+  extra=()
+  if [[ "${CHATTERBOX_LOCAL_ONLY:-0}" == 1 ]]; then
+    extra=(-disableAutomaticPackageResolution -skipPackageUpdates)
+  fi
+  # Build first, so what's installed is always the current code.
+  xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Dev \
+    -derivedDataPath build/DerivedData-Dev ${extra[@]+"${extra[@]}"} build -quiet
 fi
-# Build first, so what's installed is always the current code.
-xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Dev \
-  -derivedDataPath build/DerivedData-Dev ${extra[@]+"${extra[@]}"} build -quiet
 [[ -d "$BUILD" ]] || { echo "No build at $BUILD." >&2; exit 1; }
 
 # Only a Dev build goes in: every identity must be Dev's, or nothing is installed.
@@ -53,41 +69,47 @@ check "the host's flavor" "$(/usr/libexec/PlistBuddy -c 'Print ChatterboxFlavor'
 [[ ! -e "$BUILD/Contents/MacOS/chatterboxd" ]] || check "the service's name" chatterboxd "$DAEMON"
 codesign --verify --deep --strict "$BUILD" || { echo "The Dev build's signature doesn't check out; nothing installed." >&2; exit 1; }
 
+if (( pilot )); then
+  codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "9F3MKVW9C5"' "$BUILD"
+fi
+
+# Dev's service LaunchAgent: the real one's shape, with Dev's program, folders and log.
+new_agent=$(mktemp "build/DerivedData-Dev/launchagent.XXXXXX")
+# Stock macOS includes plutil even when /usr/bin/python3 is only an Xcode stub.
+plutil -create xml1 "$new_agent"
+plutil -insert Label -string "$LABEL" "$new_agent"
+plutil -insert ProgramArguments -array "$new_agent"
+plutil -insert ProgramArguments.0 -string "$APP/Contents/MacOS/$DAEMON" "$new_agent"
+plutil -insert EnvironmentVariables -dictionary "$new_agent"
+plutil -insert EnvironmentVariables.CHATTERBOX_DATA_DIR -string "$DATA" "$new_agent"
+plutil -insert EnvironmentVariables.CHATTERBOX_HOST_DIR -string "$DATA/Host" "$new_agent"
+plutil -insert EnvironmentVariables.CHATTERBOX_HOST_BINARY -string "$APP/Contents/Helpers/ChatterboxHost.app/Contents/MacOS/ChatterboxHost" "$new_agent"
+if (( pilot )); then
+  plutil -insert EnvironmentVariables.CHATTERBOX_DEV_PILOT -string 1 "$new_agent"
+fi
+plutil -insert KeepAlive -dictionary "$new_agent"
+plutil -insert KeepAlive.SuccessfulExit -bool NO "$new_agent"
+plutil -insert ProcessType -string Background "$new_agent"
+plutil -insert RunAtLoad -bool YES "$new_agent"
+plutil -insert StandardErrorPath -string "$DATA/chatterboxd.log" "$new_agent"
+plutil -insert StandardOutPath -string "$DATA/chatterboxd.log" "$new_agent"
+plutil -insert ThrottleInterval -integer 30 "$new_agent"
+plutil -lint "$new_agent"
+
 # Quit only Chatterbox Dev (by its own bundle id; `tell application id` would launch it if it
 # weren't running, so only when it is).
-if pgrep -xq "$NAME"; then
+if (( !pilot )) && pgrep -xq "$NAME"; then
   osascript -e "tell application id \"$APP_ID\" to quit" 2>/dev/null || true
   for _ in {1..40}; do pgrep -xq "$NAME" || break; sleep 0.25; done
 fi
 
 # Replace the bundle outright: copying over an existing one can leave stale files that break
 # its signature. A running Dev service keeps its old copy until it restarts below.
-rm -rf "$APP"
+if (( !pilot )); then rm -rf "$APP"; fi
 ditto "$BUILD" "$APP"
 codesign --verify --deep --strict "$APP"
 
-# Dev's service LaunchAgent: the real one's shape, with Dev's program, folders and log.
 mkdir -p "$DATA/Host" "$HOME/Library/LaunchAgents"
-new_agent=$(mktemp "build/DerivedData-Dev/launchagent.XXXXXX")
-/usr/bin/python3 -I - "$new_agent" "$LABEL" "$APP" "$DAEMON" "$DATA" <<'PY'
-import plistlib, sys
-out, label, app, daemon, data = sys.argv[1:]
-plistlib.dump({
-    'Label': label,
-    'ProgramArguments': [f'{app}/Contents/MacOS/{daemon}'],
-    'EnvironmentVariables': {
-        'CHATTERBOX_DATA_DIR': data,
-        'CHATTERBOX_HOST_DIR': f'{data}/Host',
-        'CHATTERBOX_HOST_BINARY': f'{app}/Contents/Helpers/ChatterboxHost.app/Contents/MacOS/ChatterboxHost',
-    },
-    'KeepAlive': {'SuccessfulExit': False},
-    'ProcessType': 'Background',
-    'RunAtLoad': True,
-    'StandardErrorPath': f'{data}/chatterboxd.log',
-    'StandardOutPath': f'{data}/chatterboxd.log',
-    'ThrottleInterval': 30,
-}, open(out, 'wb'))
-PY
 loaded=0; launchctl print "$domain/$LABEL" >/dev/null 2>&1 && loaded=1
 if cmp -s "$new_agent" "$AGENT" && (( loaded )); then
   rm -f "$new_agent"

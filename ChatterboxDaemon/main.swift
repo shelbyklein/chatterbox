@@ -41,9 +41,16 @@ Task { @MainActor in
         let server=RuntimeServer(runtime:runtime)
         try server.start();daemon=server
         let model=DaemonContext(runtime);context=model
-        let automations=AutomationRunner(model);AutomationRunner.shared=automations;automations.start()
-        // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
-        let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
+        // A fresh Studio pilot is for interactive Dev chats only. Keep normal
+        // installations (including local Dev) on their existing startup path.
+        let pilot = Flavor.current.isDev && ProcessInfo.processInfo.environment["CHATTERBOX_DEV_PILOT"] == "1"
+        if pilot {
+            RuntimeHooks.note("Dev pilot: scheduled work, watchers and connectors disabled")
+        } else {
+            let automations=AutomationRunner(model);AutomationRunner.shared=automations;automations.start()
+            // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
+            let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
+        }
         // How hard the Mac is working: Chatterbox holds its own work back before it's too much.
         let pressure=PressureMonitor(runtime:runtime);PressureMonitor.shared=pressure
         pressure.onChange={snapshot in runtime.publishUIRequest("pressure.changed",payload:(try? JSON.value(snapshot)) ?? .null)}
@@ -56,9 +63,9 @@ Task { @MainActor in
             runtime.publishUIRequest("usage.warning",payload:["title":.string(warning.title),"body":.string(warning.body)])
         }
         // Gemini's limits come from agy on request (Codex and Claude report theirs as they run).
-        GeminiUsage.shared.start()
+        if !pilot { GeminiUsage.shared.start() }
         // The always-on Desk: watchers, inbox and short Desk runs, while Settings has it on.
-        DeskAgent.shared.start()
+        if !pilot { DeskAgent.shared.start() }
         // Per-Agent watchers (e.g. Archie watching Outlook Web and assigned USA Archery threads).
         ToolScopes.agentParentScopesLookup = { id in
             DeskStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
@@ -68,7 +75,7 @@ Task { @MainActor in
         AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
         AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
         AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
-        AgentWatcherEngine.shared.start()
+        if !pilot { AgentWatcherEngine.shared.start() }
         NotificationCenter.default.addObserver(forName:Notification.Name("ChatterboxRuntimeOpenPin"),object:nil,queue:.main){note in
             MainActor.assumeIsolated{if let pin=note.object as? Pin,let payload=try? JSON.value(pin){runtime.publishUIRequest("pin.open",payload:payload)}}
         }
@@ -79,7 +86,7 @@ Task { @MainActor in
         ProjectIssueStore.shared.onChange={folder in runtime.publishUIRequest("issues.changed",payload:.object(["project":.string(folder)]))}
         // Claude's connector: each sign-in asks the Mac app to Allow it.
         ConnectorServer.shared.onRequest={id,client in runtime.publishUIRequest("connector.request",payload:["id":.string(id.uuidString),"client":.string(client)])}
-        ConnectorServer.shared.start()
+        if !pilot { ConnectorServer.shared.start() }
         RuntimeHooks.clearSuggestions={NextSteps.shared.clear($0)}
         RuntimeHooks.sourceCheckComplete={DeskStore.shared.sourceCheckResult($0)?.complete == true}
         RuntimeHooks.clearSourceCheck={DeskStore.shared.clearSourceCheck($0)}
@@ -87,8 +94,11 @@ Task { @MainActor in
         RuntimeHooks.agentTell={try DeskStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
         RuntimeHooks.applyScopeApproval={try DeskStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in
-            AgentWatcherEngine.shared.handleTurnEnded(session)
-            NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands);session.automaticTurn=false
+            if !pilot {
+                AgentWatcherEngine.shared.handleTurnEnded(session)
+                NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands)
+            }
+            session.automaticTurn=false
             // A sidequest's answer goes back once the turn has settled.
             if let parent=session.record.sidequestOf {DispatchQueue.main.async{session.sidequestTurnEnded(parent:runtime.session(parent))}}
             // …and a work thread's result goes to its front thread (plans/work-threads.md).
@@ -97,10 +107,10 @@ Task { @MainActor in
             if session.record.workOf != nil || session.record.sidequestOf != nil {DispatchQueue.main.asyncAfter(deadline:.now()+2){runtime.releaseIdleAgents()}}
         }
         print("chatterboxd ready");fflush(stdout)
-        Task { await BedrockModels.shared.refresh() }
+        if !pilot { Task { await BedrockModels.shared.refresh() } }
         let started=Date()
         await runtime.resume()
-        BrowserHousekeeping.shared.start { runtime.sessions }
+        if !pilot { BrowserHousekeeping.shared.start { runtime.sessions } }
         let waiting=runtime.sessions.filter(\.awaitingHostResume).count
         RuntimeHooks.note("Checked the background host in \(String(format:"%.1f",Date().timeIntervalSince(started)))s"+(waiting>0 ? "; \(waiting) chat(s) still reconnecting":""))
     } catch {fputs("chatterboxd: \(error.localizedDescription)\n",stderr);exit(1)}
