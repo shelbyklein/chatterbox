@@ -54,7 +54,10 @@ final class ScrollTests: XCTestCase {
  }
  @MainActor func assertStartsAtTop(_ app:XCUIApplication, _ item:XCUIElement) {
   let top=max(app.navigationBars.firstMatch.frame.maxY,app.scrollViews["chatTranscript"].frame.minY)
-  XCTAssertEqual(item.frame.minY,top,accuracy:19,"Latest message begins at the top of the visible transcript")
+  let divider = app.staticTexts["latest-response"]
+  XCTAssertTrue(divider.isHittable)
+  XCTAssertEqual(divider.frame.minY,top,accuracy:19,"The answer divider starts at the top")
+  XCTAssertEqual(item.frame.minY,divider.frame.maxY + 8,accuracy:6,"The first line follows the divider")
  }
  @MainActor func assertJumpAtTop(_ app:XCUIApplication, _ first:XCUIElement) {
   // Duo retracts the navigation bar while scrolling down. Its accessibility
@@ -63,7 +66,8 @@ final class ScrollTests: XCTestCase {
   let area = app.scrollViews["chatTranscript"].frame
   let top = max(area.minY,bar.minY)
   let expanded = max(area.minY,bar.maxY)
-  let y = first.frame.minY
+  let divider = app.staticTexts["latest-response"]
+  let y = divider.exists ? divider.frame.minY : first.frame.minY
   XCTAssertTrue(first.isHittable)
   XCTAssertTrue((top...top+19).contains(y) || (expanded...expanded+19).contains(y),
                 "First line at \(y) should start at the visible top (\(top) collapsed, \(expanded) expanded)")
@@ -153,6 +157,106 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(code.exists, "A right swipe in the code scroller should leave the thread open")
   dragAcross(app, y: composer(app).frame.midY, from: 0.25, to: 0.8)
   XCTAssertTrue(app.scrollViews["chatTranscript"].isHittable)
+ }
+
+ @MainActor func testOpenAndJumpToWholeAnswer() async throws {
+  try await control("reset")
+  try await control("multipart")
+  let app = openChat()
+  let first = text(app,"The layout is ready")
+  XCTAssertTrue(first.waitForExistence(timeout: 6))
+  try await Task.sleep(for: .seconds(1.4))
+  assertStartsAtTop(app,first)
+  XCTAssertTrue(text(app,"Layout preview").isHittable)
+  XCTAssertFalse(text(app,"End of this answer").isHittable)
+  capture("whole-answer",app)
+  app.scrollViews["chatTranscript"].swipeUp()
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  jump.tap()
+  try await Task.sleep(for: .milliseconds(400))
+  assertJumpAtTop(app,first)
+  XCTAssertFalse(text(app,"End of this answer").isHittable)
+ }
+
+ @MainActor func testOpenRunningThread() async throws {
+  try await control("reset")
+  try await control("long")
+  try await control("live")
+  let app = openChat()
+  let progress = text(app,"Latest progress update")
+  XCTAssertTrue(progress.waitForExistence(timeout: 6))
+  try await Task.sleep(for: .seconds(1.5))
+  XCTAssertTrue(progress.isHittable)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
+  let y = progress.frame.minY
+  for _ in 0..<5 { try await advance() }
+  try await Task.sleep(for: .seconds(2.4))
+  XCTAssertEqual(progress.frame.minY,y,accuracy: 3)
+  capture("open-running",app)
+ }
+
+ @MainActor func testInlineQuestionWinsOverProgress() async throws {
+  try await control("reset")
+  try await control("async")
+  let app = openChat()
+  let ask = text(app,"Which size should I use?")
+  XCTAssertTrue(ask.waitForExistence(timeout:6))
+  try await Task.sleep(for:.seconds(1.5))
+  capture("open-inline-question",app)
+  XCTAssertTrue(ask.isHittable)
+  XCTAssertTrue(app.buttons["question-skip"].isHittable)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
+ }
+
+ @MainActor func testImageAboveAnswerResizesAfterOpening() async throws {
+  try await control("reset")
+  try await control("hold-image")
+  let app = openChat()
+  let anchor = text(app,"Answer 30")
+  try await Task.sleep(for:.seconds(2))
+  let y = anchor.frame.minY
+  let preceding = text(app,"Answer 29")
+  let oldY = preceding.frame.minY
+  // Offscreen images don't download until visible. Send the actual dimensions
+  // with the next revision and check that the placeholder really grew.
+  try await control("image-size")
+  XCTAssertTrue(text(app,"Image dimensions received").waitForExistence(timeout:8))
+  try await Task.sleep(for:.seconds(1))
+  try await control("release-image")
+  XCTAssertLessThan(preceding.frame.minY, oldY - 100)
+  XCTAssertEqual(anchor.frame.minY,y,accuracy:2,"Growth entirely above the viewport should not move the answer")
+ }
+
+ @MainActor func testOpenPendingApproval() async throws {
+  try await control("reset")
+  try await control("long")
+  try await control("pending")
+  let app = openChat()
+  let ask = text(app,"Review this change?")
+  XCTAssertTrue(ask.waitForExistence(timeout: 6))
+  try await Task.sleep(for: .seconds(1.4))
+  capture("open-approval",app)
+  XCTAssertTrue(ask.isHittable)
+  XCTAssertLessThan(ask.frame.minY,app.navigationBars.firstMatch.frame.maxY + 120)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
+ }
+
+ @MainActor func testNewTurnKeepsReadingPosition() async throws {
+  try await control("reset")
+  let app = openChat()
+  let older = text(app,"Answer 29")
+  for _ in 0..<4 where !older.isHittable { readOlder(app) }
+  XCTAssertTrue(older.isHittable)
+  try await Task.sleep(for: .milliseconds(700))
+  let before = older.frame
+  try await control("new-turn")
+  XCTAssertTrue(text(app,"Reply from another device").waitForExistence(timeout: 10))
+  XCTAssertTrue(older.isHittable)
+  XCTAssertEqual(older.frame.minY,before.minY,accuracy:1)
+  app.terminate()
+  let reopened = openChat()
+  XCTAssertFalse(text(reopened,"Answer 29").exists, "Only two turns survive reopening")
  }
 
  @MainActor func testOpenAtLastMessage() async throws {

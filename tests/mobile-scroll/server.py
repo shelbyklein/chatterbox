@@ -15,7 +15,7 @@ PORTRAIT=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',320,960,8,2,0
 send_gate=threading.Event(); send_gate.set()
 def item(key,kind,text,streaming=False):
  return dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,'scroll:'+key)),kind=kind,text=text,isStreaming=streaming,isCommentary=False,isPending=False,attachments=[],isQueued=False)
-def summary():return {'id':CHAT,'title':'Long chat','project':'Long chat','backend':'claude','isRunning':streamed>0,'isWaitingOnYou':False,'updatedAt':'2026-10-02T00:00:00Z'}
+def summary():return {'id':CHAT,'title':'Long chat','project':'Long chat','backend':'claude','isRunning':streamed>0,'isWaitingOnYou':any(i['isPending'] for i in extra),'updatedAt':'2026-10-02T00:00:00Z'}
 def items():
  out=[]
  for n in range(1,31):
@@ -26,6 +26,7 @@ def items():
    out.append(dict(item('waiting','user','Queued draft'),isQueued=True))
   if n==29 and show_image:
    out[-1]['attachments']=[dict(id=IMAGE,name='Reading proof.png',mediaType='image/png',isImage=True,revision=f'portrait-{RUN}-{revision}' if portrait else f'reading-{RUN}')]
+   if any(r['text']=='Image dimensions received' for r in extra):out[-1]['attachments'][0].update(width=320,height=960)
  if streamed:out.append(item('stream','assistant','Streaming reply. '+'More text arrives. '*streamed*4,True))
  return out+extra
 def detail():
@@ -42,6 +43,32 @@ class Handler(http.server.BaseHTTPRequestHandler):
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or b'{}')
   if self.path=='/v1/pair':return self.reply({'token':'fixture','macName':'Regression Mac','addresses':['127.0.0.1']})
   if self.path=='/test/advance':streamed+=1;revision+=1;return self.reply({'revision':revision})
+  if self.path=='/test/multipart':
+   extra=[item('last-prompt','user','Prepare the final layout'),
+          dict(item('progress','assistant','Checking the layout'),isCommentary=True),
+          item('first','assistant','The layout is ready to review.'),
+          item('file','image','Layout preview'),
+          item('more','assistant','The next steps are below.\n\n'+'\n\n'.join('Review the layout and typography. '*5 for _ in range(8))),
+          dict(item('final','assistant','End of this answer.'),workedSeconds=80),
+          dict(item('queue','user','Queued draft'),isQueued=True)]
+   revision+=1;return self.reply({})
+  if self.path=='/test/live':
+   streamed=1
+   extra=[dict(item('progress','assistant','Latest progress update'),isCommentary=True)]
+   revision+=1;return self.reply({})
+  if self.path=='/test/async':
+   streamed=1
+   question=dict(id='size',header='Layout',question='Which size should I use?',options=[dict(label='Large',detail=''),dict(label='Small',detail='')],multiSelect=False,isSecret=False)
+   extra=[dict(item('ask','questions',question['question']),asyncQuestionState='open',questions=[question]),
+          dict(item('trailing','assistant','Working on another step. '*80),isCommentary=True)]
+   revision+=1;return self.reply({})
+  if self.path=='/test/pending':
+   extra=[dict(item('pending','approval','Review this change?'),isPending=True,approval={'state':'pending','isPlan':False}),
+          item('trailing','notice','Another status update. '*80)]
+   revision+=1;return self.reply({})
+  if self.path=='/test/new-turn':
+   extra+=[item('incoming','user','New prompt from another device'),item('answer','assistant','Reply from another device')]
+   revision+=1;return self.reply({})
   if self.path=='/test/table':
    sample="""Monthly summary
 
@@ -79,6 +106,8 @@ Next period
    streamed=0;extra=[];send_delay=0;show_image=False;portrait=False;image_requests=0;image_gate.set();send_gate.set();revision+=1;return self.reply({'revision':revision})
   if self.path=='/test/image':show_image=True;revision+=1;return self.reply({})
   if self.path=='/test/hold-image':show_image=True;portrait=True;image_gate.clear();revision+=1;return self.reply({})
+  if self.path=='/test/image-size':
+   extra.append(item('known-size','notice','Image dimensions received'));revision+=1;return self.reply({})
   if self.path=='/test/release-image':image_gate.set();return self.reply({})
   if self.path=='/test/delay':send_delay=float(body.get('seconds',0));return self.reply({})
   if self.path=='/test/hold':send_gate.clear();return self.reply({})
