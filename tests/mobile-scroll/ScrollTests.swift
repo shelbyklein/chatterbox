@@ -329,6 +329,35 @@ final class ScrollTests: XCTestCase {
   capture("reading-after-open",app)
   XCTAssertGreaterThan(last.frame.minY,originalY + 75,"The opening anchor yields to the reader")
  }
+ @MainActor func testArrowNearBottomWithQueuedDraft() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let last = text(app,"End of the long reply")
+  XCTAssertTrue(last.waitForExistence(timeout:8))
+  try await Task.sleep(for: .seconds(1.5))
+  let originalY = last.frame.maxY
+  let jump = app.buttons["scroll-to-bottom"]
+  let area = app.scrollViews["chatTranscript"].frame
+  let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: area.midX, dy: 260))
+  func move(_ dy: CGFloat) {
+   start.press(forDuration:0.05, thenDragTo:start.withOffset(CGVector(dx:0,dy:dy)),
+               withVelocity:.slow, thenHoldForDuration:0.3)
+  }
+  move(94)
+  move(-70)
+  try await Task.sleep(for:.milliseconds(400))
+  let remaining = last.frame.maxY - originalY
+  capture("just-above-end",app)
+  XCTAssertTrue((2..<40).contains(remaining), "Remaining distance was \(remaining)")
+  XCTAssertTrue(jump.isHittable, "Keep the down arrow available until the actual end")
+  jump.tap()
+  try await Task.sleep(for:.milliseconds(650))
+  XCTAssertEqual(last.frame.maxY,originalY,accuracy:2)
+  XCTAssertFalse(jump.exists)
+  capture("exact-end",app)
+ }
+
  @MainActor func testJumpToLatestReply() async throws {
   try await control("reset")
   try await control("long")
