@@ -60,11 +60,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
    streamed=1
    question=dict(id='size',header='Layout',question='Which size should I use?',options=[dict(label='Large',detail=''),dict(label='Small',detail='')],multiSelect=False,isSecret=False)
    extra=[dict(item('ask','questions',question['question']),asyncQuestionState='open',questions=[question]),
-          dict(item('trailing','assistant','Working on another step. '*80),isCommentary=True)]
+          dict(item('trailing','assistant','Working on another step. '*80),isCommentary=True),item('last-progress','notice','Last progress line')]
    revision+=1;return self.reply({})
   if self.path=='/test/pending':
    extra=[dict(item('pending','approval','Review this change?'),isPending=True,approval={'state':'pending','isPlan':False}),
-          item('trailing','notice','Another status update. '*80)]
+          item('trailing','notice','Another status update. '*80),item('last-status','notice','Last status line')]
    revision+=1;return self.reply({})
   if self.path=='/test/new-turn':
    extra+=[item('incoming','user','New prompt from another device'),item('answer','assistant','Reply from another device')]

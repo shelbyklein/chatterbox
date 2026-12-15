@@ -52,12 +52,30 @@ final class ScrollTests: XCTestCase {
   let label = try XCTUnwrap(row?.label)
   return app.staticTexts.containing(NSPredicate(format: "label == %@", label)).firstMatch
  }
- @MainActor func assertStartsAtTop(_ app:XCUIApplication, _ item:XCUIElement) {
-  let top=max(app.navigationBars.firstMatch.frame.maxY,app.scrollViews["chatTranscript"].frame.minY)
-  let divider = app.staticTexts["latest-response"]
-  XCTAssertTrue(divider.isHittable)
-  XCTAssertEqual(divider.frame.minY,top,accuracy:19,"The answer divider starts at the top")
-  XCTAssertEqual(item.frame.minY,divider.frame.maxY + 8,accuracy:6,"The first line follows the divider")
+ @MainActor func assertAtBottom(_ app: XCUIApplication, _ last: XCUIElement) {
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
+  XCTAssertTrue(last.isHittable)
+  let gap = composer(app).frame.minY - last.frame.maxY
+  XCTAssertGreaterThanOrEqual(gap, 0, "Last row is above the composer")
+  XCTAssertLessThan(gap, 105, "No reply-sized gap under the last row")
+ }
+ // Start from the actual end, read back a screen, then drag partway toward the end.
+ @MainActor func revealJump(_ app: XCUIApplication) {
+  let area = app.scrollViews["chatTranscript"].frame
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let start = origin.withOffset(CGVector(dx: area.midX, dy: 140))
+  let end = origin.withOffset(CGVector(dx: area.midX, dy: 390))
+  for _ in 0..<2 {
+   start.press(forDuration:0.05, thenDragTo:end, withVelocity:.slow, thenHoldForDuration:0.15)
+  }
+  dragTowardEnd(app)
+ }
+ @MainActor func dragTowardEnd(_ app: XCUIApplication) {
+  let area = app.scrollViews["chatTranscript"].frame
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let start = origin.withOffset(CGVector(dx: area.midX, dy: 330))
+  let end = origin.withOffset(CGVector(dx: area.midX, dy: 210))
+  start.press(forDuration:0.05, thenDragTo:end, withVelocity:.slow, thenHoldForDuration:0.15)
  }
  @MainActor func assertJumpAtTop(_ app:XCUIApplication, _ first:XCUIElement) {
   // Duo retracts the navigation bar while scrolling down. Its accessibility
@@ -66,8 +84,7 @@ final class ScrollTests: XCTestCase {
   let area = app.scrollViews["chatTranscript"].frame
   let top = max(area.minY,bar.minY)
   let expanded = max(area.minY,bar.maxY)
-  let divider = app.staticTexts["latest-response"]
-  let y = divider.exists ? divider.frame.minY : first.frame.minY
+  let y = first.frame.minY
   XCTAssertTrue(first.isHittable)
   XCTAssertTrue((top...top+19).contains(y) || (expanded...expanded+19).contains(y),
                 "First line at \(y) should start at the visible top (\(top) collapsed, \(expanded) expanded)")
@@ -166,16 +183,17 @@ final class ScrollTests: XCTestCase {
   let first = text(app,"The layout is ready")
   XCTAssertTrue(first.waitForExistence(timeout: 6))
   try await Task.sleep(for: .seconds(1.4))
-  assertStartsAtTop(app,first)
-  XCTAssertTrue(text(app,"Layout preview").isHittable)
-  XCTAssertFalse(text(app,"End of this answer").isHittable)
+  XCTAssertFalse(first.isHittable)
+  XCTAssertTrue(text(app,"End of this answer").isHittable)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
   capture("whole-answer",app)
-  app.scrollViews["chatTranscript"].swipeUp()
+  revealJump(app)
   let jump = app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout: 3))
   jump.tap()
   try await Task.sleep(for: .milliseconds(400))
   assertJumpAtTop(app,first)
+  XCTAssertTrue(text(app,"Layout preview").isHittable)
   XCTAssertFalse(text(app,"End of this answer").isHittable)
  }
 
@@ -196,7 +214,7 @@ final class ScrollTests: XCTestCase {
   capture("open-running",app)
  }
 
- @MainActor func testInlineQuestionWinsOverProgress() async throws {
+ @MainActor func testOpenAtBottomAfterInlineQuestion() async throws {
   try await control("reset")
   try await control("async")
   let app = openChat()
@@ -204,8 +222,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(ask.waitForExistence(timeout:6))
   try await Task.sleep(for:.seconds(1.5))
   capture("open-inline-question",app)
-  XCTAssertTrue(ask.isHittable)
-  XCTAssertTrue(app.buttons["question-skip"].isHittable)
+  XCTAssertFalse(ask.isHittable)
+  XCTAssertTrue(text(app,"Last progress line").isHittable)
   XCTAssertFalse(app.staticTexts["latest-response"].exists)
  }
 
@@ -215,7 +233,7 @@ final class ScrollTests: XCTestCase {
   let app = openChat()
   let anchor = text(app,"Answer 30")
   try await Task.sleep(for:.seconds(2))
-  let y = anchor.frame.minY
+  XCTAssertTrue(anchor.isHittable)
   let preceding = text(app,"Answer 29")
   let oldY = preceding.frame.minY
   // Offscreen images don't download until visible. Send the actual dimensions
@@ -225,10 +243,10 @@ final class ScrollTests: XCTestCase {
   try await Task.sleep(for:.seconds(1))
   try await control("release-image")
   XCTAssertLessThan(preceding.frame.minY, oldY - 100)
-  XCTAssertEqual(anchor.frame.minY,y,accuracy:2,"Growth entirely above the viewport should not move the answer")
+  assertAtBottom(app,text(app,"Image dimensions received"))
  }
 
- @MainActor func testOpenPendingApproval() async throws {
+ @MainActor func testOpenAtBottomAfterApproval() async throws {
   try await control("reset")
   try await control("long")
   try await control("pending")
@@ -237,8 +255,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(ask.waitForExistence(timeout: 6))
   try await Task.sleep(for: .seconds(1.4))
   capture("open-approval",app)
-  XCTAssertTrue(ask.isHittable)
-  XCTAssertLessThan(ask.frame.minY,app.navigationBars.firstMatch.frame.maxY + 120)
+  XCTAssertFalse(ask.isHittable)
+  XCTAssertTrue(text(app,"Last status line").isHittable)
   XCTAssertFalse(app.staticTexts["latest-response"].exists)
  }
 
@@ -246,6 +264,8 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   let app = openChat()
   let older = text(app,"Answer 29")
+  // A short answer may already leave the previous turn visible at the bottom.
+  readOlder(app)
   for _ in 0..<4 where !older.isHittable { readOlder(app) }
   XCTAssertTrue(older.isHittable)
   try await Task.sleep(for: .milliseconds(700))
@@ -267,15 +287,20 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(first.waitForExistence(timeout:8))
   try await Task.sleep(for:.seconds(1.6))
   capture("open-long-answer",app)
-  assertStartsAtTop(app,first)
-  XCTAssertTrue(first.isHittable)
-  XCTAssertFalse(text(app,"End of the long reply").isHittable)
+  XCTAssertFalse(first.isHittable)
+  XCTAssertTrue(text(app,"End of the long reply").isHittable)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
   XCTAssertTrue(app.buttons["Queued draft"].exists, "The queue stays available and does not count as a turn")
   XCTAssertTrue(text(app,"Question 29").exists)
   XCTAssertFalse(text(app,"Question 28").exists)
-  app.scrollViews["chatTranscript"].swipeUp()
+  // With a queue showing the transcript extends under the composer. Measure the
+  // actual offset change, even if the final line is still in the scroll view.
+  let last = text(app,"End of the long reply")
+  let originalY = last.frame.minY
+  readOlder(app)
   try await Task.sleep(for:.seconds(1))
-  XCTAssertFalse(first.isHittable,"The opening anchor yields to the reader")
+  capture("reading-after-open",app)
+  XCTAssertGreaterThan(last.frame.minY,originalY + 75,"The opening anchor yields to the reader")
  }
  @MainActor func testJumpToLatestReply() async throws {
   try await control("reset")
@@ -283,10 +308,8 @@ final class ScrollTests: XCTestCase {
   let app=openChat()
   let first=text(app,"Start of the long reply")
   XCTAssertTrue(first.waitForExistence(timeout:8))
-  let transcript=app.scrollViews["chatTranscript"]
   let jump=app.buttons["scroll-to-bottom"]
-  // Read partway through a long answer, with a queued prompt below it.
-  transcript.swipeUp()
+  revealJump(app)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   XCTAssertEqual(jump.label,"Jump to latest reply")
   XCTAssertFalse(first.isHittable)
@@ -305,7 +328,7 @@ final class ScrollTests: XCTestCase {
   let app=openChat()
   let first=text(app,"Start of the long reply")
   let jump=app.buttons["scroll-to-bottom"]
-  app.scrollViews["chatTranscript"].swipeUp()
+  revealJump(app)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   // Keep the two taps together. Inspecting the whole accessibility tree can
   // take longer than the three-second timeout on a busy simulator.
@@ -324,7 +347,7 @@ final class ScrollTests: XCTestCase {
   let app=openChat()
   let transcript=app.scrollViews["chatTranscript"]
   let jump=app.buttons["scroll-to-bottom"]
-  transcript.swipeUp()
+  revealJump(app)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   jump.tap()
   XCTAssertEqual(jump.label,"Scroll to bottom")
@@ -338,13 +361,13 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   try await control("long")
   let app=openChat()
-  let transcript=app.scrollViews["chatTranscript"]
-  transcript.swipeUp()
+  readOlder(app)
+  readOlder(app)
   try await advance()
   let reply=text(app,"Streaming reply")
   XCTAssertTrue(reply.waitForExistence(timeout:8))
   XCTAssertFalse(reply.isHittable,"a new response should not pull the reader away")
-  transcript.swipeUp(velocity:.slow)
+  dragTowardEnd(app)
   let jump=app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   jump.tap()
@@ -361,12 +384,12 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   try await control("long")
   let app=openChat()
-  let transcript=app.scrollViews["chatTranscript"]
-  transcript.swipeUp()
+  readOlder(app)
+  readOlder(app)
   try await advance()
   let reply=text(app,"Streaming reply")
   XCTAssertTrue(reply.waitForExistence(timeout:8))
-  transcript.swipeUp(velocity:.slow)
+  dragTowardEnd(app)
   let jump=app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   jump.tap()
@@ -382,33 +405,26 @@ final class ScrollTests: XCTestCase {
   XCTAssertEqual(reply.frame.maxY,endY,accuracy:12,"The growing reply stays pinned to the bottom")
  }
 
- @MainActor func testOpenFinishedReplyBeforeFiles() async throws {
+ @MainActor func testOpenAtBottomIncludesTrailingFiles() async throws {
   try await control("reset")
   try await control("finished")
   let app=openChat()
-  let first=text(app,"The report is ready.")
-  XCTAssertTrue(first.waitForExistence(timeout:8))
+  let notice=text(app,"Saved to the project")
+  XCTAssertTrue(notice.waitForExistence(timeout:8))
   try await Task.sleep(for:.seconds(1.6))
   capture("open-finished-reply",app)
-  assertStartsAtTop(app,first)
+  XCTAssertTrue(notice.isHittable)
   XCTAssertTrue(text(app,"Report preview").isHittable)
-  XCTAssertTrue(text(app,"Saved to the project").isHittable)
-  // iOS reports rows under the translucent header as hittable. Check
-  // the actual visible boundary, then reveal the prompt with a drag.
-  let transcript=app.scrollViews["chatTranscript"]
-  let top=max(app.navigationBars.firstMatch.frame.maxY,transcript.frame.minY)
-  let prompt=text(app,"Finish the report")
-  XCTAssertLessThanOrEqual(prompt.frame.maxY,top)
-  transcript.swipeDown()
-  XCTAssertGreaterThan(prompt.frame.minY,top)
-  XCTAssertTrue(prompt.isHittable)
+  XCTAssertTrue(text(app,"Finish the report").isHittable)
+  XCTAssertTrue(app.buttons["Queued draft"].exists)
+  XCTAssertFalse(app.staticTexts["latest-response"].exists)
  }
  @MainActor func testTwoTurnsAndEarlier() async throws {
   try await control("reset")
   let app=openChat()
   try await Task.sleep(for:.seconds(1.7))
   capture("open-short-answer",app)
-  assertStartsAtTop(app,text(app,"Answer 30"))
+  assertAtBottom(app,text(app,"Answer 30"))
   XCTAssertTrue(text(app,"Question 29").exists)
   XCTAssertFalse(text(app,"Answer 28").exists)
   let load=app.buttons["load-earlier-messages"]
@@ -422,7 +438,7 @@ final class ScrollTests: XCTestCase {
   let reopened=openChat()
   try await Task.sleep(for:.seconds(1.5))
   XCTAssertFalse(text(reopened,"Answer 28").exists)
-  assertStartsAtTop(reopened,text(reopened,"Answer 30"))
+  assertAtBottom(reopened,text(reopened,"Answer 30"))
  }
  /// Opening a chat and scrolling up straight away, while it still pins the newest message, once
  /// froze the app in a LazyVStack layout loop (3 in 3 runs of this test). Several times over.

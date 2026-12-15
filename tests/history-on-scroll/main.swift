@@ -112,15 +112,6 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     ]
     check(slicedSession.allTurns.map(\.id) == [realPrompt1.id, realPrompt2.id], "allTurns combines earlier daemon turns and live slice without fake turns")
 
-    let result = DisplayItem(kind: .assistant, text: "The final reply")
-    let completed = [DisplayItem(kind: .user, text: "Generate"),
-                     DisplayItem(kind: .assistant, text: "Checking", phase: .commentary),
-                     result, DisplayItem(kind: .image), DisplayItem(kind: .notice, text: "Saved"),
-                     DisplayItem(kind: .user, text: "Queued", queued: true)]
-    check(TranscriptPaging.finalReplyID(in: completed) == result.id, "files, notices and queued drafts stay below the answer")
-    check(TranscriptPaging.finalReplyID(in: completed + [DisplayItem(kind: .user, text: "New prompt"),
-          DisplayItem(kind: .assistant, text: "Starting", phase: .commentary)]) == nil, "an unfinished turn cannot target a previous reply")
-
     func captureHistory(_ window: NSWindow, suffix: String = "") async throws {
         if #available(macOS 14.4, *), let path = ProcessInfo.processInfo.environment["HISTORY_CAPTURE"] {
             let target = try await SCShareableContent.currentProcess.windows.first { $0.windowID == CGWindowID(window.windowNumber) }!
@@ -153,14 +144,12 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     }
     try await Task.sleep(for:.seconds(1.5))
     guard let scroll=find(host) else { check(false,"transcript scroll view found"); exit(1) }
-    // A short answer fills the remaining viewport. Exclude that flexible
-    // space when checking for unrequested history while the composer sizes.
+    // The initial page must not grow on its own while the composer sizes.
     let initialRange=scroll.documentView!.frame.height-scroll.contentView.bounds.height
     try await Task.sleep(for:.seconds(1))
     let opened=scroll.documentView!.frame.height
     check(abs(opened-scroll.contentView.bounds.height-initialRange)<1,"history doesn't grow on its own after opening (\(Int(opened)) pt)")
     try await captureHistory(window, suffix: "-reply")
-    let shortTop = scroll.contentView.bounds.minY
     var tall = long
     tall.id = UUID()
     tall.items[tall.items.count - 2].text += String(repeating: "\n\nMore of the answer.", count: 40)
@@ -175,9 +164,9 @@ func check(_ ok:Bool,_ what:String) { print((ok ? "PASS " : "FAIL ")+what); if !
     tallSession.transcriptLoaded = true
     try await Task.sleep(for:.seconds(1))
     let tallScroll = find(tallHost)!
-    let tallTop = tallScroll.contentView.bounds.minY
-    check(shortTop > 40 && abs(shortTop - tallTop) < 4 && tallScroll.documentView!.frame.height > tallScroll.contentView.bounds.maxY + 100,
-          "short and delayed long replies start at the same line (\(shortTop), \(tallTop)) with more below")
+    let tallEnd = tallScroll.documentView!.frame.height
+    check(tallEnd > opened + 500 && abs(tallEnd - tallScroll.contentView.bounds.maxY) < 4,
+          "delayed long reply opens at the bottom including the trailing notice")
     try await captureHistory(tallWindow, suffix: "-long-reply")
     tallWindow.orderOut(nil)
     let atBottom=scroll.contentView.bounds.maxY >= scroll.documentView!.frame.height-44
