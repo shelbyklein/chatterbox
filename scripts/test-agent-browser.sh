@@ -472,5 +472,65 @@ rm -f "$CHATTERBOX_BROWSER_DIR/state.json"
 STATUS_NO_STATE=$(bin/agent-browser status)
 echo "$STATUS_NO_STATE" | grep -q '"mode": "headless"' || { echo "FAIL: mode detection without state.json did not detect headless: $STATUS_NO_STATE" >&2; exit 1; }
 
+if [[ "$(uname -s)" == Darwin ]]; then
+  echo "14. Closing only the last Chrome window returns the isolated browser to headless..."
+  bin/agent-browser show "$BASE_URL/session-login" >/dev/null
+  BEFORE_CLOSE=$(bin/agent-browser open "$BASE_URL/session-check")
+  echo "$BEFORE_CLOSE" | grep -q 'Session Still Alive' || { echo "FAIL: fixture login before close: $BEFORE_CLOSE" >&2; exit 1; }
+  "$NODE_BIN" --input-type=module <<'NODE'
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setTimeout as wait } from 'node:timers/promises';
+import { once } from 'node:events';
+
+const state = () => JSON.parse(readFileSync(process.env.CHATTERBOX_BROWSER_DIR + '/state.json'));
+const url = 'http://127.0.0.1:' + process.env.CHATTERBOX_BROWSER_PORT;
+const initial = state();
+assert.equal(initial.mode, 'visible');
+const version = await fetch(url + '/json/version').then(r => r.json());
+const ws = new WebSocket(version.webSocketDebuggerUrl);
+await once(ws, 'open');
+let id = 0;
+async function send(method, params) {
+  ws.send(JSON.stringify({ id: ++id, method, params }));
+  const [event] = await once(ws, 'message', { signal: AbortSignal.timeout(5000) });
+  const reply = JSON.parse(event.data);
+  assert.equal(reply.id, id);
+  assert.ifError(reply.error);
+  return reply.result;
+}
+const pages = async () => (await fetch(url + '/json/list').then(r => r.json())).filter(t => t.type === 'page');
+const [original] = await pages();
+const newWindow = () => send('Target.createTarget', { url: 'about:blank', newWindow: true });
+const second = await newWindow();
+await send('Target.closeTarget', { targetId: original.id });
+await wait(1300);
+assert.deepEqual(state(), initial, 'closing one of two windows switched modes');
+assert.deepEqual((await pages()).map(p => p.id), [second.targetId]);
+await send('Target.closeTarget', second);
+const replacement = await newWindow();
+await wait(1300);
+assert.deepEqual(state(), initial, 'a replacement window must stay open');
+await send('Target.closeTarget', replacement);
+ws.close();
+for (let i = 0; i < 100; i++) {
+  await wait(150);
+  const current = (() => { try { return state(); } catch { return null; } })();
+  if (current?.mode === 'headless' && current.pid !== initial.pid) break;
+}
+assert.equal(state().mode, 'headless');
+assert.notEqual(state().pid, initial.pid);
+assert.deepEqual((await pages()).map(p => p.url), ['about:blank'], 'closed pages must stay closed');
+NODE
+  AUTO_OUT=$(bin/agent-browser open "$BASE_URL/session-check")
+  echo "$AUTO_OUT" | grep -q 'Session Still Alive' || { echo "FAIL: lost the session on automatic return: $AUTO_OUT" >&2; exit 1; }
+  [[ ! -e "$CHATTERBOX_BROWSER_DIR/session-cookies.json" ]] || { echo "FAIL: leftover cookie snapshot" >&2; exit 1; }
+  echo "15. Explicitly stopping visible Chrome keeps it stopped..."
+  bin/agent-browser show >/dev/null
+  bin/agent-browser stop >/dev/null
+  sleep 1
+  bin/agent-browser status | grep -q '"mode": "stopped"' || { echo "FAIL: explicit stop restarted Chrome" >&2; exit 1; }
+fi
+
 kill "$SERVER_PID" 2>/dev/null || true
 echo "PASS: all agent-browser end-to-end checks passed."

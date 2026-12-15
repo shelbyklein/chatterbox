@@ -718,6 +718,84 @@ async function clearSeededSessionStorageScript(pageCdp, identifier) {
 // Chrome Process Lifecycle
 // ---------------------------------------------------------------------------
 
+// Closing the last window on macOS leaves Chrome running without any pages.
+// Watch only the visible instance we launched, even after the CLI or viewer exits.
+function watchVisibleWindow(pid, browserWS) {
+  const watcher = spawn(process.execPath, [__filename, '_watch-visible', String(pid), browserWS], {
+    detached: true,
+    stdio: 'ignore',
+    cwd: BROWSER_ROOT,
+    // Do not keep agent credentials or a chat binding in the background helper.
+    env: {
+      HOME: os.homedir(), PATH: process.env.PATH,
+      CHATTERBOX_BROWSER_DIR: BROWSER_ROOT, CHATTERBOX_BROWSER_PORT: String(CDP_PORT),
+      CHATTERBOX_CHROME_BIN: process.env.CHATTERBOX_CHROME_BIN,
+    },
+  });
+  watcher.unref();
+}
+
+function ownsVisibleBrowser(pid) {
+  const state = readJsonSafe(STATE_FILE, {});
+  return state.mode === 'visible' && state.pid === pid && state.port === CDP_PORT &&
+    state.profileDir === PROFILE_DIR;
+}
+
+async function watchUntilClosed(pid, browserWS) {
+  if (!browserWS || !ownsVisibleBrowser(pid) || !isPidAlive(pid) ||
+      (await getBrowserVersion())?.webSocketDebuggerUrl !== browserWS) return;
+  const cdp = await new CDPClient(browserWS).connect(3000);
+  const pages = new Set();
+  let timer;
+  // Closing a native window can unload Chrome's default context before the
+  // last target-destroyed event arrives. Keep a session-only fallback in
+  // memory on page changes. A successful empty read also clears it on logout.
+  let sessionCookies = [];
+  async function refreshCookies() {
+    try {
+      const { cookies } = await cdp.send('Storage.getCookies', {}, 3000);
+      sessionCookies = cookies.filter(isSessionCookie);
+    } catch { /* The profile may already have unloaded. */ }
+  }
+  function checkEmpty() {
+    clearTimeout(timer);
+    if (pages.size) return;
+    // Start the final read immediately, but allow time for a replacement tab.
+    const pending = refreshCookies();
+    timer = setTimeout(() => returnToHeadless(pending).catch(() => {}), 750);
+  }
+  async function returnToHeadless(pending) {
+    await pending;
+    if (pages.size || !ownsVisibleBrowser(pid) || cdp.ws?.readyState !== WebSocket.OPEN) return;
+    // Recheck on the original socket after gathering cookies. Never force-quit
+    // Chrome or reopen a URL the user deliberately closed.
+    const { targetInfos } = await cdp.send('Target.getTargets', {}, 3000);
+    if (pages.size || targetInfos.some(t => t.type === 'page') || !ownsVisibleBrowser(pid)) return;
+    try { await cdp.send('Browser.close', {}, 3000); } catch { /* Chrome can close the socket first. */ }
+    const deadline = Date.now() + 6000;
+    while (isPidAlive(pid) && Date.now() < deadline) await sleep(150);
+    if (isPidAlive(pid) || !ownsVisibleBrowser(pid)) return;
+    try { fs.unlinkSync(SESSION_TABS_FILE); } catch {}
+    await ensureBrowser({ carriedSessionCookies: sessionCookies });
+  }
+  cdp.on('Target.targetCreated', ({ targetInfo }) => {
+    if (targetInfo.type === 'page') {
+      pages.add(targetInfo.targetId);
+      clearTimeout(timer);
+      void refreshCookies();
+    }
+  });
+  cdp.on('Target.targetInfoChanged', ({ targetInfo }) => {
+    if (pages.has(targetInfo.targetId)) void refreshCookies();
+  });
+  cdp.on('Target.targetDestroyed', ({ targetId }) => {
+    if (pages.delete(targetId)) checkEmpty();
+  });
+  cdp.ws.addEventListener('close', () => clearTimeout(timer));
+  await cdp.send('Target.setDiscoverTargets', { discover: true, filter: [{ type: 'page' }] });
+  checkEmpty(); // The window could already have closed while this process started.
+}
+
 async function stopBrowser() {
   const version = await getBrowserVersion();
   const state = readJsonSafe(STATE_FILE, {});
@@ -797,10 +875,9 @@ async function stopBrowser() {
   return { stopped: true, profileDir: PROFILE_DIR, sessionCookies: capturedSessionCookies };
 }
 
-async function ensureBrowser({ visible = false, forceMode = false, initialUrl = null } = {}) {
+async function ensureBrowser({ visible = false, forceMode = false, initialUrl = null, carriedSessionCookies = null } = {}) {
   const existing = await getBrowserVersion();
   const state = readJsonSafe(STATE_FILE, {});
-  let carriedSessionCookies = null;
 
   if (existing) {
     const currentMode = detectCurrentMode(existing, state);
@@ -889,14 +966,6 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
     throw new Error(`Chrome started (pid ${child.pid}) but CDP did not respond on http://${CDP_HOST}:${CDP_PORT} within 15s.`);
   }
 
-  writeJsonAtomic(STATE_FILE, {
-    pid: child.pid,
-    port: CDP_PORT,
-    mode: visible ? 'visible' : 'headless',
-    profileDir: PROFILE_DIR,
-    startedAt: new Date().toISOString(),
-  });
-
   // Set default download directory and restore any carried-over session-only cookies
   try {
     const bcdp = await new CDPClient(version.webSocketDebuggerUrl).connect(3000);
@@ -919,6 +988,17 @@ async function ensureBrowser({ visible = false, forceMode = false, initialUrl = 
   } catch {
     // non-fatal
   }
+
+  // Consumers treat the new pid as ready to navigate, including during automatic return.
+  writeJsonAtomic(STATE_FILE, {
+    pid: child.pid,
+    port: CDP_PORT,
+    mode: visible ? 'visible' : 'headless',
+    profileDir: PROFILE_DIR,
+    startedAt: new Date().toISOString(),
+  });
+
+  if (visible && process.platform === 'darwin') watchVisibleWindow(child.pid, version.webSocketDebuggerUrl);
 
   if (deferInitialNav) {
     try {
@@ -2783,6 +2863,10 @@ async function main() {
   }
   if (cmd === 'mcp') {
     runMcpServer();
+    return;
+  }
+  if (cmd === '_watch-visible') {
+    await watchUntilClosed(Number(positionals[1]), positionals[2]);
     return;
   }
   // Internal helper for tests
