@@ -4523,6 +4523,42 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(annotateBtn.waitForNonExistence(timeout:5), "tapping remove dismisses the attachment chip")
   XCTAssertTrue(meter.waitForNonExistence(timeout: 4), "removing the last file hides the meter")
  }
+ /// Gemini chats show a 24 MB inline media meter and a red Fork banner when full; non-Gemini
+ /// chats hide both, and tapping Fork opens a fresh Gemini session starting at 0 / 24 MB.
+ @MainActor func testGeminiMediaMeterAndFork() async throws {
+  try await fixture("reset")
+  // First verify a Claude chat never shows the Gemini media meter or banner.
+  let app = openAttachmentChat()
+  XCTAssertTrue(field("messageComposer", app).waitForExistence(timeout: 10))
+  XCTAssertFalse(app.buttons["gemini-media-status"].exists, "Claude chats hide the Gemini media meter")
+  XCTAssertFalse(app.descendants(matching: .any)["gemini-media-full-banner"].exists, "Claude chats hide the Gemini full banner")
+  app.terminate()
+
+  // Now open a Gemini chat that has hit its 24 MB inline media limit.
+  try await fixture("gemini-media", body: ["bytes": 25_165_824, "exceeded": true, "canFork": true])
+  let geminiApp = XCUIApplication()
+  geminiApp.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
+  geminiApp.launchArguments += ["-deskIntroduced", "YES", "-mobileChatListPage", "chats"]
+  geminiApp.launch()
+  let loose = geminiApp.buttons["chat-" + uuid("Loose chat")]
+  XCTAssertTrue(loose.waitForExistence(timeout: 15))
+  loose.tap()
+
+  let meter = geminiApp.buttons["gemini-media-status"]
+  let banner = geminiApp.descendants(matching: .any)["gemini-media-full-banner"].firstMatch
+  let forkBtn = geminiApp.buttons["gemini-media-fork"]
+  XCTAssertTrue(meter.waitForExistence(timeout: 10), "Gemini chat shows the media meter")
+  XCTAssertTrue(meter.label.contains("24 / 24 MB"), "meter shows 24 / 24 MB: \(meter.label)")
+  XCTAssertTrue(banner.waitForExistence(timeout: 5), "full Gemini chat shows the red banner")
+  XCTAssertTrue(forkBtn.waitForExistence(timeout: 5), "full banner offers a Fork button")
+  capture("gemini-media-full", geminiApp)
+
+  forkBtn.tap()
+  XCTAssertTrue(banner.waitForNonExistence(timeout: 10), "forked session clears the full banner")
+  XCTAssertTrue(meter.waitForExistence(timeout: 5), "forked Gemini session keeps the media meter")
+  XCTAssertTrue(meter.label.contains("0 / 24 MB"), "forked session resets media usage to 0 / 24 MB: \(meter.label)")
+  capture("gemini-media-forked", geminiApp)
+ }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
  }

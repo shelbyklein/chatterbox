@@ -162,6 +162,7 @@ SEND_NEXT={}
 # /test/tall-question: Tracker Trapper asks three questions at once (the question card's height).
 TALL_QUESTION=False
 ASYNC={}
+GEMINI_MEDIA={}
 RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
 PRESSURE=None
 def pressure(level):
@@ -248,7 +249,7 @@ def reset():
  automations_reset()
  global PINNED
  PINNED[:]=['Loose chat','SDHQ']
- SENT.clear();QUEUED.clear();SEND_NEXT.clear();UPLOADS.clear()
+ SENT.clear();QUEUED.clear();SEND_NEXT.clear();UPLOADS.clear();GEMINI_MEDIA.clear()
  global TALL_QUESTION
  TALL_QUESTION=False
  global RUNNING,REMOVED,ACTIVITY,READS,STARTED,FAIL,MUTATIONS,RENAMES,PROMOTIONS,BRIEFS,LIST_DELAY
@@ -269,6 +270,7 @@ def summary(name,line,branch=None,waiting=False):
  if name in RUNNING:s['isRunning']=True;s['turnStartedAt']=STARTED
  # Pinned on the Mac, in this order.
  if name in PINNED:s['pinnedRank']=PINNED.index(name)
+ if GEMINI_MEDIA and name=='Loose chat':s['backend']='gemini'
  return s
 PINNED=['Loose chat','SDHQ']
 SIDECHAT=False;ABOUT=False;HUB_SPACES=False
@@ -358,6 +360,15 @@ def detail(id):
  presets=[{'id':cid('preset-'+t),'title':t,'backend':b,'isActive':t=='Opus','provider':b,'summary':m} for t,b,m in [('Sol','codex','Codex · GPT-6.1-Sol · Low'),('Opus','claude','Claude · Opus 5.5 · Medium'),('Fable','claude','Claude · Fable 5.1'),('Maestro','codex','Codex · GPT-6-Luna')]]
  options={'backend':'claude','model':'opus','effort':'medium','mode':'bypassPermissions','claudeModels':[{'id':'opus','name':'Opus 5.5','detail':'Best for everyday, complex tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'fable','name':'Fable 5.1','detail':'Most capable for your hardest and longest-running tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'sonnet','name':'Sonnet 5','detail':'Efficient for routine tasks','efforts':['low','medium','high'],'defaultEffort':'medium'},{'id':'haiku','name':'Haiku 5','detail':'Fastest for quick answers','efforts':[],'defaultEffort':None}],'codexModels':[{'id':'gpt-6.1-sol','name':'GPT-6.1-Sol','detail':'','efforts':['low','medium','high'],'defaultEffort':'medium'}],'modes':[{'id':'auto','title':'Auto','detail':'Claude handles permission decisions','systemImage':'wand.and.stars','isUnrestricted':False},{'id':'default','title':'Manual','detail':'Always ask before making changes','systemImage':'hand.raised','isUnrestricted':False},{'id':'acceptEdits','title':'Accept edits','detail':'Automatically accept all file edits','systemImage':'pencil','isUnrestricted':False},{'id':'plan','title':'Plan','detail':'Create a plan before making changes','systemImage':'list.bullet.clipboard','isUnrestricted':False},{'id':'bypassPermissions','title':'Bypass permissions','detail':'Accepts all permissions','systemImage':'exclamationmark.shield','isUnrestricted':True}],'presets':[],'openModels':[{'id':'qwen3.5:9b','name':'qwen3.5:9b','detail':'On Shelby-PC','efforts':[]}]}
  d={'revision':1,'summary':s,'settings':'Claude · Opus','items':items,'earlierCount':0,'options':options}
+ if GEMINI_MEDIA and s['title']=='Loose chat':
+  s['backend']='gemini'
+  d['settings']='Gemini · Gemini 3.1 Pro · High'
+  d['options']['backend']='gemini'
+  d['options']['model']='gemini-3.1-pro'
+  d['contextFraction']=0.42
+  d['canFork']=GEMINI_MEDIA.get('canFork',True)
+  d['geminiMediaBytes']=GEMINI_MEDIA.get('bytes',0)
+  if GEMINI_MEDIA.get('exceeded'):d['geminiMediaExceeded']=True
  if ASYNC and s['title']=='Chatterbox':
   q=dict(id='call-dev-0',header='',question='Which devices should open finished threads at the response?',options=[dict(label=l,detail='') for l in ['Both Mac and iPhone/Duo','iPhone/Duo only','Mac only']],multiSelect=False,isSecret=False)
   d['items']=[dict(id=cid('async-start'),kind='user',text='Change the scroll position.',isStreaming=False,isCommentary=False,isPending=False,attachments=[],isQueued=False),
@@ -510,6 +521,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/async-question':
    ASYNC.update(state=body.get('state','open'),revision=86,posts=0)
    return self.reply({'ok':True})
+  if self.path=='/test/gemini-media':
+   GEMINI_MEDIA.clear();GEMINI_MEDIA.update(body)
+   return self.reply({'ok':True})
+  if self.path.startswith('/v1/chats/') and self.path.endswith('/fork'):
+   fid=cid('Loose chat fork')
+   orig=detail(self.path.split('/')[3].lower())
+   orig['summary']=dict(orig['summary'],id=fid,title=orig['summary']['title']+' (fork)')
+   orig['geminiMediaBytes']=0
+   orig.pop('geminiMediaExceeded',None)
+   orig['canFork']=True
+   WIDGET_DETAILS[fid]=orig
+   MUTATIONS.append('fork')
+   return self.reply(orig)
   if self.path.lower()=='/v1/chats/'+cid('Chatterbox')+'/answers/'+cid('async-question'):
    ASYNC.update(state='answered' if body.get('answers') else 'dismissed',answers=body.get('answers'),posts=ASYNC['posts']+1,revision=ASYNC['revision']+1)
    return self.reply(detail(cid('Chatterbox')))

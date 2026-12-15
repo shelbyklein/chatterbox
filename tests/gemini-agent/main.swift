@@ -282,32 +282,57 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               "stdio MCP server carries command, args and env array")
     try ToolScopes.save([:])
 
-    // Pictures go as image blocks.
+    // Pictures go as image blocks, and Gemini tracks cumulative inline media against its 24 MB budget.
     let png = root.appendingPathComponent("dot.png")
     let image = NSImage(size: NSSize(width: 2, height: 2)); image.lockFocus(); NSColor.red.drawSwatch(in: NSRect(x: 0, y: 0, width: 2, height: 2)); image.unlockFocus()
-    try NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: png)
+    let pngData = NSBitmapImageRep(data: image.tiffRepresentation!)!.representation(using: .png, properties: [:])!
+    try pngData.write(to: png)
+    let mediaBefore = chat.geminiMediaBudget?.bytes ?? -1
+    try check(mediaBefore == 0, "a Gemini chat starts at 0 bytes of inline media")
     chat.send("What's this?", attachments: [Attachment(name: "dot.png", path: png.path, mediaType: "image/png", kind: .image)])
     try await wait("the picture's reply") { !chat.isRunning && requests().last { $0["method"]?.string == "session/prompt" }.map { ($0["params"]?["prompt"]?.array ?? []).contains { $0["type"]?.string == "image" } } == true }
     let block = (requests().last { $0["method"]?.string == "session/prompt" }?["params"]?["prompt"]?.array ?? []).first { $0["type"]?.string == "image" }
     try check(block?["mimeType"]?.string == "image/png" && (block?["data"]?.string?.isEmpty == false), "a picture goes as an image block")
+    try check(chat.geminiMediaBudget?.bytes == pngData.count && chat.geminiMediaBudget?.isFull == false,
+              "sending an image adds its byte size to Gemini's inline media budget")
+    let geminiDetail = CompanionMapper.detail(chat, model: AppModel())
+    try check(geminiDetail.geminiMediaBytes == pngData.count && geminiDetail.geminiMediaExceeded == nil,
+              "CompanionMapper.detail reports Gemini inline media usage")
+    // Non-Gemini chats never expose a Gemini media budget.
+    let claudeChat = ChatSession(record: ConversationRecord(title: "Claude only", model: "opus", effort: "", personality: .neutral))
+    try check(claudeChat.geminiMediaBudget == nil && CompanionMapper.detail(claudeChat, model: AppModel()).geminiMediaBytes == nil,
+              "Claude chats do not report a Gemini media budget")
+    // Receiving agy's inline media budget error marks the session full and suggests forking.
+    chat.noteGeminiError("agent executor error: resolving message[238] media: mediaresolve: request inline media budget exceeded: request media exceeds limit 25165824 gemini")
+    try check(chat.geminiMediaBudget?.isFull == true && chat.record.gemini?.mediaBudgetExceeded == true,
+              "inline media budget error marks the Gemini session full")
+    try check(chat.items.last { $0.kind == .notice }?.text.contains("Fork") == true,
+              "inline media budget error posts a notice recommending Fork")
+    let fullDetail = CompanionMapper.detail(chat, model: AppModel())
+    try check(fullDetail.geminiMediaExceeded == true && (fullDetail.geminiMediaBytes ?? 0) >= GeminiMediaBudget.limit,
+              "CompanionMapper.detail marks a full Gemini session as exceeded")
 
     // Forking a Gemini chat clears the fork's session so it never shares agy memory with the original.
     let forkModel = AppModel()
     var origRec = ConversationRecord(title: "Magazine", model: "opus", effort: "", personality: .neutral)
     origRec.activeBackend = .gemini
-    origRec.gemini = GeminiSettings(sessionId: "shared-mag-session", model: "gemini-4-neon", effort: "high", mode: "bypass")
+    origRec.gemini = GeminiSettings(sessionId: "shared-mag-session", model: "gemini-4-neon", effort: "high", mode: "bypass",
+                                    inlineMediaBytes: GeminiMediaBudget.limit, mediaBudgetExceeded: true)
     origRec.geminiHost = HostLink(processID: "gemini-orig-proc", offset: 42, running: false)
     let firstMsg = DisplayItem(kind: .user, text: "V6 magazine edits")
     origRec.items = [firstMsg, DisplayItem(kind: .assistant, text: "All V6 magazine edits are done.", phase: .final)]
     origRec.geminiSeenThrough = firstMsg.id
     let origSession = forkModel.insertSession(origRec)
+    try check(origSession.geminiMediaBudget?.isFull == true, "original Gemini session starts full before fork")
     let forked = forkModel.fork(origSession)!
     try check(forked.record.gemini?.sessionId == nil && forked.record.geminiHost == nil && forked.record.geminiSeenThrough == nil,
               "forking a Gemini chat clears its sessionId, host link and seen marker")
+    try check(forked.record.gemini?.inlineMediaBytes == nil && forked.record.gemini?.mediaBudgetExceeded == nil && forked.geminiMediaBudget?.bytes == 0 && forked.geminiMediaBudget?.isFull == false,
+              "forking resets the fork's Gemini inline media budget to 0")
     try check(forked.record.gemini?.model == "gemini-4-neon" && forked.record.gemini?.effort == "high" && forked.record.gemini?.mode == "bypass",
               "forking preserves Gemini model, effort and mode")
-    try check(origSession.record.gemini?.sessionId == "shared-mag-session",
-              "forking leaves the original chat's Gemini session untouched")
+    try check(origSession.record.gemini?.sessionId == "shared-mag-session" && origSession.geminiMediaBudget?.isFull == true,
+              "forking leaves the original chat's Gemini session and media budget untouched")
     forked.send("Now design the cover")
     try await wait("forked chat reply") { !forked.isRunning && forked.record.gemini?.sessionId?.hasPrefix("fake-session-") == true }
     let forkPrompt = requests().last { $0["method"]?.string == "session/prompt" }
