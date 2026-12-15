@@ -4,7 +4,7 @@ import SwiftUI
 // The Mac's queued card (Shelby, 2026-12-08 & 2026-12-09): the header holds only the count,
 // Auto-resume and Send All; each prompt has a red trashcan delete button on the far left,
 // first-line text centered with the 26pt icon row, images in a compact horizontal row below,
-// and top-right actions (Send Next, Edit, model-colored Send). Renders and saves pictures.
+// and top-right actions (Edit, Send Next, model-colored Send). Renders and saves pictures.
 
 var failures = 0
 func check(_ ok: Bool, _ what: String) { print((ok ? "PASS: " : "FAIL: ") + what); if !ok { failures += 1 } }
