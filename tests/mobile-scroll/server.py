@@ -15,7 +15,7 @@ PORTRAIT=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('!IIBBBBB',320,960,8,2,0
 send_gate=threading.Event(); send_gate.set()
 def item(key,kind,text,streaming=False):
  return dict(id=str(uuid.uuid5(uuid.NAMESPACE_URL,'scroll:'+key)),kind=kind,text=text,isStreaming=streaming,isCommentary=False,isPending=False,attachments=[],isQueued=False)
-def summary():return {'id':CHAT,'title':'Long chat','project':'Long chat','backend':'claude','isRunning':streamed>0,'isWaitingOnYou':any(i['isPending'] for i in extra),'updatedAt':'2026-10-02T00:00:00Z'}
+def summary():return {'id':CHAT,'title':'Long chat','project':'Long chat','backend':'claude','isRunning':streamed>0 or any(i.get('toolState')=='running' for i in extra),'isWaitingOnYou':any(i['isPending'] for i in extra),'updatedAt':'2026-10-02T00:00:00Z'}
 def items():
  out=[]
  for n in range(1,31):
@@ -51,6 +51,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
           item('more','assistant','The next steps are below.\n\n'+'\n\n'.join('Review the layout and typography. '*5 for _ in range(8))),
           dict(item('final','assistant','End of this answer.'),workedSeconds=80),
           dict(item('queue','user','Queued draft'),isQueued=True)]
+   revision+=1;return self.reply({})
+  if self.path=='/test/working':
+   extra=[item('working-prompt','user','Review the report'),
+          dict(item('tool','tool','Read report'),toolState='running'),
+          dict(item('progress','assistant','Checking the report pages'),isCommentary=True)]
    revision+=1;return self.reply({})
   if self.path=='/test/live':
    streamed=1

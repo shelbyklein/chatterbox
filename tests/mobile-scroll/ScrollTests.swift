@@ -413,6 +413,55 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(text(app,"Start of the long reply").isHittable)
  }
 
+ @MainActor func testArrowInsideLongStream() async throws {
+  try await control("reset")
+  try await control("long")
+  for _ in 0..<28 { try await advance() }
+  let app = openChat()
+  let reply = text(app, "Streaming reply")
+  XCTAssertTrue(reply.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.5))
+  let bottomY = reply.frame.maxY
+  XCTAssertLessThan(bottomY, composer(app).frame.minY)
+  revealJump(app)
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertGreaterThan(reply.frame.maxY, bottomY + 100)
+  capture("working-before-jump", app)
+  jump.tap()
+  try await Task.sleep(for: .seconds(1.2))
+  capture("working-after-jump", app)
+  XCTAssertEqual(reply.frame.maxY, bottomY, accuracy: 12, "One tap inside a running reply should reach its last line")
+  XCTAssertFalse(jump.exists)
+  let original = reply.label
+  for _ in 0..<3 { try await advance() }
+  try await Task.sleep(for: .seconds(2.5))
+  XCTAssertNotEqual(reply.label, original)
+  XCTAssertEqual(reply.frame.maxY, bottomY, accuracy: 12, "Keep the next update in view")
+  capture("working-following", app)
+ }
+
+ @MainActor func testJumpDuringToolWork() async throws {
+  try await control("reset")
+  try await control("long")
+  try await control("working")
+  let app = openChat()
+  let progress = text(app, "Checking the report pages")
+  XCTAssertTrue(progress.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.5))
+  let endY = progress.frame.maxY
+  revealJump(app)
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertEqual(jump.label, "Scroll to bottom")
+  jump.tap()
+  try await Task.sleep(for: .seconds(1.2))
+  XCTAssertTrue(progress.isHittable)
+  XCTAssertEqual(progress.frame.maxY, endY, accuracy: 12)
+  XCTAssertFalse(jump.exists)
+  capture("jump-to-progress", app)
+ }
+
  @MainActor func testJumpToStreamingReply() async throws {
   try await control("reset")
   try await control("long")
@@ -422,33 +471,11 @@ final class ScrollTests: XCTestCase {
   try await advance()
   let reply=text(app,"Streaming reply")
   XCTAssertTrue(reply.waitForExistence(timeout:8))
-  XCTAssertFalse(reply.isHittable,"a new response should not pull the reader away")
+  XCTAssertFalse(reply.isHittable, "A new reply must not pull the reader down before the tap")
   dragTowardEnd(app)
   let jump=app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout:3))
-  jump.tap()
-  XCTAssertEqual(jump.label,"Scroll to bottom")
-  assertJumpAtTop(app,reply)
-  try await advance()
-  try await Task.sleep(for:.seconds(2))
-  XCTAssertTrue(jump.waitForNonExistence(timeout:4))
-  assertJumpAtTop(app,reply)
-  capture("jump-to-stream",app)
- }
-
- @MainActor func testSecondTapFollowsStreamingReply() async throws {
-  try await control("reset")
-  try await control("long")
-  let app=openChat()
-  readOlder(app)
-  readOlder(app)
-  try await advance()
-  let reply=text(app,"Streaming reply")
-  XCTAssertTrue(reply.waitForExistence(timeout:8))
-  dragTowardEnd(app)
-  let jump=app.buttons["scroll-to-bottom"]
-  XCTAssertTrue(jump.waitForExistence(timeout:3))
-  jump.tap()
+  XCTAssertEqual(jump.label, "Scroll to bottom")
   jump.tap()
   XCTAssertTrue(jump.waitForNonExistence(timeout:3))
   try await Task.sleep(for:.seconds(1.3))
