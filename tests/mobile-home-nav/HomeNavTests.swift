@@ -50,15 +50,39 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.navigationBars["Website guide"].waitForExistence(timeout:6))
   app.buttons["Done"].firstMatch.tap()
   compose.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:6))
-  let space = app.buttons["new-chat-space"].firstMatch
-  XCTAssertTrue(space.waitForExistence(timeout:6))
-  XCTAssertTrue(space.label.contains("playcase.gg") || (space.value as? String) == "playcase.gg")
+  let prompt = app.alerts["New Chat"]
+  XCTAssertTrue(prompt.waitForExistence(timeout:5))
+  prompt.textFields.firstMatch.typeText("Website changes")
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:8))
+  let created = try await fixture("created", method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["spaceFolder"] as? String,"/Users/fixture/playcase.gg")
+  XCTAssertEqual((created.first?["hub"] as? String)?.lowercased(),uuid("playcase-hub").lowercased())
+ }
+
+ @MainActor func testNewChatInSelectedSpace() async throws {
+  let app = try await launchSpaceHub()
+  app.buttons["hub-space-Product"].tap()
+  app.buttons["New Chat"].firstMatch.tap()
+  let prompt = app.alerts["New Chat"]
+  XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+  prompt.textFields.firstMatch.typeText("Product plans")
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:8))
+  let created = try await fixture("created", method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["spaceFolder"] as? String,"/Users/fixture/Product")
+  XCTAssertEqual((created.first?["hub"] as? String)?.lowercased(),uuid("playcase-hub").lowercased())
  }
 
  @MainActor func testNewChatHubSpace() async throws {
   let app = try await launchSpaceHub()
   app.buttons["hub-new-thread"].tap()
+  let prompt = app.alerts["New Chat"]
+  XCTAssertTrue(prompt.waitForExistence(timeout:5))
+  prompt.buttons["Cancel"].tap()
+  openChatOptions(app)
   let place = app.buttons["new-chat-place"].firstMatch
   let space = app.buttons["new-chat-space"].firstMatch
   func expectSpace(_ title: String) {
@@ -3793,7 +3817,7 @@ final class HomeNavTests: XCTestCase {
   app.launch()
   XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15))
   tab("Activity",app).tap()
-  app.buttons["New Chat"].firstMatch.tap()
+  openChatOptions(app)
   let high = app.buttons["quick-switch-claude|opus|high"]
   XCTAssertTrue(high.waitForExistence(timeout:8))
   app.buttons["new-chat-model"].tap()
@@ -3838,10 +3862,79 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(updated?["effort"],"medium")
  }
 
+ @MainActor private func openChatOptions(_ app: XCUIApplication) {
+  app.buttons["New Chat"].firstMatch.press(forDuration: 0.8)
+  let options = app.buttons["Chat Options…"].firstMatch
+  XCTAssertTrue(options.waitForExistence(timeout: 5))
+  options.tap()
+ }
+
  @MainActor func testNewChatMessage() async throws {
   try await fixture("reset")
   let app = chatterboxHome()
+  let add = app.buttons["New Chat"].firstMatch
+  let prompt = app.alerts["New Chat"]
+  add.tap()
+  XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+  let name = prompt.textFields.firstMatch
+  let create = prompt.buttons["Create"]
+  XCTAssertFalse(create.isEnabled)
+  XCTAssertFalse(app.navigationBars["New Chat"].exists)
+  XCTAssertFalse(app.buttons["new-chat-model"].exists)
+  name.typeText("   ")
+  XCTAssertFalse(create.isEnabled)
+  name.typeText("Cancelled name")
+  prompt.buttons["Cancel"].tap()
+  XCTAssertTrue(prompt.waitForNonExistence(timeout: 4))
+  add.tap()
+  XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+  XCTAssertFalse(create.isEnabled)
+  name.typeText("  Launch notes  ")
+  XCTAssertTrue(create.isEnabled)
+  capture("new-chat-name",app)
+  let before = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(before.isEmpty)
+  create.tap()
+  let composer = field("messageComposer",app)
+  XCTAssertTrue(composer.waitForExistence(timeout:10))
+  XCTAssertTrue(app.buttons["chat-title"].label.contains("Launch notes"))
+  XCTAssertTrue(app.buttons["chat-model-line"].label.contains("GPT-6.1-Sol"))
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 6))
+  composer.typeText("Unsent draft")
+  XCTAssertEqual(composer.value as? String, "Unsent draft")
+  capture("new-chat-thread",app)
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["title"] as? String, "Launch notes")
+  for key in ["backend","settings","preset","studio","project","hub","desk"] { XCTAssertNil(created.first?[key]) }
+  let sent = try await fixture("sent",method:"GET") as! [String:[String]]
+  XCTAssertTrue(sent.isEmpty)
+  let queries = try await newChatQueries()
+  XCTAssertTrue(queries.isEmpty, "Opening a chat needs no separate options request")
+ }
+
+ @MainActor func testNewChatRetry() async throws {
+  try await fixture("reset")
+  try await fixture("fail",body:["value":true])
+  let app = chatterboxHome()
   app.buttons["New Chat"].firstMatch.tap()
+  let prompt = app.alerts["New Chat"]
+  XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+  prompt.textFields.firstMatch.typeText("Retry notes")
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(prompt.staticTexts.containing(NSPredicate(format:"label CONTAINS %@", "Chat creation failed")).firstMatch.waitForExistence(timeout: 8))
+  XCTAssertEqual(prompt.textFields.firstMatch.value as? String, "Retry notes")
+  try await fixture("fail",body:["value":false])
+  prompt.buttons["Create"].tap()
+  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10))
+  let created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+ }
+
+ @MainActor func testChatOptionsMessage() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  openChatOptions(app)
   let entry = app.textViews["new-chat-message"].firstMatch
   let start = app.buttons["new-chat-start"]
   XCTAssertTrue(start.waitForExistence(timeout: 6))
@@ -3894,11 +3987,11 @@ final class HomeNavTests: XCTestCase {
   title.tap()
   XCTAssertFalse(app.navigationBars["New Chat"].exists)
   newChat.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForExistence(timeout:5))
-  app.buttons["Cancel"].firstMatch.tap()
-  XCTAssertTrue(app.navigationBars["New Chat"].waitForNonExistence(timeout:5))
+  XCTAssertTrue(app.alerts["New Chat"].waitForExistence(timeout:5))
+  app.alerts["New Chat"].buttons["Cancel"].tap()
+  XCTAssertTrue(app.alerts["New Chat"].waitForNonExistence(timeout:5))
   tab("Activity",app).tap()
-  newChat.tap()
+  openChatOptions(app)
   let model = app.buttons["new-chat-model"]
   XCTAssertTrue(model.waitForExistence(timeout:8))
   pickPlace("USA Archery", app)
@@ -3960,7 +4053,7 @@ final class HomeNavTests: XCTestCase {
  @MainActor private func prepareNewProject() async throws -> XCUIApplication {
   try await fixture("reset")
   let app = chatterboxHome()
-  app.buttons["New Chat"].firstMatch.tap()
+  openChatOptions(app)
   pickPlace("New Project…", app)
   XCTAssertTrue(app.navigationBars["New Project"].waitForExistence(timeout:5))
 
@@ -4399,17 +4492,14 @@ final class HomeNavTests: XCTestCase {
    }
    if !wide, app.navigationBars.buttons.element(boundBy:0).exists { app.navigationBars.buttons.element(boundBy:0).tap() }
   }
-  // New Chat: name, agent and model, effort, permissions.
+  // New Chat begins with the name dialog.
   tab("Projects",app).tap()
   if app.buttons["New Chat"].firstMatch.waitForExistence(timeout:5) {
    app.buttons["New Chat"].firstMatch.tap()
-   if app.navigationBars["New Chat"].waitForExistence(timeout:5) {
+   if app.alerts["New Chat"].waitForExistence(timeout:5) {
     try await uxShot("new-chat", app)
-    // Its permissions: every choice named, the risky one's caution when chosen.
-    for _ in 0..<4 where !app.buttons["permission-bypassPermissions"].isHittable { app.swipeUp() }
-    try await uxShot("new-chat-permissions", app)
+    app.alerts["New Chat"].buttons["Cancel"].tap()
    }
-   uxDismiss(app)
   }
   // Automations (from the ⋯ menu): the routines, then one routine's editor.
   if app.buttons["Connection"].waitForExistence(timeout:5) {
@@ -4483,6 +4573,7 @@ final class HomeNavTests: XCTestCase {
    "Chatterbox": "971E8582-9FFF-5D24-A2A2-AC8F6057BB63", "optimization": "2A1682A3-0390-5A12-8CA8-E0E375E1EEFE",
    "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
+   "playcase-hub": "44D4F38A-08B0-52A1-94A5-9F2278939653",
    "studio": "2A955822-AC32-5554-95DF-BB415831052F", "Crystal concept": "7AEBD7DD-A239-547D-A2E7-BD7CA3DC8E5E"][name]!
  }
  /// Global search reaches the fixture project from the dedicated Chatterbox tab.

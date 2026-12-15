@@ -819,6 +819,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     if not body.get('title','').strip():return self.reply({'error':'Missing name.'},400)
     CREATED.append(body)
     return self.reply(detail(cid(body['title'])))
+   if body.get('title') and not body.get('backend') and not body.get('settings'):
+    if FAIL:return self.reply({'error':'Chat creation failed. Try again.'},503)
+    CREATED.append(body)
+    result=detail(cid('SDHQ'));id=str(uuid.uuid4())
+    result['summary'].update({'id':id,'title':body['title'],'project':None,'backend':'codex','isRunning':False,'isWaitingOnYou':False})
+    result['items']=[];result['settings']='GPT-6.1-Sol · High'
+    result['options'].update(backend='codex',model='gpt-6.1-sol',effort='high')
+    WIDGET_DETAILS[id]=result
+    return self.reply(result)
    if WIDGET_NEW:
     if WIDGET_FAIL:return self.reply({'error':'Could not create chat. Try again.'},503)
     CREATED.append(body);time.sleep(0.6)
