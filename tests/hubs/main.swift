@@ -19,12 +19,16 @@ func check(_ ok: Bool, _ label: String) {
     }
 }
 
-@MainActor func render(_ view: some View, _ size: NSSize, _ path: String) async throws {
+@MainActor func render(_ view: some View, _ size: NSSize, _ path: String, afterMount: (() -> Void)? = nil) async throws {
     let window = NSWindow(contentRect: NSRect(origin: .init(x: 40, y: 40), size: size), styleMask: [.titled], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: .darkAqua)
     window.contentView = NSHostingView(rootView: view.frame(width: size.width, height: size.height).environment(\.colorScheme, .dark).background(Color(white: 0.11)))
     window.orderFrontRegardless()
     try await Task.sleep(for: .milliseconds(400))
+    if let afterMount {
+        afterMount()
+        try await Task.sleep(for: .milliseconds(500))
+    }
     let v = window.contentView!
     v.layoutSubtreeIfNeeded()
     let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds)!
@@ -336,6 +340,53 @@ func check(_ ok: Bool, _ label: String) {
     try await render(previewShell.environment(model), NSSize(width: 1120, height: 820), root + "/hubs-view.png")
     check(fm.fileExists(atPath: root + "/hubs-view.png"), "HubsView rendered screenshot")
 
+    // Move from another sidebar, including a context-menu move of an unselected chat.
+    let moved = model.newChat()
+    moved.setTitle("Launch checklist")
+    moved.draft = "Draft kept through the move"
+    model.selectedID = hubRootSession.id
+    model.showActivity()
+    let reveal = model.sidebarRevealRequest
+    moved.isRunning = true
+    model.move(moved, toHub: playcaseHub, spaceFolder: webFolder)
+    check(model.showingActivity && model.selectedID == hubRootSession.id && model.pendingSpaceMove == nil
+          && model.sidebarRevealRequest == reveal && moved.record.hubID == nil, "A blocked move leaves navigation alone")
+    moved.isRunning = false
+    model.move(moved, toHub: playcaseHub, spaceFolder: nil)
+    check(model.showingActivity && model.pendingSpaceMove == nil, "Moving to a Hub root keeps existing navigation")
+    model.selectedHubID = largeHub.id
+    model.move(moved, toHub: playcaseHub, spaceFolder: webFolder)
+    check(model.showingHubs && !model.showingActivity && model.selectedHubID == playcaseHub.id
+          && model.selectedID == moved.id && model.sidebarRevealRequest > reveal,
+          "A Space move selects that Hub, reveals the sidebar and opens the moved chat")
+    check(model.pendingSpaceMove?.spaceID == playcaseHub.spokes[0].id && moved.record.threadFolder == webFolder
+          && moved.draft == "Draft kept through the move", "Destination matches the actual Space and preserves the draft")
+    var searchesCleared = 0
+    let sidebar = HubsSidebarView(clearSearch: { searchesCleared += 1 }).environment(model)
+    try await render(sidebar, NSSize(width: 550, height: 740), root + "/moved-space.png")
+    check(model.pendingSpaceMove == nil && searchesCleared == 1, "A newly mounted sidebar consumes the destination once")
+
+    // Simulate the sheet creating a Space before moving the current chat.
+    let nested = HubSpoke(kind: .project, target: webFolder + "/launch", label: "Launch")
+    try fm.createDirectory(atPath: nested.target, withIntermediateDirectories: true)
+    try await render(sidebar, NSSize(width: 550, height: 740), root + "/moved-new-space.png") {
+        model.hubs[0].spokes.append(nested)
+        model.move(moved, toHub: playcaseHub, spaceFolder: nested.target)
+    }
+    check(model.pendingSpaceMove == nil && searchesCleared == 2 && model.selectedID == moved.id &&
+          moved.record.threadFolder == nested.target, "An existing sidebar follows the same chat to a new nested Space")
+
+    // The chat can sort beyond the first 20 entries in the destination.
+    for i in 0..<24 {
+        let newer = model.newChat(in: playcaseHub, spaceFolder: webFolder)
+        newer.setTitle("Recent thread \(i)")
+    }
+    model.selectedID = moved.id
+    try await render(sidebar, NSSize(width: 550, height: 560), root + "/moved-older.png") {
+        model.move(moved, toHub: playcaseHub, spaceFolder: webFolder)
+    }
+    check(model.pendingSpaceMove == nil && searchesCleared == 3 && model.selectedID == moved.id,
+          "A repeat move into a busy Space reveals the selected thread")
     if failures > 0 {
         print("\(failures) failed")
         exit(1)
