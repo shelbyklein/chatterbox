@@ -20,7 +20,7 @@ app.setActivationPolicy(.accessory)
         record.items=[DisplayItem(kind:.assistant,text:"The latest build is ready to review. Your changes are preserved in this thread.",phase:.final)]
         return model.insertSession(record)
     }
-    let parent=project("Chatterbox",.codex); parent.draft="Draft stays here"
+    let parent=project("Atlas",.codex); parent.draft="Draft stays here"
     let other=project("SDHQ",.claude)
     var branchRecord=ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
     branchRecord.title="Layout experiment";branchRecord.projectFolder=root.appendingPathComponent("layout").path
@@ -89,9 +89,70 @@ app.setActivationPolicy(.accessory)
         }
         try await Task.sleep(for:.milliseconds(400))
     }
+    // Keep a regular project family in the scrolling list and the Chatterbox family in the dock.
+    precondition(model.chatterboxProject == nil && model.chatterboxFamilyIDs.isEmpty,
+                 "A regular project should never be chosen to fill an empty dock")
+    let docked = project("Chatterbox", .codex)
+    let dockedChild = model.newSidechat(of: docked)
+    dockedChild.setTitle("Prompt Workbench")
+    model.newSidechat(of: docked).setTitle("Analytics")
+    ProjectStudioLinks.shared.set(studio.id, for: docked.record.projectFolder!)
+    model.pinnedThreadIDs = [docked.id]
+    precondition(model.chatterboxProject === docked && model.chatterboxFamilyIDs.contains(dockedChild.id))
+    let defaults = UserDefaults.standard
+    let savedDock = defaults.object(forKey: "chatterboxDockExpanded")
+    defer { defaults.set(savedDock, forKey: "chatterboxDockExpanded") }
+    defaults.set(true, forKey: "chatterboxDockExpanded")
+    func checkDock(_ page: String, width: Int = 365, expanded: Bool = true) async throws {
+        setenv("CHATTERBOX_TEST_SIDEBAR_ONLY", String(width), 1)
+        SidebarDebug.chatterboxDock = .zero; SidebarDebug.archive = .zero
+        SidebarDebug.families = [:]; SidebarDebug.pinnedRows = [:]; SidebarDebug.rows = [:]
+        try await render(AnyView(ContentView()), CGFloat(width), 760, "dock-" + page)
+        let frame = SidebarDebug.chatterboxDock
+        let bottom = globalOrigin.y + 760
+        precondition(frame.width > 150 && frame.height > 25 && (frame.height > 80) == expanded,
+                     "Dock missing or incorrectly expanded on \(page) at \(frame)")
+        if page == "hubs" {
+            precondition(abs(bottom - frame.maxY) < 3, "Dock at the bottom of Hubs")
+        } else {
+            let archive = SidebarDebug.archive
+            precondition(archive.minY >= frame.maxY && archive.minY - frame.maxY < 16 && bottom - archive.maxY < 18,
+                         "Dock must sit immediately above Archived on \(page): \(frame) \(archive) bottom \(bottom)")
+        }
+        for id in model.chatterboxFamilyIDs {
+            precondition(SidebarDebug.families[id] == nil && SidebarDebug.rows[id] == nil &&
+                         SidebarDebug.pinnedRows[id] == nil && MacHomeDebug.cards[id] == nil,
+                         "Duplicate Chatterbox entry on \(page)")
+        }
+        print("PASS dock on \(page) \(frame)")
+    }
+    model.selectedID = docked.id
+    try await checkDock("projects")
+    defaults.set(true, forKey: "macProjectsSidebarCards")
+    try await checkDock("projects-cards")
+    defaults.set(false, forKey: "macProjectsSidebarCards")
+    defaults.set(false, forKey: "chatterboxDockExpanded")
+    try await checkDock("collapsed", width: 250, expanded: false)
+    defaults.set(true, forKey: "chatterboxDockExpanded")
+    model.selectedID = studioChat.id
+    model.openInCurrentSidebar(dockedChild)
+    precondition(model.studioSidebarID == studio.id, "Opening a docked Sidechat keeps the Studio selected")
+    try await checkDock("studios", width: 510)
+    model.showView(.chats)
+    try await checkDock("chats")
+    model.showView(.agents)
+    try await checkDock("agents")
+    model.showActivity()
+    try await checkDock("activity")
+    model.showHubs()
+    try await checkDock("hubs", width: 510)
+    model.pinnedThreadIDs = []
+    model.showView(.projects)
+    model.selectedID = parent.id
+    unsetenv("CHATTERBOX_TEST_SIDEBAR_ONLY")
     // Sidebar view controls (per-section Cards keys), unchanged by the Studios page.
     try await render(AnyView(DesktopOverviewControls().padding(12)),280,60,"controls")
-    try await click(NSPoint(x:77,y:30))
+    try await click(NSPoint(x:58,y:25))
     precondition(UserDefaults.standard.bool(forKey:"macProjectsSidebarCards"),"Native Cards segment failed")
     setenv("CHATTERBOX_TEST_SIDEBAR_ONLY","230",1)
     MacHomeDebug.childRows=[:]
@@ -102,7 +163,7 @@ app.setActivationPolicy(.accessory)
     }
     precondition(MacHomeDebug.cards[branch.id]==nil && MacHomeDebug.childRows[branch.id] != nil, "Worktree nests inside its parent project's card")
     try await render(AnyView(DesktopOverviewControls().padding(12)),280,60,"controls-persisted")
-    try await click(NSPoint(x:33,y:30))
+    try await click(NSPoint(x:28,y:25))
     precondition(!UserDefaults.standard.bool(forKey:"macProjectsSidebarCards"),"Native List segment failed")
     unsetenv("CHATTERBOX_TEST_SIDEBAR_ONLY")
     parent.isRunning=false
@@ -123,10 +184,10 @@ app.setActivationPolicy(.accessory)
     setenv("CHATTERBOX_TEST_SIDEBAR_ONLY","300",1)
     SidebarDebug.families=[:]; SidebarDebug.rows=[:]; SidebarDebug.familyToggles=[:]; FamilyExpansion.shared.ids=[]; FamilyExpansion.shared.collapsed=[]
     try await render(AnyView(ContentView()),300,900,"mac-list-cards")
-    guard let family=SidebarDebug.families[parent.id] else { fatalError("No family card for Chatterbox") }
+    guard let family=SidebarDebug.families[parent.id] else { fatalError("No family card for Atlas") }
     for thread in [parent,side,works[0],works[4],branch] {
         guard let frame=SidebarDebug.rows[thread.id] else { fatalError("Missing row \(thread.title)") }
-        precondition(family.insetBy(dx:-1,dy:-1).contains(frame), "\(thread.title) sits inside Chatterbox's card")
+        precondition(family.insetBy(dx:-1,dy:-1).contains(frame), "\(thread.title) sits inside Atlas’s card")
     }
     for hidden in works[1...3] { precondition(SidebarDebug.rows[hidden.id]==nil, "\(hidden.title) waits behind Show more") }
     if let sdhq=SidebarDebug.families[other.id] { precondition(sdhq.minY >= family.maxY || sdhq.maxY <= family.minY, "each family its own card") }
@@ -162,7 +223,7 @@ app.setActivationPolicy(.accessory)
     try await click(point(MacHomeDebug.familyToggles[parent.id]!))
     try await Task.sleep(for:.milliseconds(400)); try snapshot("mac-cards-family-expanded")
     precondition(Set([branch.id,side.id] + works.map(\.id)).isSubset(of: Set(MacHomeDebug.childRows.keys)), "all of them once expanded")
-    // Activity sidebar cards: working worktree, working work thread, and waiting work thread all nest inside Chatterbox's card.
+    // Activity sidebar cards: working worktree, working work thread, and waiting work thread all nest inside Atlas’s card.
     branch.isRunning=true
     works[1].record.items.append(DisplayItem(kind:.questions,text:"Which layout?",approvalState:.pending))
     MacHomeDebug.childRows=[:]
@@ -317,6 +378,13 @@ app.setActivationPolicy(.accessory)
     try await render(AnyView(ContentView()),1500,950,"studios-pinned-empty")
     precondition(MacHomeDebug.cards.isEmpty && MacHomeDebug.pinnedGroups.isEmpty)
     precondition(parent.draft=="Draft stays here")
+    model.showView(.projects)
+    model.selectedID = docked.id
+    model.archive(parent)
+    model.archive(other)
+    precondition(model.sidebarProjects.map(\.id) == [docked.id])
+    try await checkDock("only-project")
+    unsetenv("CHATTERBOX_TEST_SIDEBAR_ONLY")
     print("PASS: Studios page — status priority/notes/image dates, large previews, Pinned grouping and empty state, Activity at the column's top, native card/row/entry/filter/Open Chat/double-click navigation, saved selection and missing-Studio fallback, wide and narrow layouts. Proof: \(root.path)")
     panel.orderOut(nil)
 }
