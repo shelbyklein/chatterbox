@@ -12,9 +12,10 @@ final class ScrollTests: XCTestCase {
   request.httpBody = try JSONSerialization.data(withJSONObject: body)
   _ = try await URLSession.shared.data(for: request)
  }
- @MainActor func openChat() -> XCUIApplication {
+ @MainActor func openChat(keyboardButton: String? = nil) -> XCUIApplication {
   let app = XCUIApplication()
   app.launchArguments = ["-mobileChatListPage", "projects", "-drafts", "{}"]
+  if let keyboardButton { app.launchArguments += ["-mobileHideKeyboardButtonPosition", keyboardButton] }
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST": "127.0.0.1", "CHATTERBOX_TEST_CODE": "123456", "CHATTERBOX_TEST_PORT": fixturePort]
   app.launch()
   let row = app.buttons[chat]
@@ -734,6 +735,35 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(text(app, "The Mac may have applied").exists, "fixture exceeded the client's request timeout")
   capture("8-reading-during-send", app)
  }
+ @MainActor func testKeyboardButtonLeft() async throws {
+  try await control("reset")
+  let app = openChat(keyboardButton: "left")
+  let box = composer(app)
+  box.tap()
+  let button = app.buttons["dismiss-keyboard"]
+  XCTAssertTrue(button.waitForExistence(timeout: 5))
+  XCTAssertLessThan(button.frame.midX, box.frame.midX)
+  XCTAssertTrue(button.isHittable)
+  capture("keyboard-button-left", app)
+  button.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+ }
+ @MainActor func testKeyboardButtonNone() async throws {
+  try await control("reset")
+  let app = openChat(keyboardButton: "none")
+  let box = composer(app)
+  box.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+  box.typeText("Still typing")
+  XCTAssertFalse(app.buttons["dismiss-keyboard"].exists)
+  capture("keyboard-button-none", app)
+  let transcript = app.scrollViews["chatTranscript"]
+  let start = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx:box.frame.midX, dy:box.frame.minY - 180))
+  start.press(forDuration:0.05, thenDragTo:start.withOffset(CGVector(dx:0,dy:110)),withVelocity:.slow,thenHoldForDuration:0.05)
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+  XCTAssertTrue(transcript.exists)
+  XCTAssertEqual(box.value as? String, "Still typing")
+ }
  @MainActor func testHideKeyboardButtonAndNoScrollArrows() async throws {
   try await control("reset")
   let app = openChat()
@@ -745,6 +775,7 @@ final class ScrollTests: XCTestCase {
   box.tap()
   XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "keyboard should open when tapping composer")
   XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5), "hide-keyboard button should appear above the open keyboard")
+  XCTAssertGreaterThan(hideKeyboard.frame.midX, box.frame.midX, "Right is the default")
   capture("9-keyboard-open-at-bottom", app)
   hideKeyboard.tap()
   try await Task.sleep(for: .milliseconds(600))

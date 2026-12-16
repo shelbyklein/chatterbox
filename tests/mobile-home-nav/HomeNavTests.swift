@@ -3701,6 +3701,54 @@ final class HomeNavTests: XCTestCase {
  }
 
  /// The ⋯ menu is short (Shelby, 2026-11-09): Automations and Settings, then the view options;
+ @MainActor func testHideKeyboardPreference() async throws {
+  try await fixture("reset")
+  let app = chatterboxHome()
+  func settings() -> XCUIElement {
+   let menu = app.buttons["Connection"].firstMatch
+   XCTAssertTrue(menu.waitForExistence(timeout: 8))
+   menu.tap()
+   let settings = app.buttons["Settings"]
+   XCTAssertTrue(settings.waitForExistence(timeout: 5))
+   settings.tap()
+   XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 6))
+   let picker = app.segmentedControls["settings-hide-keyboard-button"]
+   for _ in 0..<4 where !picker.isHittable { app.swipeUp() }
+   XCTAssertTrue(picker.isHittable)
+   return picker
+  }
+  let picker = settings()
+  XCTAssertTrue(picker.buttons["Right"].isSelected)
+  picker.buttons["Left"].tap()
+  XCTAssertTrue(picker.buttons["Left"].isSelected)
+  capture("hide-keyboard-setting", app)
+  app.buttons["Done"].tap()
+  let chat = app.buttons["chat-"+uuid("Chatterbox")]
+  XCTAssertTrue(chat.waitForExistence(timeout: 6))
+  chat.tap()
+  let composer = field("messageComposer",app)
+  XCTAssertTrue(composer.waitForExistence(timeout: 8))
+  composer.tap()
+  let hide = app.buttons["dismiss-keyboard"]
+  XCTAssertTrue(hide.waitForExistence(timeout: 5))
+  XCTAssertLessThan(hide.frame.midX,composer.frame.midX)
+  hide.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4))
+  app.terminate()
+  app.launch()
+  let saved = settings()
+  XCTAssertTrue(saved.buttons["Left"].isSelected, "setting survives relaunch")
+  saved.buttons["None"].tap()
+  XCTAssertTrue(saved.buttons["None"].isSelected)
+  app.buttons["Done"].tap()
+  XCTAssertTrue(chat.waitForExistence(timeout: 6))
+  chat.tap()
+  XCTAssertTrue(composer.waitForExistence(timeout: 8))
+  composer.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+  XCTAssertFalse(hide.exists)
+ }
+
  /// Notifications, Appearance and Unpair live in Settings; Mac Screen, Activity History, Usage
  /// and Saved PDFs are gone.
  @MainActor func testSlimMenuAndSettings() async throws {
