@@ -55,7 +55,7 @@ Core/Chatterbox/Engine/ChatSession+Status.swift test-desk.sh
 ChatterboxMobile/ChatterboxMobileApp.swift test-mobile-home-nav.sh
 Core/ChatterboxMobile/MobileAppearance.swift test-mobile-home-nav.sh test-mobile-transcript-cache.sh
 Core/Chatterbox/Engine/CompanionServer.swift test-seen-sync.sh test-mobile-idempotency.sh
-Core/ChatterboxMobile/MobileNewChat.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileNewChat.swift test-mobile-home-nav.sh test-mobile-relay.sh
 
 Core/Shared/WidgetProviderIntent.swift test-widget.sh test-mobile-home-nav.sh
 

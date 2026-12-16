@@ -31,6 +31,31 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     try check(directSession.claudeLaunchEnvironment["ANTHROPIC_BASE_URL"] == nil,"Claude launches directly, old proxy preferences ignored")
     AppPreferences.defaults.removeObject(forKey:"easyCLIProxyEnabled")
     AppPreferences.defaults.removeObject(forKey:"proxyClaudeChats")
+    // Studio client creates an empty, host-owned record. It cannot inject
+    // a directory or silently fall back to a standalone chat.
+    do {
+        let host = DaemonContext(runtime!)
+        let folder = root.appendingPathComponent("Test Hub/Space").path
+        let hub = Hub(name: "Test Hub", folder: root.appendingPathComponent("Test Hub").path,
+                      spokes: [.init(kind: .project, target: folder)])
+        try runtime!.updateHubs([hub])
+        let count = runtime!.sessions.count
+        let invalid: [JSON] = [
+            ["title":"Missing", "hub":.string(UUID().uuidString)],
+            ["title":"Unknown space", "hub":.string(hub.id.uuidString), "space":.string(root.path)],
+            ["title":"No hub", "space":.string(folder)],
+            ["title":"Missing category", "category":.string(UUID().uuidString)]
+        ]
+        for body in invalid {
+            let bad = try? host.createStudioThread(body)
+            try check(bad == nil && runtime!.sessions.count == count, "invalid remote place creates no thread")
+        }
+        let created = try host.createStudioThread(["title":"  Posters  ", "hub":.string(hub.id.uuidString),
+                "space":.string((folder as NSString).abbreviatingWithTildeInPath), "backend":"codex"])
+        try check(created.record.hubID == hub.id && created.record.studioWorkingFolder == RuntimePaths.normalize(folder)
+            && created.record.backend == .codex && created.title == "Posters" && !created.isRunning && created.items.isEmpty,
+            "new thread uses the selected host’s own Space and stays empty")
+    }
     // Companion-created Studio chats persist unrestricted modes for both agents.
     do {
     let studio=Studio(name:"Permissions",folder:root.path)
@@ -165,7 +190,13 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         try await wait("sendNext auto-dispatched and finished") {!s.isRunning && s.items.contains {$0.text=="auto after finish" && $0.queued != true}}
         try check(s.queuedItems.isEmpty,"\(backend) sendNext auto-sends after normal turn completion")
         s.send("hold")
-        try await Task.sleep(for:.milliseconds(150))
+        // This tests reattachment to a running turn. Wait for the fake
+        // server's turn ID, which can arrive later than 150 ms under load.
+        if backend == .codex {
+            try await wait("hold turn acknowledged before restart") { s.codexTurnID != nil }
+        } else {
+            try await Task.sleep(for:.milliseconds(150))
+        }
         try runtime!.flush()
         let beforeRestart=s.items.count
         let chatID=s.id

@@ -448,6 +448,12 @@ import CoreFoundation
     }
     private func mutate(_ r:RuntimeRequest,role:String) throws -> JSON {
         switch r.operation {
+        case "studio.newChat":
+            guard ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1" else {
+                throw RuntimeFailure("wrong_host")
+            }
+            let session = try DaemonContext(runtime).createStudioThread(r.body)
+            return try .value(runtime.navigationSnapshot(session))
         case "create":
             guard let raw=r.body["record"] else{throw RuntimeFailure("invalid_record")}
             let record=try raw.decode(ConversationRecord.self)

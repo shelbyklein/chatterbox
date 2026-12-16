@@ -14,6 +14,13 @@ private actor Pilot: StudioTransport {
     func change(_ mode: Mode) { self.mode = mode }
     let a = UUID(), b = UUID()
     func close() {}
+    func create(_ request: StudioCreation, operation: UUID) async throws -> StudioThread {
+        if mode == .offline { throw StudioLinkError.disconnected }
+        if mode == .uncertain { throw StudioLinkError.uncertain }
+        return StudioThread(record: .init(id:operation, title:request.title, activeBackend:request.backend,
+              updatedAt:Date(),archivedAt:nil,assistantID:nil,items:[]),
+              running:false,revision:1,summary:nil,totalCount:0,pendingItems:nil)
+    }
     func snapshot(selected: UUID?, knownRevision: Int?, limit: Int) async throws -> StudioSnapshot {
         if mode == .offline { throw StudioLinkError.disconnected }
         if delayed { delayed = false; try await Task.sleep(for: .milliseconds(220)) }
@@ -44,6 +51,21 @@ private actor Pilot: StudioTransport {
         let defaults = UserDefaults(suiteName:name)!
         defer { defaults.removePersistentDomain(forName:name) }
         let link = Pilot()
+        let creator = StudioClient(defaults:defaults,makeLink:{link})
+        let request = StudioCreation(title:"Poster brief",backend:"gemini")
+        let id = UUID()
+        await link.change(.offline)
+        do { try await creator.create(request,operation:id); fatalError("offline creation succeeded") }
+        catch StudioLinkError.disconnected {}
+        check(!creator.active && creator.threads.isEmpty, "offline create stays on the original Mac")
+        await link.change(.online)
+        try await creator.create(request,operation:id)
+        check(creator.active && creator.selected == id && creator.detail?.title == request.title &&
+              creator.current?.backend == "gemini" && creator.draft.text.isEmpty, "create opens an empty thread on Studio")
+        try await creator.create(request,operation:id)
+        check(creator.threads.count == 1 && !creator.creating, "receipt replay selects just one thread")
+        creator.select(nil)
+        creator.leave()
         let c = StudioClient(defaults:defaults,makeLink:{link})
         check(!c.active && !c.canSend, "starts on this Mac")
         let other = Flavor.current.isDev ? Flavor.real : Flavor.dev

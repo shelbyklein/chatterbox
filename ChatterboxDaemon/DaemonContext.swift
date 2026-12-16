@@ -113,6 +113,52 @@ typealias AppModel=DaemonContext
         familyIndex = built
         return built
     }
+    /// A Studio client can request a new empty thread, never a local record
+    /// or an arbitrary working directory. Validate the entire place up front.
+    func createStudioThread(_ body: JSON) throws -> ChatSession {
+        func id(_ key: String) throws -> UUID? {
+            guard let raw = body[key] else { return nil }
+            guard let value = raw.string.flatMap(UUID.init(uuidString:)) else { throw RuntimeFailure("invalid_place") }
+            return value
+        }
+        let hubID = try id("hub"), studioID = try id("studio"), categoryID = try id("category")
+        let backend = body["backend"]?.string.flatMap(Backend.init(rawValue:))
+        guard [hubID, studioID, categoryID].compactMap({ $0 }).count <= 1,
+              body["backend"] == nil || backend != nil,
+              body["space"] == nil || hubID != nil,
+              let title = body["title"]?.string, title.utf8.count <= 4096 else { throw RuntimeFailure("invalid_place") }
+        let session: ChatSession
+        if let hubID {
+            guard let hub = activeHubs.first(where: { $0.id == hubID && $0.kind == .vertical }) else {
+                throw RuntimeFailure("missing_hub")
+            }
+            var folder: String?
+            if let space = body["space"] {
+                let matches = hub.spokes.filter {
+                    $0.kind == .project && ($0.normalizedTarget as NSString).abbreviatingWithTildeInPath == space.string
+                }
+                guard matches.count == 1 else { throw RuntimeFailure("missing_space") }
+                folder = matches[0].normalizedTarget
+            }
+            session = try newChat(in: hub, spaceFolder: folder, backend: backend)
+        } else if let studioID {
+            guard let target = studio(studioID), target.archivedAt == nil else { throw RuntimeFailure("missing_studio") }
+            session = try newChat(in: target, backend: backend)
+        } else {
+            if let categoryID, runtime.chatCategories.category(categoryID) == nil { throw RuntimeFailure("missing_category") }
+            session = try newChat(backend: backend)
+            if let categoryID { session.setChatCategory(categoryID) }
+        }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { session.setTitle(name) }
+        try runtime.flush()
+        if body["desk"]?.bool == true {
+            do { _ = try DeskStore.shared.makeTask(.init(chatID: session.id, follow: true, goal: body["goal"]?.string)) }
+            catch { RuntimeHooks.note("Studio thread created but Desk task failed: \(error.localizedDescription)") }
+        }
+        return session
+    }
+
     /// Starts on what `kind` last used (see ModelSelection).
     func newChat(backend:Backend?=nil,kind:SessionKind = .chats) throws ->ChatSession {
         let s=try makeNewChat(backend:backend)

@@ -92,6 +92,11 @@ app.setActivationPolicy(.accessory)
     // Keep a regular project family in the scrolling list and the Chatterbox family in the dock.
     precondition(model.chatterboxProject == nil && model.chatterboxFamilyIDs.isEmpty,
                  "A regular project should never be chosen to fill an empty dock")
+    let beforeNaming = model.sessions.count
+    model.askNewChat()
+    try await render(AnyView(NewSessionSheet(request: model.namingNewSession!)), 380, 290, "new-chat-host")
+    model.namingNewSession = nil
+    precondition(model.sessions.count == beforeNaming && !StudioClient.shared.active, "opening and cancelling must not create or switch")
     let docked = project("Chatterbox", .codex)
     let dockedChild = model.newSidechat(of: docked)
     dockedChild.setTitle("Prompt Workbench")

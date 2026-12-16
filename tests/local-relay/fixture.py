@@ -25,6 +25,7 @@ legacy = "test-phone-credential"
 proof = b64(hmac.digest(hashlib.sha256(legacy.encode()).hexdigest().encode(), upgrade.encode(), "sha256"))
 
 class Fake(http.server.BaseHTTPRequestHandler):
+    created = []
     paired = False
     upgraded = False
 
@@ -40,6 +41,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        if self.path == "/v1/chats" and self.headers.get("X-Chatterbox-Gateway") == access and self.headers.get("X-Chatterbox-Token") == token:
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if not studio or body.get("title") != "Choose host" or Fake.created:
+                return self.reply({}, 409)
+            row = dict(chat, id="22222222-2222-2222-2222-222222222222", title="Choose host")
+            Fake.created.append(row)
+            return self.reply(dict(revision=1, summary=row, settings="Codex", items=[], earlierCount=0))
         if self.path == "/v1/pair" and self.headers.get("X-Chatterbox-Gateway") == access:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if not Fake.paired and body.get("code") == secret:
@@ -59,10 +67,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if path == "/v1/addresses":
             return self.reply({"addresses": [address, "internet-studio@45.55.22.33" if studio else "internet@45.55.22.33"]})
         if path == "/v1/chats":
-            group = dict(id="projects", kind="projects", title="Projects", chats=[chat])
-            return self.reply({"revision": 1, "groups": [group]})
+            group = dict(id="projects", kind="projects", title="Projects", chats=[chat]+Fake.created)
+            return self.reply({"revision": 1+len(Fake.created), "groups": [group]})
+        for created in Fake.created:
+            if path == "/v1/chats/" + created["id"]:
+                return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/chats/" + chat["id"]:
-            return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[]))
+            return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/hubs":
             return self.reply({"hubs": []})
         self.reply({}, 404)

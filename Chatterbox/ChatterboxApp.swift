@@ -39,9 +39,9 @@ struct ChatterboxApp: App {
                     .keyboardShortcut("d", modifiers: [.control, .option, .command])
             }
             CommandGroup(replacing: .newItem) {
+                Button("New Chat") { model.askNewChat() }
+                    .keyboardShortcut("n")
                 if !usingStudio {
-                    Button("New Chat") { model.askNewChat() }
-                        .keyboardShortcut("n")
                     Button("New Claude Chat") { model.askNewChat(backend: .claude) }
                         .keyboardShortcut("n", modifiers: [.command, .option])
                     Button("New Codex Chat") { model.askNewChat(backend: .codex) }
