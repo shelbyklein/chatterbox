@@ -52,7 +52,16 @@ final class FakeHost: @unchecked Sendable {
                         let n = Darwin.read(client, &buffer, buffer.count)
                         guard n > 0 else { return }
                         let frames = reader.feed(Data(buffer[0..<n]))
-                        lock.lock(); received += frames.map(\.header); lock.unlock()
+                        // An installed host causes a version check before the outbox starts.
+                        // Answer the handshake like the real host, then check every queued frame.
+                        for frame in frames {
+                            if frame.header["op"]?.string == "hello" {
+                                let reply = HostWire.frame(["op": "hello", "current": true])
+                                _ = reply.withUnsafeBytes { Darwin.write(client, $0.baseAddress!, $0.count) }
+                            } else {
+                                lock.lock(); received.append(frame.header); lock.unlock()
+                            }
+                        }
                     }
                 }.start()
             }
