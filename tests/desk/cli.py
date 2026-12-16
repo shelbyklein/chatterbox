@@ -90,3 +90,27 @@ assert calls[0] == ("desk", {"action": "get", "mine": True, "agentID": "11111111
 assert calls[1][0] == "desk" and calls[1][1]["action"] == "updateTask" and calls[1][1]["appendNote"] == "Samantha commented" and calls[1][1]["resume"] is True, calls[1]
 assert calls[2][0] == "desk" and calls[2][1]["action"] == "suggestDone" and calls[2][1]["reason"] == "ClickUp marked complete", calls[2]
 print("PASS: CLI forwards Desk Agent --mine, update, and suggest-done")
+
+class ReviewService:
+    def request(self, operation, body):
+        calls.append((operation, body))
+        if body["action"] == "updateTask":
+            return {"draftReady": body["ready"]}
+        return {"tasks": [{"id": "r", "text": "Draft", "chatID": "c"},
+                          {"id": "w", "text": "Revising", "chatID": "z"}],
+                "ready": [{"task": "r", "draftTitle": "Draft ready to review"}],
+                "needsYou": [{"kind": "questions", "task": "w"}]}
+
+main.__globals__["Service"] = ReviewService
+for flag in ("--ready", "--working"):
+    with contextlib.redirect_stdout(io.StringIO()):
+        sys.argv = ["desk", "update", "r", flag, "--summary", "Re: Jerseys"]
+        main()
+    assert calls[-1][1]["ready"] == (flag == "--ready")
+    assert calls[-1][1]["agentNote"] == "Re: Jerseys"
+    assert "note" not in calls[-1][1]
+with contextlib.redirect_stdout(io.StringIO()) as output:
+    sys.argv = ["desk", "list", "--ready", "--json"]
+    main()
+assert [t["id"] for t in json.loads(output.getvalue())["tasks"]] == ["r"]
+print("PASS: Ready and Working are explicit, preserve notes and filter the review list")

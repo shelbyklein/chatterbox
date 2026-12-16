@@ -932,6 +932,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         task.chatID = chat.id
         stored.append(task)
     }
+    let oldest = try runtime.insert(record("ClickUp comment", items: reply("```draft\nPlease review.\n```", daysAgo: 20)))
+    var oldDraft = DeskStore.TaskRecord(.init(id: UUID(), text: "Draft", source: "codex", createdAt: Date(), proposed: DeskStore.loose))
+    oldDraft.chatID = oldest.id
+    stored.append(oldDraft)
     let silencedTask = stored[4]
     let quietChat = runtime.session(silencedTask.chatID!)!
     let silence = DeskStore.Silence(chatID: quietChat.id, itemID: quietChat.record.items.last!.id, kind: "ready", text: "Finished.", silencedAt: Date())
@@ -942,6 +946,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     var scoreCalls = 0
     inventoryStore.scoreTask = { _, _ in scoreCalls += 1; return nil }
     let beforeInventory = inventoryStore.snapshot()
+    try check(beforeInventory.ready?.contains { $0.task == oldDraft.id && $0.draftTitle != nil } == true,
+              "a draft waiting for review remains visible beyond the usual Ready limit")
     let beforeRecords = inventoryStore.tasks
     try check(beforeInventory.working.contains { $0.task == stored[1].id }
               && beforeInventory.needsYou.contains { $0.task == stored[2].id }
@@ -1560,6 +1566,71 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try desk.deleteAgentAvatar(owner.id)
     }
 
+    func checkDraftReview(_ scoped: Companion.DeskAgent, _ other: Companion.DeskAgent, _ studio: Studio) async throws {
+        let chat = try runtime.insert(record("Jersey email", studio: studio, items: [
+            DisplayItem(kind: .user, text: "Draft my reply"),
+            DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys", phase: .final)
+        ]))
+        let task = try desk.makeTask(.init(chatID: chat.id))
+        func card() -> Companion.DeskReady? { desk.snapshot().ready?.first { $0.task == task } }
+        func working() -> Bool { desk.snapshot().working.contains { $0.task == task } }
+        try check(card()?.draftTitle == "Draft ready to review" && card()?.text == "Re: Jerseys" && !working(), "Outlook handoff includes subject")
+        let before = chat.items.count
+        func mark(_ ready: Bool, from caller: UUID, as aid: UUID? = nil) async throws -> JSON {
+            var body: [String: JSON] = ["action": "updateTask", "id": .string(task.uuidString), "chatID": .string(caller.uuidString),
+                                      "ready": .bool(ready), "agentNote": "Re: Pan Am and Parapan Am Jerseys"]
+            if let aid { body["agentID"] = .string(aid.uuidString) }
+            return try await agent.request("desk", body: .object(body))
+        }
+        do {
+            _ = try await mark(false, from: other.sessionID, as: other.id)
+            try check(false, "out-of-scope review was accepted")
+        } catch { try check(card() != nil, "out-of-scope update preserved the card") }
+        let (exitCode, _, _) = try await runDeskCLI(["update", task.uuidString, "--working"], chat: scoped.sessionID)
+        try check(exitCode == 0, "Desk Agent sets Working via the CLI")
+        try check(card() == nil && working(), "manual Working overrides a previous save")
+        let (code, message, _) = try await runDeskCLI(["update", task.uuidString, "--ready", "--summary", "Re: Pan Am and Parapan Am Jerseys"], chat: scoped.sessionID)
+        try check(code == 0 && message.contains("Ready") && card()?.text == "Re: Pan Am and Parapan Am Jerseys" && chat.items.count == before,
+                  "scoped handoff never sends a message")
+        try check(DeskStore(file: root.appendingPathComponent("desk.json")).openTask(for: chat.id)?.draftReview?.ready == true, "handoff survives restart")
+        chat.record.items.append(DisplayItem(kind: .user, text: "Change the last line"))
+        try check(working() && card() == nil, "new user message invalidates draft immediately")
+        chat.isRunning = true
+        let (wrong, _, _) = try await runDeskCLI(["update", task.uuidString, "--ready"], chat: dogear.id)
+        try check(wrong != 0, "a different session cannot publish this handoff")
+        let (restricted, _, _) = try await runDeskCLI(["update", task.uuidString, "--ready", "--title", "Changed"], chat: chat.id)
+        try check(restricted != 0, "linked handoffs cannot rewrite task fields")
+        let ok = try await mark(true, from: chat.id)
+        try check(ok["draftReady"]?.bool == true && working(), "thread may mark its own card during a turn")
+        chat.isRunning = false
+        try check(card() != nil && !working(), "linked handoff published at idle")
+        chat.record.items.append(DisplayItem(kind: .user, text: "Try again"))
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "I couldn't save a draft.", phase: .final))
+        try check(working() && card() == nil, "no stale draft after failed save")
+        var save = DisplayItem(kind: .tool, text: "Save draft")
+        save.tool = "mcp:outlook/create_draft"
+        save.toolState = .failed
+        chat.record.items.append(save)
+        try check(working(), "failed save tool is not a handoff")
+        chat.record.items[chat.record.items.count - 1].toolState = .done
+        try check(card()?.draftTitle != nil, "successful communication tool is a handoff")
+        chat.record.items.append(DisplayItem(kind: .user, text: "Make it a comment"))
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "Here it is.\n```draft\nThe jerseys are ready.\n```\nShould I post it?", phase: .final))
+        try check(card()?.draftTitle != nil && !desk.snapshot().needsYou.contains { $0.task == task }, "draft block appears once even with a review question")
+        let prompt = DisplayItem(kind: .approval, text: "Approve action", requestID: ["id": "draft-approval"], approvalState: .pending)
+        chat.record.items.append(prompt)
+        try check(card() == nil && desk.snapshot().needsYou.contains { $0.id == prompt.id }, "real approval remains actionable")
+        chat.record.items.removeLast()
+        try desk.hold(task, reason: "response")
+        try check(card() == nil && !working(), "held cards remain held")
+        try desk.resume(task)
+        chat.record.items.append(DisplayItem(kind: .user, text: "I sent it myself"))
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "Sent the reply.", phase: .final))
+        try check(card()?.draftTitle == nil, "sent communication has no draft badge")
+        try desk.unlink(task)
+        try desk.ignore(task)
+    }
+
     func runAgentsAndDone() async throws {
     let autoBeforeTrack = desk.autoStartOverride
     // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
@@ -1568,6 +1639,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let archeryAgent = try desk.createAgent(.init(name: "USA Archery Agent", scopeKind: "studio", scopeID: archeryStudio.id.uuidString, scopeLabel: "USA Archery"))
     let playcaseAgent = try desk.createAgent(.init(name: "PlayCase Agent", scopeKind: "studio", scopeID: playcase.id.uuidString, scopeLabel: "PlayCase Arcade"))
     try check(desk.snapshot().agents?.count == 2, "both scoped Desk Agents appear in Desk snapshot")
+    try await checkDraftReview(archeryAgent, playcaseAgent, archeryStudio)
     let archeryMem = DeskMemory.forAgent(archeryAgent.id)
     try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("instructions.md").path),
               "creating a Desk Agent seeds its isolated memory instructions.md")

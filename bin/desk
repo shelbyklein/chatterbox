@@ -159,16 +159,20 @@ def main():
     listing.add_argument("--json", action="store_true", help="full board including working, review and done source references, for de-duplication")
     listing.add_argument("--mine", action="store_true", help="filter to this Desk Agent's scope ($CHATTERBOX_AGENT_ID)")
     listing.add_argument("--scope", help="filter to a named Studio, project, or General")
-    update_cmd = commands.add_parser("update", help="update an existing Desk card in place (note, goal, title, hold/resume)")
+    listing.add_argument("--ready", action="store_true", help="only linked tasks waiting for review")
+    update_cmd = commands.add_parser("update", help="update a Desk card or move a linked draft to Ready or Working")
     update_cmd.add_argument("task", help="Desk task ID to update")
     update_cmd.add_argument("--title", help="replace the card title")
     update_cmd.add_argument("--note", help="replace the card note")
     update_cmd.add_argument("--append-note", dest="append_note", help="append a line to the card note")
     update_cmd.add_argument("--goal", help="set or update the card goal")
     update_cmd.add_argument("--place", help="change the proposed Studio or project (within scope)")
-    update_cmd.add_argument("--hold", nargs="?", const="", default=None, help="put card on hold (optional reason, e.g. response)")
-    update_cmd.add_argument("--resume", action="store_true", help="take an On hold card off hold")
-    update_cmd.add_argument("--summary", help="short provenance line shown on the card")
+    status = update_cmd.add_mutually_exclusive_group()
+    status.add_argument("--ready", action="store_true", help="draft saved for review, never send or mark Done")
+    status.add_argument("--working", action="store_true", help="return a linked card to Working for revisions")
+    status.add_argument("--hold", nargs="?", const="", default=None, help="put card on hold (optional reason, e.g. response)")
+    status.add_argument("--resume", action="store_true", help="take an On hold card off hold")
+    update_cmd.add_argument("--summary", help="short card note, or the draft subject with --ready")
     suggest_done = commands.add_parser("suggest-done", help="suggest marking a card Done when its upstream source finished")
     suggest_done.add_argument("task", help="Desk task ID")
     suggest_done.add_argument("--reason", required=True, help="why it appears complete (e.g. 'ClickUp marked complete')")
@@ -368,8 +372,15 @@ def main():
             body["resume"] = True
         if args.summary:
             body["agentNote"] = args.summary
-        service.request("desk", body)
-        print(f"Updated task {args.task}.")
+        if args.ready or args.working:
+            body["ready"] = args.ready
+        result = service.request("desk", body) or {}
+        if "ready" in body:
+            if result.get("draftReady") is not args.ready:
+                fail("The service did not confirm this review change. Check its version and the Desk.")
+            print(f"Task {args.task} marked {'Ready for review' if args.ready else 'Working'}.")
+        else:
+            print(f"Updated task {args.task}.")
     elif args.command == "suggest-done":
         body = {"action": "suggestDone", "id": args.task, "reason": args.reason}
         if agent_id:
@@ -388,10 +399,21 @@ def main():
         elif args.scope:
             body["scope"] = args.scope
         desk = service.request("desk", body) or {}
+        inventory = desk.get("tasks", desk.get("incoming", []))
+        reviews = {r["task"]: r for r in (desk.get("ready") or []) +
+                   [q for q in desk.get("needsYou", []) if q.get("kind") == "reply"] if r.get("task")}
+        if args.ready:
+            inventory = [t for t in inventory if t["id"] in reviews]
+            if args.json:
+                print(json.dumps({"tasks": inventory, "ready": [reviews[t["id"]] for t in inventory]},
+                                 ensure_ascii=False))
+                return
+            print(f"{len(inventory)} ready for review")
+            if not inventory:
+                return
         if args.json:
             print(json.dumps(desk, ensure_ascii=False))
             return
-        inventory = desk.get("tasks", desk.get("incoming", []))
         threads = desk.get("threads") or []
         thread_by_id = {t.get("id"): t for t in threads if t.get("id")}
         if not inventory:
@@ -409,6 +431,11 @@ def main():
                 state = "done"
             elif r.get("heldAt"):
                 state = "waiting for response" if r.get("heldReason") == "response" else "on hold"
+            elif chat_ref and r.get("id") in reviews:
+                review = reviews[r["id"]]
+                state = f"ready for review, thread {chat_ref}"
+                if review.get("draftTitle"):
+                    note += " — " + review["draftTitle"]
             elif chat_ref:
                 if thread_info:
                     state = f'linked to thread "{thread_info.get("title")}" ({chat_ref})'

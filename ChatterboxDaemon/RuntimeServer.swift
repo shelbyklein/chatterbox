@@ -331,6 +331,24 @@ import CoreFoundation
                           DeskStore.shared.openTask(for: s.id)?.id == tid {
                     agentCanTrack = true
                     deskAgentCanAct = false
+                } else if role != "ui", action == "updateTask", r.body["ready"] != nil {
+                    // A running linked thread may change only its own review state.
+                    // A Desk Agent can also manage cards in its scope (checked in DeskStore).
+                    guard let s = try? chat(r.body), let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
+                          let fields = r.body.object, r.body["ready"]?.bool != nil else { throw RuntimeFailure("permission_denied") }
+                    if let aid = s.record.agentID {
+                        guard DeskStore.shared.agent(id: aid)?.sessionID == s.id,
+                              fields["assistantID"] == nil,
+                              fields["agentID"] == nil || fields["agentID"]?.string.flatMap(UUID.init(uuidString:)) == aid
+                        else { throw RuntimeFailure("permission_denied") }
+                        deskAgentCanAct = true
+                        agentCanTrack = false
+                    } else {
+                        let allowed: Set<String> = ["action", "id", "chatID", "ready", "agentNote"]
+                        agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
+                            && DeskStore.shared.openTask(for: s.id)?.id == tid && Set(fields.keys).isSubset(of: allowed)
+                        deskAgentCanAct = false
+                    }
                 } else if role != "ui", ["updateTask", "suggestDone"].contains(action),
                           let aid = (r.body["agentID"]?.string ?? r.body["assistantID"]?.string).flatMap(UUID.init(uuidString:)),
                           DeskStore.shared.agent(id: aid) != nil {

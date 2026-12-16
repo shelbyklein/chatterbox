@@ -1560,6 +1560,21 @@ final class HomeNavTests: XCTestCase {
  /// counts (To do, Working, Review, Done; no Needs you column since 2026-12-08), opening on Working when
  /// something there waits on you; each tab shows its
  /// column's cards. Tapping a card opens its session.
+ @MainActor func testDeskDraftReady() async throws {
+  try await fixture("reset")
+  try await fixture("draft-review")
+  let app=deskApp()
+  app.launch()
+  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
+  deskColumn("ready",app)
+  let draft=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label CONTAINS %@", "desk-ready-", "Review jersey reply")).firstMatch
+  if deskPhone(app) { XCTAssertEqual(app.buttons["desk-tab-ready"].label, "Ready, 1") }
+  XCTAssertTrue(draft.waitForExistence(timeout:6))
+  XCTAssertTrue(draft.label.contains("Draft ready to review"),draft.label)
+  XCTAssertTrue(draft.label.contains("Re: Pan Am and Parapan Am Jerseys"),draft.label)
+  capture("desk-draft-review",app)
+ }
+
  @MainActor func testDeskFirstTab() async throws {
   try await fixture("reset")
   let app=deskApp(directToDesk: false); app.launch()

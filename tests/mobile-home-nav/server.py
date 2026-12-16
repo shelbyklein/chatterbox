@@ -592,8 +592,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/tall-question':
    global TALL_QUESTION
    TALL_QUESTION=True;return self.reply({'ok':True})
-  if self.path=='/test/tasks':tasks_reset(True);DESK_REVISION+=1;return self.reply({'ok':True})
   global DESK_LINKED,DESK_HOLD_ENABLED,DESK_HELD,DESK_HELD_RECORDS
+  if self.path=='/test/draft-review':
+   tasks_reset(True)
+   chat=cid('jersey-reply')
+   DESK_LINKED.append({'id':cid('jersey-task'),'text':'Review jersey reply','chatID':chat})
+   DESK_READY=[{'id':chat,'title':'Review jersey reply','place':'USA Archery','finishedAt':stamp(),
+                'text':'Re: Pan Am and Parapan Am Jerseys','draftTitle':'Draft ready to review'}]
+   DESK_REVISION+=1
+   return self.reply({'ok':True})
+  if self.path=='/test/tasks':tasks_reset(True);DESK_REVISION+=1;return self.reply({'ok':True})
   if self.path=='/test/desk-hold':
    tasks_reset(True);DESK_HOLD_ENABLED=True;DESK_HELD=[];DESK_HELD_RECORDS={};DESK_REVISION+=1
    DESK_LINKED.append({'id':cid('task-Tracker Trapper'),'text':'Choose the progress style','chatID':cid('Tracker Trapper')})

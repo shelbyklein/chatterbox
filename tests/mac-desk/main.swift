@@ -314,6 +314,12 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     desk.load(service)
 
     // MARK: What the Desk shows.
+    var revision = service
+    revision.ready?.removeAll { $0.id == lid.id }
+    revision.working.append(.init(id: lid.id, title: "Revise draft", place: nil, activity: "Draft in progress"))
+    let revisionBoard = DeskModel(snapshot: revision).sections(in: model)
+    check(revisionBoard.working.filter { $0.id == lid.id }.count == 1 && !revisionBoard.ready.contains { $0.id == lid.id },
+          "service Working decision survives an idle Mac thread")
     let sections = desk.sections(in: model)
     let needs = sections.needsYou
     check(Set(needs.map(\.waiting.chatID)) == Set([magazine.id, plan.id, magnets.id, logos.id]) && needs.count == 4,
@@ -434,6 +440,12 @@ func check(_ ok: Bool, _ what: String) { print(ok ? "PASS" : "FAIL", what); if !
     }
     service.agents = nil
     desk.load(service)
+
+    let draftCard = Companion.DeskReady(id: UUID(), title: "Review jersey reply", place: "USA Archery",
+                                        text: "Re: Pan Am and Parapan Am Jerseys", finishedAt: now,
+                                        task: UUID(), draftTitle: "Draft ready to review")
+    try await render(AnyView(DeskReadyRow(item: draftCard, desk: desk).padding(16)), 360, 235, "desk-review-draft")
+    check(frame("readyOpen:\(draftCard.id)") != nil, "draft review card opens its thread")
 
     // Home opens on the Desk when it's chosen; the Desk is the column's first entry.
     model.showDesk()
