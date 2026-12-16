@@ -5,8 +5,8 @@ source "$(dirname "$0")/lib/test-hygiene.sh"
 # old column of icon buttons gone from the chat. Screenshots go to design/thread-sidebar.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-# The column of icon buttons is gone: none of its tiles is drawn by the chat any more.
-if grep -nE 'BriefButton\(|NotesButton\(|RepoButton\(|SessionImages\(|ChatQuickActions\(|WorkThreadButton\(|SidequestButton\(|PCErrandButton\(|WorkStrip\(|iconOnly: true' Chatterbox/Views/ChatView.swift; then
+# Match the retired WorkStrip exactly. FrontWorkStrip is the current row of work thread pills.
+if grep -nE 'BriefButton\(|NotesButton\(|RepoButton\(|SessionImages\(|ChatQuickActions\(|WorkThreadButton\(|SidequestButton\(|PCErrandButton\(|(^|[^[:alnum:]_])WorkStrip\(|iconOnly: true' Chatterbox/Views/ChatView.swift; then
   echo "FAIL the chat still draws the old column of buttons or the Work strip"; exit 1
 fi
 echo "ok   the chat no longer draws the old column of buttons or the Work strip"
