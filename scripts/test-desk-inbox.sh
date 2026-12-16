@@ -4,6 +4,7 @@ source "$(dirname "$0")/lib/test-hygiene.sh"
 source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
+node tests/desk-inbox/outlook.js
 fixture=$(mktemp -d /tmp/chatterbox-test-desk-inbox.XXXXXX)
 trap 'echo "Desk inbox test artifacts: $fixture"' EXIT
 compile_daemon_engine_test "$fixture/test" tests/desk-inbox/main.swift

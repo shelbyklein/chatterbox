@@ -301,6 +301,34 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(askPrompt.contains("JOAD Handbook notes") && askPrompt.contains("[VIP]") && askPrompt.contains("```actions")
               && askPrompt.contains("Always flag staff and print shops"), "ask prompt includes email, VIP badge, custom filter instructions, and actions block")
 
+    var sweep = archieWatcher
+    sweep.useOutlookSweep()
+    try check(sweep.intervalMinutes == 20 && sweep.activeStartHour == 7 && sweep.activeEndHour == 19 && !sweep.unreadOnly,
+              "durable Outlook sweep uses the requested schedule and includes read mail")
+    try check(AgentBrowserEmailScraper.sentURL("https://outlook.cloud.microsoft/mail/0/inbox") == "https://outlook.cloud.microsoft/mail/0/sentitems" &&
+              AgentBrowserEmailScraper.sentURL("https://unrelated.example/mail") == nil, "Sent Items stays in the same Outlook account")
+    var delivered = [AgentWatchedItem]()
+    for (sender,email,subject) in [
+        ("Mary Emmons","mary@example.org","Website Slider Ads"),
+        ("Brandon Lucas","brandon@vendor.example","Northwest Designs Ink"),
+        ("Heather Erickson","heather@example.org","Re: Posters for National Events"),
+        ("ClickUp","noreply@clickup.com","Heather Erickson: It will fit a 13 inch width"),
+        ("ReviewStudio","notifications@reviewstudio.com","Heather Erickson replied on the proof")
+    ] {
+        let msg = AgentWatchedItem(id:subject,source:"email",sender:sender,senderEmail:email,subject:subject,preview:"Manage your email preferences",timestamp:"7:46 AM",unread:false)
+        try check(AgentWatcherFilter.shouldKeep(msg,watcher:sweep),"read human correspondence survives filtering: \(sender)")
+        delivered.append(msg)
+    }
+    var backlog = AgentWatcherCheckpoints()
+    let key = sweep.id.uuidString
+    backlog.collectMail([],sent:false,tab:"inbox",watcher:sweep)
+    backlog.collectMail([realEmail],sent:true,tab:"sent",watcher:sweep)
+    backlog.collectMail(delivered,sent:false,tab:"inbox",watcher:sweep)
+    backlog.collectMail(delivered,sent:false,tab:"inbox",watcher:sweep)
+    let mailboxFile = root.appendingPathComponent("Desk/mailbox-test.json")
+    try backlog.commit(key,to:mailboxFile)
+    let recovered = AgentWatcherCheckpoints.load(mailboxFile)
+    try check(recovered.watchers[key]?.pendingMail?.count == 5 && recovered.watchers[key]?.sentTabID == "sent", "independent mail checkpoints persist once across a busy turn and restart")
     var pts = AgentWatcherCheckpoints()
     pts.recordSeen(["m1", "m2"], for: archieWatcher.id)
     pts.watchers[archieWatcher.id.uuidString]?.seeded = true
