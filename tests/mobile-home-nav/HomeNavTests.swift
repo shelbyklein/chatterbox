@@ -2655,7 +2655,10 @@ final class HomeNavTests: XCTestCase {
    app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
    app.launchArguments=["-mobileChatListPage","projects","-mobileChatListCards",cards ? "YES" : "NO","-mobileChatListSort","recent","-mobileActivityExpanded","YES"]
    app.launch()
-   if tab("Projects",app).waitForExistence(timeout:15) { tab("Projects",app).tap() }
+   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout:15))
+   app.buttons["Connection"].firstMatch.tap()
+   XCTAssertTrue(app.buttons["menu-projects"].waitForExistence(timeout:5))
+   app.buttons["menu-projects"].tap()
    return app
   }
   var app=launch(cards:true)
@@ -2673,9 +2676,9 @@ final class HomeNavTests: XCTestCase {
   }
   XCTAssertTrue(icon(optimizationID).label.hasPrefix("Worktree"), icon(optimizationID).label)
   XCTAssertTrue(icon(columnsID).label.hasPrefix("Work thread"), icon(columnsID).label)
-  // A child working counts as the whole family working (Shelby, 2026-11-23).
+  // Waiting work takes precedence on the parent while other children keep their spinners.
   XCTAssertTrue(icon(columnsID).label.contains("working"), "a work thread is working: \(icon(columnsID).label)")
-  XCTAssertTrue(front.label.contains("Working"), "so its front thread's card shows working: \(front.label)")
+  XCTAssertTrue(front.label.contains("Waiting on you"), "the waiting work thread takes precedence on the parent: \(front.label)")
   let galley=app.buttons["chat-"+uuid("Galley")]
   if !galley.exists { app.swipeUp() }
   XCTAssertTrue(galley.waitForExistence(timeout:5))
@@ -2695,7 +2698,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(activityFamily.frame.insetBy(dx:-1, dy:-1).contains(syncPill.frame) && activityFamily.frame.insetBy(dx:-1, dy:-1).contains(columnsPill.frame),
                 "both work thread pills sit inside Chatterbox's Activity card")
   capture("phone-activity-nested-work", app)
-  tab("Projects",app).tap()
+  tab("Chatterbox",app).tap()
   capture("phone-projects-nested", app)
   // Tapping a nested row shows its title, with Open.
   for _ in 0..<3 where !icon(columnsID).isHittable { app.swipeDown() }
@@ -3158,6 +3161,51 @@ final class HomeNavTests: XCTestCase {
  }
  /// Activity replaces Pinned, including a saved Pinned selection, without changing pins.
  /// Activity uses the ordinary full thread views and keeps its session actions in both modes.
+ @MainActor func testActivitySpaceWork() async throws {
+  try await fixture("reset")
+  try await fixture("space-work")
+  let app = XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
+  app.launchArguments=["-deskIntroduced","YES"]
+  app.launch()
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15))
+  tab("Activity",app).tap()
+  for cards in [true,false] {
+   setBrowsingCards(cards,app)
+   let guide=activity("Needs you: NASP Genesis Event Guide · Programming",app)
+   let posters=activity("Working: NTC posters · Events",app)
+   XCTAssertTrue(guide.waitForExistence(timeout:8))
+   XCTAssertTrue(posters.waitForExistence(timeout:8))
+   XCTAssertFalse(app.descendants(matching:.any)["activity-family-"+uuid("Archie")].exists)
+   capture(cards ? "space-work-cards" : "space-work-list",app)
+  }
+ }
+
+ @MainActor func testHubSpaceWork() async throws {
+  try await fixture("reset")
+  try await fixture("space-work")
+  let app = XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
+                         "CHATTERBOX_PREFERENCES_SUITE":"cb-space-work-"+UUID().uuidString]
+  app.launchArguments=["-mobileChatListPage","hubs","-deskIntroduced","YES"]
+  app.launch()
+  let hub=app.buttons["hub-card-USA Archery"]
+  XCTAssertTrue(hub.waitForExistence(timeout:15))
+  hub.tap()
+  let guide=app.buttons["chat-"+uuid("NASP Genesis Event Guide")]
+  let posters=app.buttons["chat-"+uuid("NTC posters")]
+  let programming=app.buttons["hub-space-Programming"]
+  XCTAssertTrue(programming.waitForExistence(timeout:6))
+  programming.tap()
+  XCTAssertTrue(guide.waitForExistence(timeout:6))
+  XCTAssertTrue(posters.waitForNonExistence(timeout:4))
+  capture("programming-space",app)
+  app.buttons["hub-space-Events"].tap()
+  XCTAssertTrue(posters.waitForExistence(timeout:6))
+  XCTAssertTrue(guide.waitForNonExistence(timeout:4))
+  capture("events-space",app)
+ }
+
  @MainActor func testActivityThreadLayouts() async throws {
   try await fixture("reset")
   let app=XCUIApplication()
@@ -4697,6 +4745,9 @@ final class HomeNavTests: XCTestCase {
    "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
    "playcase-hub": "44D4F38A-08B0-52A1-94A5-9F2278939653",
+   "Archie": "5674F546-D8D4-575A-A8B2-5F4AC59682C4",
+   "NASP Genesis Event Guide": "7CC4D659-8982-5AB5-BD35-E6AB2CC0E515",
+   "NTC posters": "873B0305-ED46-5A47-B9EA-92F33872F57C",
    "studio": "2A955822-AC32-5554-95DF-BB415831052F", "Crystal concept": "7AEBD7DD-A239-547D-A2E7-BD7CA3DC8E5E"][name]!
  }
  /// Global search reaches the fixture project from the dedicated Chatterbox tab.

@@ -256,9 +256,28 @@ func check(_ ok: Bool, _ label: String) {
     let arcadeIconKey = SpaceIcons.key(studioID: nil, projectFolder: arcadeFolder)
     SpaceIcons.shared.setSymbol("gamecontroller.fill", forKey: arcadeIconKey)
     SpaceIcons.shared.setName("Arcade App", forKey: arcadeIconKey)
+    // Folder-backed Spaces can be assigned by work start --place without
+    // being separate project links. Keep the agent relationship for handoff.
+    let programming = RuntimePaths.normalize(playcaseHub.folder + "/programming")
+    try fm.createDirectory(atPath: programming, withIntermediateDirectories: true)
+    SpaceIcons.shared.setName("Programming", forKey: "project:" + programming)
+    let delegated = model.newSidechat(of: agentSession!)
+    delegated.record.workOf = hubAgent.sessionID
+    delegated.record.hubID = playcaseHub.id
+    delegated.record.hubFolder = playcaseHub.folder
+    delegated.record.studioWorkingFolder = programming
+    delegated.setTitle("Delegated work")
+    let ordinary = model.newSidechat(of: agentSession!)
     let chatList = CompanionMapper.chatList(model)
     let hubGroup = chatList.groups.first { $0.hubID == playcaseHub.id }
     check(hubGroup != nil && hubGroup?.kind == .studio, "Companion /v1/chats emits vertical Hub group with backward-compatible kind")
+    let assigned = hubGroup?.chats.first { $0.id == delegated.id }
+    check(assigned?.workOf == hubAgent.sessionID && assigned?.sidechatOf == hubAgent.sessionID &&
+          assigned?.spaceName == "Programming", "Space work belongs to the Hub and retains the agent link")
+    let allRows = chatList.groups.flatMap(\.chats)
+    check(allRows.filter { $0.id == delegated.id }.count == 1 &&
+          chatList.groups.contains { $0.kind == .agents && $0.chats.contains { $0.id == ordinary.id } },
+          "Space work appears once and ordinary Sidechats stay with their agent")
     let spaceSummary = hubGroup?.chats.first { $0.id == spaceHubThread.id }
     check(spaceSummary?.hubID == playcaseHub.id && spaceSummary?.hubName == "PlayCase" && spaceSummary?.spaceName == "Arcade App",
           "Companion ChatSummary carries hubID, hubName, and custom spaceName")
@@ -267,6 +286,8 @@ func check(_ ok: Bool, _ label: String) {
     let iphoneSummary = hubList.hubs.first { $0.id == iphoneHub.id }
     check(playcaseSummary != nil && playcaseSummary?.isPlaybookView == false, "Companion /v1/hubs returns vertical PlayCase Hub")
     check(iphoneSummary != nil && iphoneSummary?.isPlaybookView == true, "Companion /v1/hubs returns By Playbook view")
+    check(playcaseSummary?.spaces.filter { $0.threadIDs.contains(delegated.id) }.map(\.name) == ["Programming"],
+          "delegated work appears in the named Space filter")
     let arcadeSpaceSummary = playcaseSummary?.spaces.first { $0.folder == arcadeFolder }
     check(arcadeSpaceSummary?.name == "Arcade App" && arcadeSpaceSummary?.iconSymbol == "gamecontroller.fill",
           "Companion /v1/hubs Space includes custom name and SF Symbol from SpaceIcons/SpaceNames")

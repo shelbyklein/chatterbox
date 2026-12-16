@@ -232,7 +232,8 @@ def reset():
  VIEW_ICONS=None
  MODEL_COLORS=None
  ASYNC.clear()
- global HUB_SPACES
+ global HUB_SPACES,SPACE_WORK
+ SPACE_WORK=False
  HUB_SPACES=False
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
  BROWSER_GROUPS=[]
@@ -275,10 +276,19 @@ def summary(name,line,branch=None,waiting=False):
  if GEMINI_MEDIA and name=='Loose chat':s['backend']='gemini'
  return s
 PINNED=['Loose chat','SDHQ']
-SIDECHAT=False;ABOUT=False;HUB_SPACES=False
+SIDECHAT=False;ABOUT=False;HUB_SPACES=False;SPACE_WORK=False
 def chats():
  global READS,ACTIVITY
  READS+=1
+ if SPACE_WORK:
+  agent=dict(summary("Archie",""),project=None,agentID=cid("usaa-agent"))
+  jobs=[]
+  for name,space,waiting in [("NASP Genesis Event Guide","Programming",True),("NTC posters","Events",False)]:
+   jobs.append(dict(summary(name,"Review",waiting=waiting),project=None,isRunning=not waiting,
+         workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"),hubName="USA Archery",
+         threadFolder="/Users/fixture/USA Archery/"+space.lower(),spaceName=space))
+  return dict(revision=1,groups=[dict(id="agents",kind="agents",title="Agents",chats=[agent]),
+                dict(id="usa-hub",kind="studio",hubID=cid("usa-hub"),title="USA Archery",chats=jobs)])
  if READS==2:ACTIVITY.append(completed('Tracker Trapper'))
  quest=summary('Sidequest · Render ribbons','Generating image 2 of 4');quest.update({'project':None,'backend':'codex','isRunning':True,'sidechatOf':cid('SDHQ'),'sidequestOf':cid('SDHQ'),'sidequestTask':'Render four ribbon options','sidequestReturned':False})
  groups=[{'id':'projects','kind':'projects','title':'Projects','chats':[summary(*p) for p in PROJECTS]+[quest]},
@@ -579,6 +589,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    WORK_LISTED=True;return self.reply({'ok':True})
   if self.path=='/test/rich':RICH=bool(body.get('value',True));return self.reply({'ok':True})
   # A Sidechat of the Chatterbox project's session: About's Runs here.
+  if self.path=='/test/space-work':
+   global SPACE_WORK
+   SPACE_WORK=True;return self.reply({'ok':True})
   if self.path=='/test/hub-spaces':
    global HUB_SPACES
    HUB_SPACES=True;return self.reply({'ok':True})
@@ -873,6 +886,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
   global USAGE_READS,USAGE_REFRESHES
   if HUB_SPACES and self.path.lower()=='/v1/hubs/'+cid('playcase-hub')+'/context?spacefolder=/users/fixture/playcase.gg':
    return self.reply({'title':'Website guide','subtitle':'PlayCase','path':'/Users/fixture/playcase.gg/CONTEXT.md','content':'Space guide for the store.'})
+  if self.path=='/v1/hubs' and SPACE_WORK:
+   places=[('Programming','NASP Genesis Event Guide'),('Events','NTC posters')]
+   spaces=[dict(name=place,id=place,folder='/Users/fixture/USA Archery/'+place.lower(),threadIDs=[cid(title)]) for place,title in places]
+   return self.reply(dict(hubs=[dict(id=cid('usa-hub'),name='USA Archery',kind='vertical',folder='/Users/fixture/USA Archery',
+       spaces=spaces,threadIDs=[cid(title) for _,title in places])]))
   if self.path=='/v1/hubs' and HUB_SPACES:
    names=[('playcase.gg','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
           ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
