@@ -268,12 +268,21 @@ func check(_ ok: Bool, _ label: String) {
     delegated.record.studioWorkingFolder = programming
     delegated.setTitle("Delegated work")
     let ordinary = model.newSidechat(of: agentSession!)
+    let agentRootJob = try model.newWorkThread(of: agentSession!, title: "Independent Hub job")
+    check(agentRootJob.record.hubID == playcaseHub.id && agentRootJob.record.sidechatOf == nil &&
+          agentRootJob.record.workOf == hubAgent.sessionID, "new work inherits its Hub without becoming a child")
+    for job in [delegated, agentRootJob] {
+        check(model.nestingParent(of: job) == nil && !model.childChats(of: agentSession!).contains { $0.id == job.id }
+            && !model.sidechats(of: agentSession!).contains { $0.id == job.id }, "agent work is independent in Mac navigation")
+    }
+    check(model.workThreads(of: agentSession!).isEmpty && model.childChats(of: agentSession!).contains { $0.id == ordinary.id },
+          "no agent Work strip and an explicit Sidechat stays attached")
     let chatList = CompanionMapper.chatList(model)
     let hubGroup = chatList.groups.first { $0.hubID == playcaseHub.id }
     check(hubGroup != nil && hubGroup?.kind == .studio, "Companion /v1/chats emits vertical Hub group with backward-compatible kind")
     let assigned = hubGroup?.chats.first { $0.id == delegated.id }
-    check(assigned?.workOf == hubAgent.sessionID && assigned?.sidechatOf == hubAgent.sessionID &&
-          assigned?.spaceName == "Programming", "Space work belongs to the Hub and retains the agent link")
+    check(assigned?.workOf == hubAgent.sessionID && assigned?.sidechatOf == nil &&
+          assigned?.spaceName == "Programming", "Old Space work belongs to the Hub and keeps only its reporting route")
     let allRows = chatList.groups.flatMap(\.chats)
     check(allRows.filter { $0.id == delegated.id }.count == 1 &&
           chatList.groups.contains { $0.kind == .agents && $0.chats.contains { $0.id == ordinary.id } },

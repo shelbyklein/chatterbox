@@ -1744,6 +1744,11 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try check(work.workingFolder == admin && work.record.hubID == hub.id && work.record.workOf == sender.id &&
                   work.record.studioWorkingFolder == admin && desk.workThreads(of:sender).first?.place == "Administration",
                   "named Space sets folder and Hub before dispatch and appears in work list")
+        try check(work.record.sidechatOf == nil && model.sidechats(of: sender).isEmpty &&
+                  model.chats(in: hub).contains { $0.id == work.id }, "agent work lives at its own destination")
+        try check(CompanionMapper.detail(sender, model:model).work == nil &&
+                  CompanionMapper.detail(work, model:model).workOfTitle == nil,
+                  "mobile agent and delegated thread have no attached Work strip or parent banner")
         var denied = false
         do { _ = try desk.resolveWorkPlace("../Other",from:sender) } catch { denied = true }
         try check(denied,"work placement refuses non-catalog paths")

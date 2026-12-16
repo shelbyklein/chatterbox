@@ -3161,6 +3161,33 @@ final class HomeNavTests: XCTestCase {
  }
  /// Activity replaces Pinned, including a saved Pinned selection, without changing pins.
  /// Activity uses the ordinary full thread views and keeps its session actions in both modes.
+ @MainActor func testOrdinaryProjectWorkLinks() async throws {
+  try await fixture("reset")
+  try await fixture("tasks")
+  let app = chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].firstMatch.tap()
+  let work = app.buttons["work-strip-C4F14522-94D6-5AF4-BCF1-77AE08737652"]
+  XCTAssertTrue(work.waitForExistence(timeout: 10))
+  work.tap()
+  let parent = app.buttons["work-front-open"]
+  XCTAssertTrue(parent.waitForExistence(timeout: 10))
+  parent.tap()
+  XCTAssertTrue(work.waitForExistence(timeout: 10))
+ }
+
+ @MainActor func testAgentCardsExcludeWork() async throws {
+  try await fixture("reset")
+  try await fixture("space-work")
+  let app = deskApp(directToDesk:false)
+  app.launchArguments = ["-mobileChatListPage","agents","-deskIntroduced","YES"]
+  app.launch()
+  if deskTab(app).waitForExistence(timeout: 10) { deskTab(app).tap() }
+  let card = app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH 'agent-card-'")).firstMatch
+  XCTAssertTrue(card.waitForExistence(timeout:12))
+  XCTAssertFalse(app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH 'agent-child-'")).firstMatch.exists)
+  capture("agents-without-work",app)
+ }
+
  @MainActor func testActivitySpaceWork() async throws {
   try await fixture("reset")
   try await fixture("space-work")
@@ -3176,7 +3203,7 @@ final class HomeNavTests: XCTestCase {
    let posters=activity("Working: NTC posters · Events",app)
    XCTAssertTrue(guide.waitForExistence(timeout:8))
    XCTAssertTrue(posters.waitForExistence(timeout:8))
-   XCTAssertFalse(app.descendants(matching:.any)["activity-family-"+uuid("Archie")].exists)
+   XCTAssertFalse(app.descendants(matching:.any)["activity-family-"+uuid("USA Archery Agent")].exists)
    capture(cards ? "space-work-cards" : "space-work-list",app)
   }
  }
@@ -4745,7 +4772,7 @@ final class HomeNavTests: XCTestCase {
    "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
    "playcase-hub": "44D4F38A-08B0-52A1-94A5-9F2278939653",
-   "Archie": "5674F546-D8D4-575A-A8B2-5F4AC59682C4",
+   "USA Archery Agent": "62715408-5421-5A4D-8B94-31FAFC704EA2",
    "NASP Genesis Event Guide": "7CC4D659-8982-5AB5-BD35-E6AB2CC0E515",
    "NTC posters": "873B0305-ED46-5A47-B9EA-92F33872F57C",
    "studio": "2A955822-AC32-5554-95DF-BB415831052F", "Crystal concept": "7AEBD7DD-A239-547D-A2E7-BD7CA3DC8E5E"][name]!

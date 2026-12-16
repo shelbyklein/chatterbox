@@ -281,12 +281,14 @@ def chats():
  global READS,ACTIVITY
  READS+=1
  if SPACE_WORK:
-  agent=dict(summary("Archie",""),project=None,agentID=cid("usaa-agent"))
+  agent=dict(summary("USA Archery Agent",""),project=None,agentID=cid("usaa-agent"))
   jobs=[]
   for name,space,waiting in [("NASP Genesis Event Guide","Programming",True),("NTC posters","Events",False)]:
    jobs.append(dict(summary(name,"Review",waiting=waiting),project=None,isRunning=not waiting,
          workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"),hubName="USA Archery",
          threadFolder="/Users/fixture/USA Archery/"+space.lower(),spaceName=space))
+  rootJob=dict(summary("Hub task","Review"),project=None,workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"))
+  jobs.append(rootJob)
   return dict(revision=1,groups=[dict(id="agents",kind="agents",title="Agents",chats=[agent]),
                 dict(id="usa-hub",kind="studio",hubID=cid("usa-hub"),title="USA Archery",chats=jobs)])
  if READS==2:ACTIVITY.append(completed('Tracker Trapper'))

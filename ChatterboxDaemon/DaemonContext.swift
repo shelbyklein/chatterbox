@@ -12,7 +12,11 @@ typealias AppModel=DaemonContext
     var companionListRevision:Int{runtime.state.sequence}
     func companionRevision(of id:UUID)->Int{runtime.state.revisions[id.uuidString] ?? 0}
     var sidebarProjects:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder != nil && $0.record.worktreeOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
-    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.hubID==nil && $0.record.sidechatOf==nil}}
+    func isAgentWork(_ chat: ChatSession) -> Bool {
+        guard let id = chat.record.workOf else { return false }
+        return family().agents.contains(id)
+    }
+    var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.hubID==nil && ($0.record.sidechatOf==nil || isAgentWork($0))}}
     var sidebarAgents:[ChatSession]{activeSessions.filter{$0.record.agentID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
@@ -23,7 +27,7 @@ typealias AppModel=DaemonContext
         let parents=Set(active.map(\.id)),converted=Set(active.compactMap{$0.record.convertedProjectFolder})
         return active.filter { chat in
             let r=chat.record
-            return r.agentID == nil && r.studioID == studio.id && !(r.sidechatOf.map(parents.contains) ?? false) && !(r.worktreeOf.map(converted.contains) ?? false)
+            return r.agentID == nil && r.studioID == studio.id && (isAgentWork(chat) || !(r.sidechatOf.map(parents.contains) ?? false)) && !(r.worktreeOf.map(converted.contains) ?? false)
         }
     }
     func chats(in hub: Hub) -> [ChatSession] {
@@ -32,7 +36,7 @@ typealias AppModel=DaemonContext
     func indexedHubSessions(in hub: Hub) -> [ChatSession] {
         let idx = family()
         return (idx.hubSessions[hub.id] ?? []).filter { chat in
-            !(chat.record.sidechatOf.map(idx.activeIDs.contains) ?? false)
+            isAgentWork(chat) || !(chat.record.sidechatOf.map(idx.activeIDs.contains) ?? false)
         }
     }
     func nonStudioSessions(underNormalizedFolder normalizedFolder: String) -> [ChatSession] {
@@ -61,6 +65,7 @@ typealias AppModel=DaemonContext
         var sequence: Int
         var count: Int
         var activeIDs: Set<UUID>
+        var agents: Set<UUID>
         var sidechats: [UUID: [ChatSession]]
         var worktrees: [String: [ChatSession]]
         var projects: [String: ChatSession]
@@ -71,12 +76,13 @@ typealias AppModel=DaemonContext
     private func family() -> FamilyIndex {
         if let index = familyIndex, index.sequence == runtime.state.sequence, index.count == sessions.count { return index }
         var activeIDs = Set<UUID>()
+        let agents = Set(sessions.filter { $0.record.agentID != nil }.map(\.id))
         var sidechats: [UUID: [ChatSession]] = [:], worktrees: [String: [ChatSession]] = [:], projects: [String: ChatSession] = [:]
         var hubSessions: [UUID: [ChatSession]] = [:], nonStudioUnderFolder: [String: [ChatSession]] = [:]
         for s in activeSessions {
             activeIDs.insert(s.id)
             let r = s.record
-            if let parent = r.sidechatOf { sidechats[parent, default: []].append(s) }
+            if let parent = r.sidechatOf, !(r.workOf == parent && agents.contains(parent)) { sidechats[parent, default: []].append(s) }
             if let folder = r.worktreeOf { worktrees[folder, default: []].append(s) }
             else if r.sidechatOf == nil {
                 if let folder = r.projectFolder, projects[folder] == nil { projects[folder] = s }
@@ -103,7 +109,7 @@ typealias AppModel=DaemonContext
         let built = FamilyIndex(
             sequence: runtime.state.sequence,
             count: sessions.count,
-            activeIDs: activeIDs,
+            activeIDs: activeIDs, agents: agents,
             sidechats: sidechats,
             worktrees: worktrees,
             projects: projects,
