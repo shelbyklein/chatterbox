@@ -88,6 +88,33 @@ private actor Pilot: StudioTransport {
         check(await link.sends.count == 2 && relaunched.draft.pending != nil && !relaunched.canSend, "unconfirmed send survives quit and never auto-retries")
         relaunched.resolve(keep:true)
         check(relaunched.canSend && relaunched.draft.text == "did this arrive?", "user can recover the original text")
+        // Two folders with the same prefix are separate spaces. Work threads can
+        // have a private work directory yet still belong under the parent's space.
+        let hub = UUID(), category = UUID()
+        let archive = """
+        {"version":1,"hubs":[{"id":"\(hub)","name":"Projects","folder":"/Hubs/Projects",
+          "spaces":[{"name":"Shop","folder":"/Hubs/Projects/shop","icon":"cart","context":"Shop guide","tools":["browser"],"skills":["design"],"unavailable":["local"]},
+                    {"name":"Shop mobile","folder":"/Hubs/Projects/shop-mobile"}]}],
+         "playbooks":[],"nested":[{"name":"Orders","folder":"/Hubs/Projects/shop/orders"},
+           {"name":"Forms","folder":"/Hubs/Projects/shop/orders/forms"}],
+         "categories":[{"id":"\(category)","name":"Research","sortOrder":0}],
+         "tools":["browser"],"skills":["design"],"unavailable":["local"]}
+        """
+        let catalog = try JSONDecoder().decode(StudioCatalog.self,from:Data(archive.utf8))
+        let primary = catalog.hubs[0].root
+        let spaces = catalog.children(of:primary)
+        check(spaces.map(\.name)==["Shop","Shop mobile"] && spaces.first?.icon=="cart", "custom order, name and symbol")
+        check(catalog.children(of:spaces[0]).map(\.name)==["Orders"] && catalog.parent(of:catalog.nested[1].folder)?.name=="Orders", "nested context keeps its parent")
+        check(spaces[0].context=="Shop guide" && spaces[0].tools==["browser"] && spaces[0].unavailable==["local"] && spaces[0].skills==["design"], "context and scoped capabilities")
+        func scoped(_ index:Int, _ parent:UUID?=nil) -> StudioThread {
+            var record = StudioThread.Record(id:UUID(),title:"Chat",activeBackend:"codex",updatedAt:Date(),archivedAt:nil,assistantID:nil,items:[])
+            record.studioWorkingFolder = parent == nil ? spaces[index].folder : nil
+            record.sidechatOf = parent
+            return StudioThread(record:record,running:false,revision:1,summary:nil,totalCount:0,pendingItems:nil)
+        }
+        let shop = scoped(0), child = scoped(0,shop.id), sibling = scoped(1)
+        check(catalog.threads(in:spaces[0],all:[shop,child,sibling]).map(\.id)==[shop.id,child.id], "scoped threads include sidechats without prefix collisions")
+        check(catalog.threads(in:primary,all:[shop,child,sibling]).count==3, "Hub includes all descendant spaces")
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:1250,height:740),styleMask:[.titled,.closable],backing:.buffered,defer:false)
