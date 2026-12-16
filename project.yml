@@ -251,6 +251,9 @@ targets:
         Dev:
           APNS_ENVIRONMENT: development
           PRODUCT_BUNDLE_IDENTIFIER: com.shelbyklein.Chatterbox.mobile.dev
+          # On physical Duo, unoptimized SwiftUI view construction exhausted
+          # the main thread stack on cold launch. Keep simulator debugging intact.
+          "SWIFT_OPTIMIZATION_LEVEL[sdk=iphoneos*]": "-O"
           CODE_SIGN_ENTITLEMENTS: ChatterboxMobile/ChatterboxMobileDev.entitlements
           ASSETCATALOG_COMPILER_APPICON_NAME: AppIconDev
           EXCLUDED_SOURCE_FILE_NAMES: ChatterboxWidget.appex ChatterboxNotificationService.appex
