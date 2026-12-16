@@ -57,7 +57,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply({}, 401)
         path = self.path.partition("?")[0]
         if path == "/v1/addresses":
-            return self.reply({"addresses": [address, "internet@45.55.22.33"]})
+            return self.reply({"addresses": [address, "internet-studio@45.55.22.33" if studio else "internet@45.55.22.33"]})
         if path == "/v1/chats":
             group = dict(id="projects", kind="projects", title="Projects", chats=[chat])
             return self.reply({"revision": 1, "groups": [group]})

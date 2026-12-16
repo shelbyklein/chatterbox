@@ -32,6 +32,12 @@
 # The outcome goes to ~/Library/Application Support/Chatterbox/Diagnostics/service-restart.txt
 # (Chatterbox Dev: Application Support/Chatterbox Dev/Diagnostics).
 set -uo pipefail
+# The Studio has no Xcode tools. Its managed interpreter is available both
+# to the SSH installer and to the subsequently detached launchd worker.
+python=/usr/bin/python3
+if [[ "$(id -un)" == sk-mac-studio && -x "$HOME/.local/share/chatterbox-tools/runtime/bin/python3.14" ]]; then
+  python="$HOME/.local/share/chatterbox-tools/runtime/bin/python3.14"
+fi
 dev=0
 for arg in "$@"; do [[ "$arg" == --dev ]] && dev=1; done
 if (( dev )); then
@@ -51,7 +57,7 @@ log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$report"; }
 # doesn't answer. The sequence goes up with every event a reply produces (output, a tool step,
 # a saved record), so an unchanged sequence means no reply is mid-stream right now.
 service_status() {
-  /usr/bin/python3 - "$sup/daemon.sock" <<'PY' 2>/dev/null || echo err
+  "$python" - "$sup/daemon.sock" <<'PY' 2>/dev/null || echo err
 import json, socket, sys, uuid
 s = socket.socket(socket.AF_UNIX); s.settimeout(10); s.connect(sys.argv[1]); f = s.makefile("rwb")
 def ask(op, body):
@@ -108,7 +114,7 @@ if [[ "${RESTART_SERVICE_DETACHED:-}" != 1 ]]; then
   fi
   worker="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
   job="$sup/Diagnostics/service-restart.plist"
-  /usr/bin/python3 - "$job" "$queue_label" "$worker" "$@" <<'PY' || exit 1
+  "$python" - "$job" "$queue_label" "$worker" "$@" <<'PY' || exit 1
 import plistlib,sys
 with open(sys.argv[1], 'wb') as f:
     plistlib.dump({'Label':sys.argv[2], 'ProgramArguments':['/bin/bash',*sys.argv[3:]],
@@ -179,7 +185,7 @@ fi
 # comes after ("starting" until then). Ask every second, for up to RESTART_SERVICE_HEALTH_WAIT
 # seconds (60), and say how long it took.
 health_check() {
-  /usr/bin/python3 - "$sup/daemon.sock" <<'PY' 2>/dev/null || echo failed
+  "$python" - "$sup/daemon.sock" <<'PY' 2>/dev/null || echo failed
 import socket,json,uuid,sys
 s=socket.socket(socket.AF_UNIX); s.settimeout(5)
 s.connect(sys.argv[1]); f=s.makefile('rwb')

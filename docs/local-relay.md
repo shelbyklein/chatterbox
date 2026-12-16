@@ -40,9 +40,25 @@ Build with the local Go 1.25 or newer toolchain and cached Swift packages. The h
 
 ## Internet relay
 
+### Switch between the MacBook and Mac Studio
+
+Each Mac has a separate gateway key, relay identity and pair of listeners. Both can use the same public IPv4 address. The Studio’s LaunchAgent selects the Studio listeners. Only the corresponding paired device can authenticate to a Mac. Leave the original MacBook and Dev service configurations in place.
+
+1. On home Wi-Fi, open **⋯ → Switch Mac** and select the Studio. If it is already paired, keep that pairing. Wait for the Studio’s thread list to refresh.
+2. Open **Settings** and check the selected Mac. Turn on **Use internet relay only**. Confirm that **Last connection** shows **Internet relay**, then switch the toggle off.
+3. Test again over cellular. The Studio can serve its own chats while the MacBook sleeps.
+
+The authenticated address list uses `internet@<IPv4>` for the original service and `internet-studio@<IPv4>` for the Studio. The app maps those labels to fixed ports for its edition. Older clients ignore the Studio route and continue to use the LAN. Keep the server IP in the phone build’s per-address ATS configuration.
+
+### Check an individual Mac
+
 Use the same edition of Chatterbox on both devices. An existing secure pairing carries over. After the first secure connection on your home network, open Settings on the phone. Both relay switches are normally off. Turn on **Use internet relay only** to verify the server from home, then switch it back off. On cellular the app tries the internet route first. On Wi-Fi the app tries the local network and can fall back to the internet route. **Last connection** shows the route that answered.
 
 The Mac gives the phone the server address over the authenticated addresses request. It never comes from a QR code. No router port forwarding or DNS record is required. The public relay can see endpoint addresses, timing and traffic volume. Only the Mac and the paired phone handle the inner TLS session. The Mac requires the phone certificate on internet connections, verifies the token and disallows enrollment there.
+
+### Update the existing Studio
+
+Build the signed production bundle on the build Mac. Stage it on the Studio under `build/DerivedData/Build/Products/Release` alongside the install and restart scripts. Use `scripts/install.sh --studio-host --update OLD_DAEMON_SHA256` with the digest of the installed service recorded before staging, then `scripts/restart-service.sh`. The update validates both signatures, keeps a rollback ZIP, and swaps just the bundle. It leaves the enrolled devices, LaunchAgent, workspace and Dev app in place. The one-time import path is only for a fresh Studio.
 
 ### Server setup
 
@@ -51,9 +67,10 @@ Each Mac service writes its public P-256 point to `InternetGateway.pub` in its o
 | Edition | Unit and executable name | Mac data directory under Application Support | PhonePort | MacPort |
 |---|---|---|---|---|
 | Production | `chatterbox-relay` | Chatterbox | 443 | 47326 |
+| Studio production | `chatterbox-relay-studio` | Chatterbox on the Studio | 47327 | 47328 |
 | Dev | `chatterbox-relay-dev` | Chatterbox Dev | 47425 | 47426 |
 
-Use separate keys and configurations for each edition even when sharing a server. The production unit grants its dynamic user permission to bind the low port. Below, substitute the matching name for `<unit>`.
+Use separate keys and configurations for every Mac and edition on a shared server. The Studio Dev port pair 47427 and 47428 is reserved and stays closed unless provisioned separately. The production unit grants its dynamic user permission to bind the low port. Below, substitute the matching name for `<unit>`.
 
 1. Build the Linux executable from `relay/` using the build lock, local toolchain, `GOOS=linux GOARCH=amd64 CGO_ENABLED=0` and `go build -trimpath -buildvcs=false`. Copy the executable over SSH to `/usr/local/libexec/<unit>` and check its digest.
 2. On the server create `/etc/<unit>`. Run the executable once with `--new-relay-key /etc/<unit>/relay.key`. Save its stdout as `relay.pub`. Transfer only the public point to the Mac. The systemd unit loads the private file as a credential.

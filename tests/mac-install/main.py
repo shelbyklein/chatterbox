@@ -145,6 +145,14 @@ class Delivery(unittest.TestCase):
                 self.assertFalse(any(e[0] in ('xcodebuild', 'ditto', 'open') for e in events))
 
 
+    def test_studio_update_refuses_the_build_mac(self):
+        if subprocess.check_output(["id", "-un"], text=True).strip() == "sk-mac-studio":
+            self.skipTest("Run this negative check on the build Mac")
+        result = subprocess.run(["/bin/bash", "scripts/install.sh", "--studio-host", "--update", "wrong"],
+                                cwd=ROOT, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("only for the configured Mac Studio", result.stderr)
+
     def test_studio_import_isolates_sessions_and_preserves_the_transcript(self):
         import hashlib
         with tempfile.TemporaryDirectory() as folder:

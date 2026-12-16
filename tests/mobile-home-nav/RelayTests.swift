@@ -116,12 +116,12 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["settings-add-mac"].waitForExistence(timeout: 5))
         app.terminate()
 
-        func settings() {
+        func settings(route: String = "Direct") {
             XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
             app.buttons["Connection"].tap()
             XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
             app.buttons["Settings"].tap()
-            XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 12))
+            XCTAssertTrue(app.descendants(matching: .any)["dev-route-" + route].waitForExistence(timeout: 12))
         }
 
         // The two hosts deliberately use the same thread UUID. Check the actual
@@ -144,6 +144,7 @@ extension HomeNavTests {
 
         app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["STUDIO_INVITE"])
         app.launchEnvironment["TEST_STUDIO"] = try XCTUnwrap(env["STUDIO_PORT"])
+        app.launchEnvironment["TEST_STUDIO_INTERNET"] = try XCTUnwrap(env["STUDIO_INTERNET_PORT"])
         app.launch()
         checkDraft(write: "Laptop draft")
         settings()
@@ -154,6 +155,18 @@ extension HomeNavTests {
         XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
         XCTAssertEqual(app.buttons["switch-mac"].label, "Relay test Mac")
         capture("two-paired-macs", app)
+        // Both Macs advertise the same public IP. Only the Studio listener
+        // can authenticate this session. Force that route, then cold-start it.
+        XCTAssertTrue(internet.waitForExistence(timeout: 6))
+        internet.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
+        XCTAssertTrue(app.descendants(matching: .any)["dev-route-Internet relay"].waitForExistence(timeout: 12))
+        capture("studio-internet", app)
+        app.terminate()
+        app.launchEnvironment["TEST_STUDIO"] = try XCTUnwrap(env["UNAVAILABLE_PORT"])
+        app.launch()
+        settings(route: "Internet relay")
+        XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        app.launchEnvironment["TEST_STUDIO"] = try XCTUnwrap(env["STUDIO_PORT"])
         app.terminate()
         app.launch()
         settings()

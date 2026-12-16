@@ -31,6 +31,8 @@ func TestHostedRelay(t *testing.T) {
 	phonePort, macPort, name := "47425", 47426, "chatterbox-dev.local"
 	switch os.Getenv("CHATTERBOX_TRIAL_FLAVOR") {
 	case "", "dev":
+	case "studio":
+		phonePort, macPort, name = "47327", 47328, "chatterbox.local"
 	case "production":
 		phonePort, macPort, name = "443", 47326, "chatterbox.local"
 	default:

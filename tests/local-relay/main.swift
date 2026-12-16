@@ -44,7 +44,14 @@ precondition(request.results?.first?.payloadStringValue == original.code)
 print("PASS QR round trip, local addresses only, expiry, rotation, cancellation and one-time redemption")
 
 precondition(InternetRelay.host("internet@45.55.22.33") == "45.55.22.33")
+let studioRoute = InternetRelay.route(host: "45.55.22.33", studio: true)
+precondition(InternetRelay.endpoint(studioRoute)?.host == "45.55.22.33")
+precondition(InternetRelay.endpoint(studioRoute)?.port == Flavor.current.studioInternetPhonePort)
+precondition(InternetRelay.endpoint("internet@45.55.22.33")?.port == 443)
+precondition(Set([Flavor.real, Flavor.dev].flatMap { [$0.internetPhonePort, $0.internetGatewayPort, $0.studioInternetPhonePort, $0.studioInternetGatewayPort] }).count == 8)
+precondition((try? DevInvitation(original.code.replacingOccurrences(of: hosts[0], with: studioRoute))) == nil)
 for invalid in ["localhost", "127.0.0.1", "0.0.0.0", "192.168.1.11", "100.70.1.1", "169.254.169.254", "45.55.22.33:443", "45.55.22.33/foo", "45.55.22.033", "230.0.0.1"] {
+    precondition(InternetRelay.host("internet-studio@" + invalid) == nil)
     precondition(InternetRelay.host("internet@" + invalid) == nil)
 }
 precondition((try? DevInvitation(original.code.replacingOccurrences(of: hosts[0], with: "internet@45.55.22.33"))) == nil)

@@ -30,11 +30,12 @@ final class DevRelay {
         }
     }
 
+    private let isStudio = ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1"
     private var internetConfig: InternetConfig?
     private var internetKey: P256.Signing.PrivateKey?
     var internetRoute: String? {
         guard let config = internetConfig, internetKey != nil else { return nil }
-        return InternetRelay.prefix + config.host
+        return InternetRelay.route(host: config.host, studio: isStudio)
     }
 
     private func prepareInternetKey() throws {
@@ -161,7 +162,8 @@ final class DevRelay {
             config["Backend"] = Int(CompanionServer.port)
             if let remote = internetConfig, let internetKey {
                 config["Remote"] = [
-                    "Host": remote.host, "MacPort": Int(Flavor.current.internetGatewayPort),
+                    "Host": remote.host,
+                    "MacPort": Int(isStudio ? Flavor.current.studioInternetGatewayPort : Flavor.current.internetGatewayPort),
                     "Key": internetKey.rawRepresentation.base64EncodedString(),
                     "Peer": remote.peer.base64EncodedString()
                 ] as [String:Any]
