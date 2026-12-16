@@ -13,6 +13,7 @@ export CHATTERBOX_BROWSER_DIR="$TMP/AgentBrowser"
 export CHATTERBOX_BROWSER_PORT=$(free_port)
 SERVER_PORT=$(free_port)
 NODE_BIN=$([[ -x /opt/homebrew/bin/node ]] && echo /opt/homebrew/bin/node || command -v node)
+"$NODE_BIN" tests/agent-browser/outlook.js
 
 cleanup_browser() {
   bin/agent-browser stop >/dev/null 2>&1 || true

@@ -1,5 +1,5 @@
 #!/bin/sh
-":" //#; if [ -x /opt/homebrew/bin/node ]; then exec /opt/homebrew/bin/node "$0" "$@"; else exec node "$0" "$@"; fi
+":" //#; runtime=node; if [ -x /opt/homebrew/bin/node ]; then runtime=/opt/homebrew/bin/node; fi; if ! diagnostic=$("$runtime" --version 2>&1); then case "$diagnostic" in *dyld*|*dylib*|*simdjson*) echo "Agent Browser cannot start. Node could not load a shared library. For Homebrew Node, run brew upgrade node and retry. If already current, run brew reinstall node." >&2;; *) echo "Agent Browser could not start Node. Check node --version and the installed Node path." >&2;; esac; exit 1; fi; exec "$runtime" "$0" "$@"
 'use strict';
 
 /**
@@ -1335,7 +1335,8 @@ async function resolveTab(tabSelector, { visible = false, sessionId = null, newT
   if (newTab) {
     const created = await createTab('about:blank');
     tabs = await listTabs();
-    const chosen = (created?.id && tabs.find((t) => t.id === created.id)) || tabs[tabs.length - 1] || tabs[0];
+    const chosen = created?.id && tabs.find((t) => t.id === created.id);
+    if (!chosen) throw new Error('Could not verify a fresh tab. Existing tabs were left alone.');
     if (sid && chosen) {
       saveSessionTabBinding(sid, chosen.id, tabs, { append: true });
     }
@@ -1403,6 +1404,11 @@ async function withPage(tabSelector, fn, opts = {}) {
   const tab = await resolveTab(tabSelector, opts);
   if (!tab?.webSocketDebuggerUrl) {
     throw new Error('Could not attach to a browser tab.');
+  }
+  const owner = loadTabGroups().find(g => g.tabIDs.includes(tab.id))?.sessionID;
+  const access = mailAccess(tab, owner, getCurrentSessionId(opts.sessionId));
+  if (access === 'watcher-read-only' || (access === 'other-session' && getCurrentSessionId(opts.sessionId))) {
+    throw new Error('This mailbox tab belongs to a watcher or another session. Open a new tab in your session to continue.');
   }
   // Record real use separately from passive status polling. Never store page content.
   const noteUse = () => {
@@ -1494,6 +1500,112 @@ async function waitForPageReady(cdp, timeoutMs = 20000, settleMs = 400) {
 // Core Browser Operations
 // ---------------------------------------------------------------------------
 
+// A mailbox observer owns a separate tab. An open Inbox in another group
+// must never be treated as an editor for the current conversation.
+function watcherTab(id) {
+  return /^[A-Za-z0-9_-]+$/.test(id) && fs.existsSync(path.join(BROWSER_ROOT,'watcher-tabs',id));
+}
+function outlookURL(url) {
+  try {
+    const u=new URL(url);
+    return u.protocol==='https:' && !u.username && !u.password && !u.port &&
+      ['outlook.cloud.microsoft','outlook.office.com','outlook.office365.com','outlook.live.com'].includes(u.hostname) ? u : null;
+  } catch { return null; }
+}
+function mailAccess(tab,owner,session) {
+  if (watcherTab(tab.id)) return 'watcher-read-only';
+  if (!outlookURL(tab.url)) return undefined;
+  if (!owner) return 'unassigned';
+  return session && owner.toLowerCase()===session.toLowerCase() ? 'session-owned' : 'other-session';
+}
+
+// This function runs in the fresh Drafts tab. Never type, save, discard or send.
+// Only match unambiguous rows and only inspect the resulting draft editor.
+async function reopenOutlookDraft(subject, draftID) {
+  const clean = t => (t||'').replace(/\s+/g,' ').trim();
+  const wait = () => new Promise(resolve=>setTimeout(resolve,300));
+  const inDrafts = () => /\/mail\/(?:[^/]+\/)?drafts(?:\/|$)/i.test(location.pathname);
+  const bodySelector='[contenteditable="true"][role="textbox"][aria-label*="message body" i], [contenteditable="true"][aria-label*="message body" i]';
+  for(let n=0;n<24;n++){
+    if(!inDrafts()) throw new Error('Outlook Drafts is unavailable. Check the account and sign-in.');
+    const rows=Array.from(document.querySelectorAll('[role="option"][data-convid], [role="listbox"] [role="option"]'));
+    const hits=rows.filter(row=>{
+      const exact=Array.from(row.querySelectorAll('span,[title]')).some(el=>clean(el.textContent)===clean(subject)||clean(el.title)===clean(subject));
+      return exact && (!draftID || ['data-itemid','data-item-id','data-convid','id'].some(k=>row.getAttribute(k)===draftID));
+    });
+    if(hits.length>1) throw new Error('Multiple matching drafts. Supply the exact Drafts row ID.');
+    if(hits.length===1){
+      if(document.querySelector(bodySelector)) throw new Error('Drafts already has an editor open. Cannot verify a fresh read.');
+      hits[0].click();
+      break;
+    }
+    if(n===23) throw new Error('No matching draft visible in Drafts.');
+    await wait();
+  }
+  for(let n=0;n<24;n++){
+    await wait();
+    const bodies=Array.from(document.querySelectorAll(bodySelector)).filter(el=>el.getClientRects().length);
+    if(bodies.length>1) throw new Error('Multiple editors are open.');
+    if(!bodies.length) continue;
+    const body=bodies[0];
+    const scope=body.closest('[role="dialog"],[role="main"]') || document;
+    const subjectField=scope.querySelector('input[aria-label*="subject" i], input[placeholder*="subject" i]');
+    if(subjectField && clean(subjectField.value)!==clean(subject)) throw new Error('Reopened subject does not match.');
+    const copy=body.cloneNode(true);
+    copy.querySelectorAll('blockquote,#divRplyFwdMsg,[id*="appendonsend" i],.gmail_quote').forEach(el=>el.remove());
+    copy.querySelectorAll('br,div,p,li').forEach(el=>el.append(' '));
+    const recipients=[];
+    const attachments=[];
+    const fields=scope.querySelectorAll('[aria-label],[title],[data-email],[data-automationid="Ribbon-ContactCard"]');
+    for(const el of fields){
+      if(body.contains(el)||el.closest('[role="listbox"],[role="navigation"]')||!el.getClientRects().length)continue;
+      const label=el.getAttribute('aria-label')||'';
+      const title=el.getAttribute('title')||'';
+      const text=[label,title,el.getAttribute('data-email')||''].join(' ');
+      if(el.hasAttribute('data-email')||/remove recipient|recipient pill|email address|remove .*@/i.test(text)||
+          el.closest('[aria-label="To"],[aria-label="Cc"],[aria-label="Bcc"],[aria-label*="recipients" i]')){
+        recipients.push(...(text.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi)||[]));
+      }
+      if(/attachment|attached file/i.test(text)||el.closest('[data-attachment-id],[aria-label*="attachment" i]')){
+        for(const name of [label,title,el.innerText||'']){
+          const file=clean(name).replace(/^(?:remove |download |open )?(?:attachment|attached file)[: ]+/i,'').replace(/[, ]+\d+(?:\.\d+)?\s*(?:KB|MB|bytes).*$/i,'');
+          if(/\.[a-z0-9]{1,10}$/i.test(file) && !file.includes('@')) attachments.push(file);
+        }
+      }
+    }
+    if(n<5 || scope.querySelector('[aria-busy="true"],[role="progressbar"]'))continue;
+    return {body:clean(copy.textContent), recipients,attachments};
+  }
+  throw new Error('Draft did not finish reopening. Persistence is unverified.');
+}
+function compareDraft(expected,actual) {
+  const clean = text=>String(text||'').replace(/\s+/g,' ').trim();
+  const same=(left,right,lower=false)=>{
+    const normalize=items=>[...new Set(items.map(v=>lower?clean(v).toLowerCase():clean(v)))].sort();
+    return JSON.stringify(normalize(left))===JSON.stringify(normalize(right));
+  };
+  const body=clean(expected.body), actualBody=clean(actual.body);
+  if(!body || !(actualBody===body||actualBody.startsWith(body+' ')))throw new Error('Reopened draft body is blank, incomplete or different.');
+  if(!expected.recipients.length || !same(expected.recipients,actual.recipients,true))throw new Error('Reopened draft recipients are missing or different.');
+  if(!same(expected.attachments,actual.attachments))throw new Error('Reopened draft attachments are missing or different.');
+  return {verified:true,unsent:true,recipientCount:expected.recipients.length,attachmentCount:expected.attachments.length};
+}
+async function cmdVerifyOutlookDraft(expected) {
+  const {subject,body,recipients,attachments,tab,draftID}=expected;
+  if(!subject?.trim()||!body?.trim()||!Array.isArray(recipients)||!recipients.length||!Array.isArray(attachments)||
+     [...recipients,...attachments].some(x=>typeof x!=='string'||!x.trim()))throw new Error('Supply subject, body, recipient addresses and attachment names (use [] for none).');
+  const tabs=await cmdTabs();
+  const source=tabs.tabs.find(t=>t.id===(tab||tabs.currentSessionGroup?.activeTabID));
+  if(!source || source.mailAccess!=='session-owned')throw new Error('Specify an Outlook tab owned by this session.');
+  const base=outlookURL(source.url);
+  const account=base.pathname.match(/^\/mail\/(\d+|[^/]*@[^/]+)\//i)?.[1];
+  const url=base.origin+'/mail/'+(account?account+'/':'')+'drafts';
+  const check=await cmdOpen({url,newTab:true,autoLogin:false});
+  if(!check.tabId || check.tabId===source.id || outlookURL(check.url)?.origin!==base.origin) throw new Error('Could not reach a fresh Drafts tab in the same account.');
+  const actual=await withPage(check.tabId,cdp=>callFunctionInPage(cdp,reopenOutlookDraft.toString(),[subject,draftID||null]));
+  return {...compareDraft(expected,actual),tabId:check.tabId};
+}
+
 async function cmdTabs() {
   const version = await getBrowserVersion();
   const tabs = version ? await listTabs() : [];
@@ -1514,6 +1626,7 @@ async function cmdTabs() {
         id,
         title,
         url,
+        mailAccess: mailAccess({id,url}, g?.sessionID, sid),
         ...(g ? {
           groupId: g.id,
           groupName: g.name,
@@ -2425,6 +2538,21 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
 
 const MCP_TOOLS = [
   {
+    name: 'browser_verify_outlook_draft',
+    description: "Reopen an unsent Outlook draft from a new Drafts tab in this session. Require the exact subject, complete authored body, recipient addresses and attachment names. Does not send or modify mail. A mismatch means the save is unverified.",
+    inputSchema: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        tab: { type: 'string', description: 'ID of your own Outlook tab' },
+        draftID: { type: 'string', description: 'Drafts row ID for duplicate subjects' },
+        subject: { type: 'string' }, body: { type: 'string' },
+        recipients: { type: 'array', items: { type: 'string' } },
+        attachments: { type: 'array', items: { type: 'string' } }
+      },
+      required: ['subject','body','recipients','attachments']
+    }
+  },
+  {
     name: 'browser_status',
     description: 'Check persistent Agent Browser status (running/stopped, headless/visible, open tabs, saved sites, and whether each site secret is available).',
     inputSchema: { type: 'object', properties: {} },
@@ -2481,7 +2609,7 @@ const MCP_TOOLS = [
   },
   {
     name: 'browser_tabs',
-    description: 'List open tabs in the persistent Agent Browser.',
+    description: 'List browser tabs. Outlook mailAccess distinguishes watcher-read-only, session-owned and other-session tabs. Always draft in your own new tab.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -2628,6 +2756,8 @@ const MCP_TOOLS = [
 
 async function executeMcpTool(name, args = {}) {
   switch (name) {
+    case 'browser_verify_outlook_draft':
+      return await cmdVerifyOutlookDraft(args);
     case 'browser_status':
       return await cmdStatus();
     case 'browser_open':
@@ -2829,7 +2959,7 @@ function printHelp() {
   console.log(`agent-browser — Persistent Agent Chrome + Zero-Exposure Auto-Login
 
 Commands:
-  status                         Show browser status, open tabs, and saved sites
+  verify-outlook-draft           Verify a freshly reopened draft using JSON on stdin\n  status                         Show browser status, open tabs, and saved sites
   open <url> [--site NAME]       Navigate (with --site, auto-relogins if expired)
   login <site> [--url URL]       Ensure signed in using Chatterbox Secrets
   show [url]                     Pop persistent Chrome open visibly on Mac (for CAPTCHA/SSO)
@@ -2879,6 +3009,9 @@ async function main() {
 
   let result;
   switch (cmd) {
+    case 'verify-outlook-draft':
+      result = await cmdVerifyOutlookDraft(JSON.parse(fs.readFileSync(0, 'utf8')));
+      break;
     case 'status':
       result = await cmdStatus();
       break;

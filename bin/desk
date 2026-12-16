@@ -8,6 +8,9 @@
                     --goal defines your combined goal with Shelby (what done looks like
                     together—not an autonomous prompt). Defaults to this session
                     ($CHATTERBOX_CHAT_ID) and its Studio or project.
+  desk update TASK --ready [--summary "Subject"]   mark an unsent, verified draft Ready on idle
+  desk update TASK --working                      return it to Working for revisions
+  desk list --ready                                show linked drafts awaiting review
   desk goal "GOAL" [--task ID] [--chat ID] [--clear]
                     set or update the combined goal on this session's linked Desk task
   desk add "TEXT" [--goal GOAL] [--place NAME] [--note NOTE] [--this-thread | --chat ID]

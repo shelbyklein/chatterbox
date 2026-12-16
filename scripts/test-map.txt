@@ -147,3 +147,10 @@ Core/Chatterbox/Views/StudioWorkspace.swift test-studio-client.sh
 scripts/lib/model_colors.py test-model-colors.sh
 scripts/install-model-color-sync.py test-model-colors.sh
 scripts/install-dev.sh test-mac-install.sh
+
+# Desk Agent handoffs, browser mail and verification fixtures
+Core/Chatterbox/Engine/DeskWatchers.swift test-desk-inbox.sh test-desk.sh
+tests/desk-inbox/outlook.js test-desk-inbox.sh
+tests/agent-browser/outlook.js test-agent-browser.sh
+tests/work-threads/cli.py test-work-threads.sh
+Core/Chatterbox/Engine/ChatSession+Sidequest.swift test-sidequest.sh test-desk.sh

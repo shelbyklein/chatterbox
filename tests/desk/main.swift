@@ -1569,12 +1569,18 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     func checkDraftReview(_ scoped: Companion.DeskAgent, _ other: Companion.DeskAgent, _ studio: Studio) async throws {
         let chat = try runtime.insert(record("Jersey email", studio: studio, items: [
             DisplayItem(kind: .user, text: "Draft my reply"),
-            DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys", phase: .final)
+            DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys\nReopened it in Drafts and verified the contents.", phase: .final)
         ]))
         let task = try desk.makeTask(.init(chatID: chat.id))
         func card() -> Companion.DeskReady? { desk.snapshot().ready?.first { $0.task == task } }
         func working() -> Bool { desk.snapshot().working.contains { $0.task == task } }
         try check(card()?.draftTitle == "Draft ready to review" && card()?.text == "Re: Jerseys" && !working(), "Outlook handoff includes subject")
+        let verified = chat.record.items.removeLast()
+        chat.record.items.append(DisplayItem(kind: .assistant,text:"Outlook draft saved. The reopened draft was blank.",phase:.final))
+        try check(working() && card() == nil,"blank Outlook draft stays Working")
+        chat.record.items.removeLast()
+        chat.record.items.append(verified)
+        try check(card()?.draftTitle != nil,"verified Outlook save restores Ready")
         let before = chat.items.count
         func mark(_ ready: Bool, from caller: UUID, as aid: UUID? = nil) async throws -> JSON {
             var body: [String: JSON] = ["action": "updateTask", "id": .string(task.uuidString), "chatID": .string(caller.uuidString),
@@ -1613,7 +1619,12 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         chat.record.items.append(save)
         try check(working(), "failed save tool is not a handoff")
         chat.record.items[chat.record.items.count - 1].toolState = .done
-        try check(card()?.draftTitle != nil, "successful communication tool is a handoff")
+        try check(working() && card() == nil, "Outlook create alone cannot prove persistence")
+        var verification = DisplayItem(kind:.tool,text:"Reopened saved draft")
+        verification.tool = "mcp:agent-browser/browser_verify_outlook_draft"
+        verification.toolState = .done
+        chat.record.items.append(verification)
+        try check(card()?.draftTitle != nil, "successful readback is a handoff")
         chat.record.items.append(DisplayItem(kind: .user, text: "Make it a comment"))
         chat.record.items.append(DisplayItem(kind: .assistant, text: "Here it is.\n```draft\nThe jerseys are ready.\n```\nShould I post it?", phase: .final))
         try check(card()?.draftTitle != nil && !desk.snapshot().needsYou.contains { $0.task == task }, "draft block appears once even with a review question")
@@ -1629,7 +1640,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         }
         func freshDraft() throws {
             chat.record.items.append(DisplayItem(kind: .user, text: "Draft a follow-up"))
-            chat.record.items.append(DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys", phase: .final))
+            chat.record.items.append(DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys\nReopened it in Drafts and verified the contents.", phase: .final))
             try check(card()?.draftTitle != nil, "fresh draft available for another handoff")
         }
         try desk.hold(task, reason: "response")

@@ -7,6 +7,7 @@ source "$(dirname "$0")/lib/test-hygiene.sh"
 source "$(dirname "$0")/lib/compile-engine-test.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
+/usr/bin/python3 -B tests/work-threads/cli.py
 task_dir=$(mktemp -d /tmp/chatterbox-test-work.XXXXXX)
 trap 'echo "Work threads test artifacts: $task_dir"' EXIT
 export CHATTERBOX_DATA_DIR="$task_dir/data" CHATTERBOX_HOST_DIR="$task_dir/host"

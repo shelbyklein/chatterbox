@@ -329,6 +329,38 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try backlog.commit(key,to:mailboxFile)
     let recovered = AgentWatcherCheckpoints.load(mailboxFile)
     try check(recovered.watchers[key]?.pendingMail?.count == 5 && recovered.watchers[key]?.sentTabID == "sent", "independent mail checkpoints persist once across a busy turn and restart")
+    // The agent may stay busy across several sweeps. A failed Sent request
+    // must not erase an Inbox reply, and start-up must not replay the mailbox.
+    let busyEngine = AgentWatcherEngine()
+    let busyFile = root.appendingPathComponent("Desk/busy-mail.json")
+    busyEngine.checkpointsFile = busyFile
+    let busySession = ChatSession(record: ConversationRecord(model:"default",effort:"",personality:.pragmatic))
+    busySession.isRunning = true
+    busyEngine.sessionLookup = { _ in busySession }
+    var probeCount = 0
+    busyEngine.pollMailbox = { url, _ in
+        probeCount += 1
+        let sent = url.hasSuffix("/sentitems")
+        if sent && probeCount == 4 { throw RuntimeFailure("Sent temporarily unavailable") }
+        var row = delivered[0]
+        row.id = sent ? "outgoing" : "reply"
+        row.source = sent ? "sent" : "email"
+        return (.init(signedOut:false,url:url,messages:probeCount <= 2 ? [] : [row]),sent ? "out":"in")
+    }
+    await busyEngine.runWatcher(agent:fakeAgent,watcher:sweep,manual:false)
+    await busyEngine.runWatcher(agent:fakeAgent,watcher:sweep,manual:false)
+    let partialMail = AgentWatcherCheckpoints.load(busyFile).watchers[key]
+    try check(partialMail?.pendingMail?.map(\.id) == ["reply"] && partialMail?.lastProblem?.contains("Sent Items") == true, "busy inbox durable despite Sent failure")
+    await busyEngine.runWatcher(agent:fakeAgent,watcher:sweep,manual:false)
+    let recoveredMail = AgentWatcherCheckpoints.load(busyFile).watchers[key]
+    try check(probeCount == 6 && recoveredMail?.pendingMail?.map(\.id) == ["reply","outgoing"] && recoveredMail?.lastProblem == nil,
+              "busy session never blocks polling and retries only unrecorded mail")
+    let oldState = AgentWatcherCheckpoints.load(busyFile)
+    var otherState = oldState
+    otherState.watchers["other"] = .init(seeded:true)
+    try otherState.commit("other",to:busyFile)
+    try oldState.commit(key,to:busyFile)
+    try check(AgentWatcherCheckpoints.load(busyFile).watchers["other"]?.seeded==true, "overlapping watchers preserve independent checkpoints")
     var pts = AgentWatcherCheckpoints()
     pts.recordSeen(["m1", "m2"], for: archieWatcher.id)
     pts.watchers[archieWatcher.id.uuidString]?.seeded = true
