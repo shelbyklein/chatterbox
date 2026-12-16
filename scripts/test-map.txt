@@ -129,3 +129,7 @@ Core/Shared/BrowserTabManager.swift  test-agent-browser-tabs.sh test-mobile-home
 Core/ChatterboxMobile/MobileAgentBrowserView.swift  test-mobile-home-nav.sh
 
 Core/Chatterbox/Views/MarkdownText.swift test-mobile-scroll.sh
+
+Core/Chatterbox/Engine/StudioClient.swift test-studio-client.sh
+Core/Chatterbox/Engine/StudioLink.swift test-studio-client.sh
+Core/Chatterbox/Views/StudioWorkspace.swift test-studio-client.sh
