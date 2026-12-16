@@ -43,8 +43,14 @@ Task { @MainActor in
         let model=DaemonContext(runtime);context=model
         // The Studio hosts interactive chats. Scheduled work stays on its original Mac.
         let interactiveHost = ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1"
+        let mailOwner: DeskStore.MailHandoff?
+        do { mailOwner = try DeskStore.shared.prepareMailHandoff(studio: interactiveHost) }
+        catch {
+            mailOwner = nil
+            RuntimeHooks.note("Outlook handoff needs review: \(error.localizedDescription)")
+        }
         if interactiveHost {
-            RuntimeHooks.note("Studio host: scheduled work, watchers and connectors disabled")
+            RuntimeHooks.note("Studio host: only explicitly assigned mailbox monitoring can run automatically")
         } else {
             let automations=AutomationRunner(model);AutomationRunner.shared=automations;automations.start()
             // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
@@ -69,12 +75,14 @@ Task { @MainActor in
         ToolScopes.agentParentScopesLookup = { id in
             DeskStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
         }
-        AgentWatcherEngine.shared.agentsLookup = { DeskStore.shared.agents }
+        AgentWatcherEngine.shared.agentsLookup = {
+            DeskStore.shared.automaticWatcherAgents(studio: interactiveHost, assignment: mailOwner)
+        }
         AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
         AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
         AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
         AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
-        if !interactiveHost { AgentWatcherEngine.shared.start() }
+        if !interactiveHost || mailOwner?.studio == true { AgentWatcherEngine.shared.start() }
         NotificationCenter.default.addObserver(forName:Notification.Name("ChatterboxRuntimeOpenPin"),object:nil,queue:.main){note in
             MainActor.assumeIsolated{if let pin=note.object as? Pin,let payload=try? JSON.value(pin){runtime.publishUIRequest("pin.open",payload:payload)}}
         }
@@ -93,8 +101,8 @@ Task { @MainActor in
         RuntimeHooks.agentTell={try DeskStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
         RuntimeHooks.applyScopeApproval={try DeskStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in
+            AgentWatcherEngine.shared.handleTurnEnded(session)
             if !interactiveHost {
-                AgentWatcherEngine.shared.handleTurnEnded(session)
                 NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands)
             }
             session.automaticTurn=false
