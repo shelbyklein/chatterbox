@@ -3,7 +3,7 @@
 
   tell "SESSION" "MESSAGE"   send MESSAGE to another session; its agent hears it as a
                              <session_message> and picks it up (queued if it's mid-reply)
-  tell --list [WORDS]        sessions to send to, newest first (titles with WORDS)
+  tell --reopen "SESSION" "MESSAGE"   explicitly reopen an authorized archived thread on delivery\n  tell --list [WORDS]        sessions to send to, newest first (titles with WORDS)
   tell --read "SESSION" [--last N]
                              that session's latest messages (default 6), to pull in what it knows
 
@@ -89,9 +89,9 @@ def sessions(service):
     return [c["record"] for c in listed]
 
 
-def find(chats, wanted, me=None):
+def find(chats, wanted, me=None, reopen=False):
     """The one session `wanted` names: an id or its start, an exact title, or words in one title."""
-    live = [r for r in chats if not r.get("archivedAt") and r["id"] != me]
+    live = [r for r in chats if (reopen or not r.get("archivedAt")) and r["id"] != me]
     w = wanted.strip().lower()
     by_id = [r for r in chats if r["id"].lower() == w or (len(w) >= 6 and r["id"].lower().startswith(w))]
     if len(by_id) == 1:
@@ -130,6 +130,7 @@ def ago(stamp):
 
 def main():
     parser = argparse.ArgumentParser(prog="tell", description="Hand information between Chatterbox sessions.")
+    parser.add_argument("--reopen", action="store_true", help="include archived sessions and reopen the selected one on delivery")
     parser.add_argument("--chat", help="the session sending (else this session)")
     parser.add_argument("--list", nargs="*", metavar="WORDS", help="sessions to send to, newest first")
     parser.add_argument("--read", metavar="SESSION", help="a session's latest messages")
@@ -142,13 +143,13 @@ def main():
 
     if args.list is not None:
         words = [w.lower() for w in args.list]
-        found = [r for r in newest(chats) if not r.get("archivedAt") and all(w in (r.get("title") or "").lower() for w in words)]
+        found = [r for r in newest(chats) if (args.reopen or not r.get("archivedAt")) and all(w in (r.get("title") or "").lower() for w in words)]
         if not found:
             print("No sessions match." if words else "No sessions.")
         for r in found[:25]:
             folder = r.get("projectFolder") or r.get("worktreeOf")
             place = f" · {os.path.basename(folder.rstrip('/'))}" if folder else ""
-            state = " · working" if r.get("_running") else ""
+            state = " · archived" if r.get("archivedAt") else " · working" if r.get("_running") else ""
             print(f"{r['id'][:8]}  {r.get('title') or 'Untitled'}{place}{state} · {ago(r.get('updatedAt'))}")
         return
 
@@ -168,8 +169,11 @@ def main():
     if not args.session or not args.message:
         parser.error('send with: tell "SESSION" "MESSAGE"')
     me = current_chat(chats, args.chat)
-    target = find(chats, args.session, me=me)
-    title = service.request("tell", {"chatID": me, "to": target["id"], "text": args.message})
+    target = find(chats, args.session, me=me, reopen=args.reopen)
+    body = {"chatID": me, "to": target["id"], "text": args.message}
+    if args.reopen:
+        body["reopen"] = True
+    title = service.request("tell", body)
     print(f"Sent to “{title}”. Its agent picks it up{' after its current reply' if target.get('_running') else ' now'}.")
 
 

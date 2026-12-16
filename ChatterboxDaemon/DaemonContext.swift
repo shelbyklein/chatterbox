@@ -173,9 +173,9 @@ typealias AppModel=DaemonContext
     }
     /// A work thread of `front` (plans/work-threads.md), built as the app builds them; its brief
     /// is sent by whoever started it (DeskStore.startWork).
-    func newWorkThread(of front:ChatSession,title:String) throws ->ChatSession {
+    func newWorkThread(of front:ChatSession,title:String, destination: WorkDestination? = nil) throws ->ChatSession {
         let anchor=front.record.sidechatOf.flatMap{id in sessions.first{$0.id==id}} ?? front
-        return try runtime.insert(ChatSession.workThreadRecord(of:front,anchor:anchor,title:title))
+        return try runtime.insert(ChatSession.workThreadRecord(of:front,anchor:anchor,title:title, destination: destination))
     }
     /// A PC errand from `parent`: `files` go to the PC first, then a sidequest there on the
     /// parent's own agent (or `backend`) does the task, and its answer and files come back.

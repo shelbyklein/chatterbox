@@ -1700,6 +1700,33 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try desk.ignore(task)
     }
 
+    private func testHubDelegation() throws {
+        let base = try folder("hub-delegation")
+        let admin = base + "/admin"
+        try FileManager.default.createDirectory(atPath: admin, withIntermediateDirectories: true)
+        let hub = Hub(name:"Events Hub",folder:base)
+        try runtime.updateHubs(runtime.hubs + [hub])
+        let names = RuntimePaths.data.appendingPathComponent("SpaceNames.json")
+        try JSONEncoder().encode(["project:"+admin:"Administration"]).write(to:names)
+        let agent = try desk.createAgent(.init(name:"Event agent",scopeKind:"hub",scopeID:hub.id.uuidString,scopeLabel:hub.name))
+        guard let sender = runtime.session(agent.sessionID) else { throw RuntimeFailure("No agent") }
+        let work = try desk.startWork(from:sender,.init(place:"Administration",title:"Posters",brief:"Prepare brief."),source:"test")
+        try check(work.workingFolder == admin && work.record.hubID == hub.id && work.record.workOf == sender.id &&
+                  work.record.studioWorkingFolder == admin && desk.workThreads(of:sender).first?.place == "Administration",
+                  "named Space sets folder and Hub before dispatch and appears in work list")
+        var denied = false
+        do { _ = try desk.resolveWorkPlace("../Other",from:sender) } catch { denied = true }
+        try check(denied,"work placement refuses non-catalog paths")
+        let legacy = try model.newChat()
+        legacy.record.sidechatOf = work.id
+        try check(desk.sessionMatchesAgent(legacy,agent:agent),"indirectly linked child inherits Hub")
+        let unrelated = try model.newChat()
+        unrelated.record.projectFolder = base + "-other"
+        unrelated.setArchived(true)
+        do { try sender.tell(unrelated,"Should fail",reopen:true) } catch {}
+        try check(unrelated.record.archivedAt != nil,"out-of-scope archived chat stays archived")
+    }
+
     func runAgentsAndDone() async throws {
     let autoBeforeTrack = desk.autoStartOverride
     // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
@@ -1866,6 +1893,14 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let hadDelegations = desk.recordAgentRunEnded(agentID: archeryAgent.id, runSessionID: archeryRun.id, summary: "No changes.")
     try check(hadDelegations && desk.agent(id: archeryAgent.id)?.lastSummary == "4 delegated",
               "recordAgentRunEnded reports delegation count even when no Desk cards changed")
+
+    archeryArchived.isRunning = true
+    try archeryRun.tell(archeryArchived, "Follow up", reopen: true)
+    try check(archeryArchived.record.archivedAt == nil && archeryArchived.record.pendingAutomaticMessages?.count == 1,
+              "explicit reopen delivers to a scoped archived thread")
+    archeryArchived.isRunning = false
+    archeryArchived.setArchived(true)
+    try testHubDelegation()
 
     // Multi-scope Agent: assign multiple Studios and Projects to one Agent.
     let multiProjectDir = FileManager.default.temporaryDirectory.appendingPathComponent("multi-scope-proj-\(UUID().uuidString)")

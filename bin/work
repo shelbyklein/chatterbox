@@ -2,8 +2,8 @@
 """Work threads: fresh Chatterbox threads that do one piece of work for this session (the front
 thread) and report back to it (plans/work-threads.md).
 
-  work start "TITLE" --brief TEXT [--agent claude|codex|gemini] [--model M]
-                    a work thread in this session's folder, started with the brief as its first
+  work start "TITLE" --brief TEXT [--place SPACE] [--agent claude|codex|gemini] [--model M]
+                    a work thread in this folder or a named Hub Space, with the brief as its first
                     message (it gets the brief, not this conversation), on this session's agent
                     and model unless you choose; its task goes on the Desk. Prints its id.
                     --brief - reads the brief from stdin.
@@ -169,6 +169,7 @@ def main():
     start.add_argument("--brief", required=True, help="what to do, what's decided, which files to read (- reads stdin)")
     start.add_argument("--agent", choices=["claude", "codex", "gemini"])
     start.add_argument("--model")
+    start.add_argument("--place", help="Space name within the caller’s Hub, e.g. Admin")
     commands.add_parser("list", parents=[common], help="this session's work threads")
     report = commands.add_parser("report", parents=[common], help="from a work thread: send a result to its front thread")
     report.add_argument("text", nargs="+")
@@ -190,6 +191,10 @@ def main():
         if not brief:
             fail("give it a brief: what to do, what's decided, which files to read.")
         body = {"action": "start", "chatID": chat, "title": title, "brief": brief}
+        if args.place is not None:
+            if not args.place.strip():
+                fail("name a Space for --place")
+            body["place"] = args.place.strip()
         if args.agent:
             body["agent"] = args.agent
         if args.model:
@@ -230,7 +235,8 @@ def main():
             print("No work threads.")
         for t in threads:
             status = f": {t['status']}" if t.get("state") == "working" and t.get("status") else ""
-            print(f"- {t.get('title')} [{STATES.get(t.get('state'), t.get('state'))}{status}; {t.get('backend')}] {t.get('id')}")
+            place = f" · {t['place']}" if t.get("place") else ""
+            print(f"- {t.get('title')}{place} [{STATES.get(t.get('state'), t.get('state'))}{status}; {t.get('backend')}] {t.get('id')}")
     elif args.command == "done":
         if not args.threads and not args.ready:
             fail("name the work threads (ids from `work list`), or pass --ready for every finished one.")

@@ -573,7 +573,7 @@ import CoreFoundation
             let from=try chat(r.body)
             guard role=="ui" || (role=="agent" && from.isRunning) else{throw RuntimeFailure("permission_denied")}
             guard let to=r.body["to"]?.string.flatMap(UUID.init(uuidString:)).flatMap(runtime.session) else{throw RuntimeFailure("chat_not_found")}
-            try from.tell(to,r.body["text"]?.string ?? "")
+            try from.tell(to,r.body["text"]?.string ?? "", reopen: r.body["reopen"]?.bool == true)
             return .string(to.title)
         case "returnSidequest":
             let s=try chat(r.body)
