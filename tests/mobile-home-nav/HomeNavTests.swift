@@ -254,6 +254,66 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(thread.waitForExistence(timeout:6))
  }
 
+ @MainActor func testSyncedModelColors() async throws {
+  try await fixture("reset")
+  try await fixture("model-colors",body:["choices":["claude":["value":"pink","changed":2]]])
+  let app = XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456",
+                         "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"palette-"+UUID().uuidString]
+  app.launchArguments=["-mobileChatListPage","activity","-deskIntroduced","YES"]
+  app.launch()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:16))
+  app.buttons["Connection"].tap()
+  app.buttons["Settings"].tap()
+  app.buttons["Appearance"].tap()
+  let pink=app.buttons["appearance-claude-pink"]
+  XCTAssertTrue(pink.waitForExistence(timeout:8))
+  XCTAssertTrue(pink.isSelected)
+  app.buttons["appearance-claude-purple"].tap()
+  let purple=app.buttons["appearance-claude-purple"]
+  XCTAssertTrue(purple.isSelected)
+  var picked=false
+  for _ in 0..<20 {
+   let result = try await fixture("model-colors",method:"GET") as? [String:Any]
+   if let choices=result?["choices"] as? [String:[String:Any]], choices["claude"]?["value"] as? String == "purple" {
+    XCTAssertNil(choices["queued"])
+    picked=true;break
+   }
+   try await Task.sleep(for:.milliseconds(200))
+  }
+  XCTAssertTrue(picked)
+  // A second device changes Codex while the same appearance screen is open.
+  try await fixture("model-colors",body:["choices":["codex":["value":"pink","changed":4]]])
+  let codex=app.buttons["appearance-codex-pink"]
+  let selected=NSPredicate(format:"selected == true")
+  await fulfillment(of:[expectation(for:selected,evaluatedWith:codex)],timeout:14)
+  XCTAssertTrue(purple.isSelected)
+  capture("synced-model-colors",app)
+  try await fixture("model-colors",body:["choices":["codex":["value":"#33A4CC","changed":5]]])
+  let custom=app.buttons["appearance-codex-#33A4CC"]
+  XCTAssertTrue(custom.waitForExistence(timeout:14))
+  XCTAssertTrue(custom.isSelected)
+  XCTAssertTrue(purple.isSelected)
+  app.terminate()
+  app.launch()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:16))
+  app.buttons["Connection"].tap()
+  app.buttons["Settings"].tap()
+  app.buttons["Appearance"].tap()
+  XCTAssertTrue(purple.waitForExistence(timeout:8))
+  XCTAssertTrue(purple.isSelected && custom.isSelected)
+  let reset=app.buttons["Restore Defaults"]
+  for _ in 0..<5 where !reset.isHittable { app.swipeUp() }
+  reset.tap()
+  try await Task.sleep(for:.seconds(1))
+  let result=try await fixture("model-colors",method:"GET") as? [String:Any]
+  let choices=result?["choices"] as? [String:[String:Any]]
+  XCTAssertEqual(choices?["claude"]?["value"] as? String,"#D97757")
+  XCTAssertEqual(choices?["codex"]?["value"] as? String,"#10A37F")
+  XCTAssertEqual(choices?["bedrock"]?["value"] as? String,"#FF9900")
+  XCTAssertEqual(choices?["gemini"]?["value"] as? String,"#4C8DF6")
+  XCTAssertEqual(choices?.count,4)
+ }
  @MainActor func testSyncedViewIcons() async throws {
   try await fixture("reset")
   let app=chatterboxHome()

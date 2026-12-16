@@ -8,8 +8,6 @@ struct ChatterboxMobileApp: App {
     @State private var widgetChat: WidgetChatShortcut?
     @State private var widgetChatResult: UUID?
     @AppStorage(MobileAppearance.schemeKey, store: AppPreferences.defaults) private var scheme = "system"
-    @AppStorage(MobileAppearance.claudeKey, store: AppPreferences.defaults) private var claudeColor = ReaderStyle.claudeDefault
-    @AppStorage(MobileAppearance.codexKey, store: AppPreferences.defaults) private var codexColor = ReaderStyle.codexDefault
 
     init() {
         #if DEBUG
@@ -27,8 +25,7 @@ struct ChatterboxMobileApp: App {
             let store = hosts.active
             Group {
                 if store.isPaired {
-                    // Redrawn when the agents' colors change (Appearance).
-                    ChatterboxTabs().id(claudeColor + "|" + codexColor)
+                    ChatterboxTabs()
                         .modifier(TabletLayoutOnBigScreens())
                         .background { ScreenshotShortcut(store: store).allowsHitTesting(false) }
                         #if DEBUG

@@ -66,6 +66,19 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
     try writeIcon(nil)
     try check(CompanionMapper.chatList(context).viewIcons == [:], "service follows Reset Icons")
 
+    let original = MacModelColors.update()!
+    try check(original.choices.isEmpty, "untouched defaults are not edits")
+    let local = MacModelColors.update(edits: ["claude":"pink","gemini":"purple"])!
+    var phone = Companion.ModelColors()
+    phone.edit(["bedrock":"#10A37F", "claude":"blue"], at: 1)
+    let merged = MacModelColors.update(merging: phone)!
+    try check(merged.value("claude") == "pink" && merged.value("gemini") == "purple"
+              && merged.value("bedrock") == "#10A37F", "independent phone and Mac model colors merge")
+    let reset = MacModelColors.update(edits: Companion.ModelColors.builtIn)!
+    try check(reset.value("claude") == "#D97757" && reset.merging(local) == reset,
+              "reset wins over stale palette")
+    try check(MacModelColors.update() == reset, "palette survives a new read")
+
     // Viewing chat A on mobile (POST /v1/chats/<id>/seen -> markChatSeen):
     context.markChatSeen(aID)
     let seenEvent = events.last

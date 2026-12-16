@@ -53,6 +53,8 @@ tests/widget/                            test-widget.sh
 Core/Chatterbox/Engine/ChatSession+Status.swift test-desk.sh
 
 ChatterboxMobile/ChatterboxMobileApp.swift test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileAppearance.swift test-mobile-home-nav.sh test-mobile-transcript-cache.sh
+Core/Chatterbox/Engine/CompanionServer.swift test-seen-sync.sh test-mobile-idempotency.sh
 Core/ChatterboxMobile/MobileNewChat.swift test-mobile-home-nav.sh
 
 Core/Shared/WidgetProviderIntent.swift test-widget.sh test-mobile-home-nav.sh
@@ -140,3 +142,8 @@ Core/Chatterbox/Views/MarkdownText.swift test-mobile-scroll.sh
 Core/Chatterbox/Engine/StudioClient.swift test-studio-client.sh
 Core/Chatterbox/Engine/StudioLink.swift test-studio-client.sh
 Core/Chatterbox/Views/StudioWorkspace.swift test-studio-client.sh
+
+# Paired model color exchange and per-provider conflict handling.
+scripts/lib/model_colors.py test-model-colors.sh
+scripts/install-model-color-sync.py test-model-colors.sh
+scripts/install-dev.sh test-mac-install.sh

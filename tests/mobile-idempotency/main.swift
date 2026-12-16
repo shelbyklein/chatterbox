@@ -79,6 +79,25 @@ app.setActivationPolicy(.accessory)
     let reset = try await iconList(customized.revision)
     precondition(reset.revision > customized.revision && reset.viewIcons == [:])
     print("PASS paired chat list publishes only known icons, invalidates on icon changes, caches and resets")
+    func writeColors(_ data: Data, _ auth: String?, _ code: Int) async throws -> Data {
+        let (bytes, response) = try await URLSession.shared.data(for: make("127.0.0.1","/v1/model-colors","POST",data,auth))
+        precondition((response as? HTTPURLResponse)?.statusCode == code)
+        return bytes
+    }
+    var colors = Companion.ModelColors()
+    colors.edit(["claude":"pink","bedrock":"#10A37F"])
+    let encoded = try Companion.encoder.encode(colors)
+    _ = try await writeColors(encoded,nil,401)
+    _ = try await writeColors(Data(#"{"choices":{"queued":{"value":"purple","changed":1}}}"#.utf8),token,400)
+    let saved = try await writeColors(encoded,token,200)
+    let stored = try Companion.decoder.decode(Companion.ModelColors.self, from:saved)
+    precondition(stored==colors)
+    let changed = try await iconList(reset.revision)
+    precondition(changed.modelColors == stored && changed.revision > reset.revision)
+    _ = try await writeColors(encoded,token,200)
+    let stable = try await iconList()
+    precondition(stable.revision == changed.revision)
+    print("PASS model colors require pairing, exclude unrelated preferences and invalidate lists once")
     var posts: [(String,String?)] = []
     var discarded: Data?
     func lostReply(_ path: String, body: Data, afterFirst: () -> Void = {}) async throws -> Companion.ChatDetail {

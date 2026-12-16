@@ -12,6 +12,14 @@ struct ChatterboxApp: App {
             ContentView()
                 .environment(model)
                 .defaultAppStorage(AppPreferences.defaults)
+                .task {
+                    // A paired phone or the other Mac can update the palette
+                    // while this window is open. Keep the current selection intact.
+                    while !Task.isCancelled {
+                        MacModelColors.update()?.display(in: AppPreferences.defaults)
+                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                    }
+                }
                 .onOpenURL { url in
                     guard url.scheme==Flavor.current.urlScheme,url.host=="chat",let id=UUID(uuidString:url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))) else{return}
                     if usingStudio { StudioClient.shared.leave() }

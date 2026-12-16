@@ -13,11 +13,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 now=0 reopen=1 pilot=0
+studio_update=""
 for arg in "$@"; do
   case "$arg" in
     --now) now=1 ;;
     --no-open) reopen=0 ;;
     --studio-pilot) pilot=1 ;;
+    --studio-update=*) studio_update="${arg#*=}"; [[ "$studio_update" =~ ^[0-9a-f]{64}$ && $# -eq 1 ]] || exit 2 ;;
     *) echo "Unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -32,7 +34,13 @@ DATA="$HOME/Library/Application Support/$NAME"
 AGENT="$HOME/Library/LaunchAgents/$LABEL.plist"
 domain="gui/$(id -u)"
 
-if (( pilot )); then
+if [[ -n "$studio_update" ]]; then
+  # Update only the signed Dev bundle on the existing Studio pilot.
+  [[ "$(id -un)" == sk-mac-studio && "$(scutil --get LocalHostName)" == Shelbys-Mac-Studio ]]
+  [[ "$(plutil -extract EnvironmentVariables.CHATTERBOX_DEV_PILOT raw -o - "$AGENT")" == 1 ]]
+  [[ "$(plutil -extract ProgramArguments.0 raw -o - "$AGENT")" == "$APP/Contents/MacOS/$DAEMON" ]]
+  [[ -d "$APP" && ! -L "$APP" && -d "$BUILD" && ! -L "$BUILD" ]]
+elif (( pilot )); then
   # A copied runtime or existing LaunchAgent could own live jobs. Never replace either.
   for path in "$APP" "$AGENT" "$DATA" "$HOME/$NAME"; do
     if [[ -e "$path" || -L "$path" ]]; then
@@ -69,8 +77,31 @@ check "the host's flavor" "$(/usr/libexec/PlistBuddy -c 'Print ChatterboxFlavor'
 [[ ! -e "$BUILD/Contents/MacOS/chatterboxd" ]] || check "the service's name" chatterboxd "$DAEMON"
 codesign --verify --deep --strict "$BUILD" || { echo "The Dev build's signature doesn't check out; nothing installed." >&2; exit 1; }
 
-if (( pilot )); then
+if (( pilot )) || [[ -n "$studio_update" ]]; then
   codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "9F3MKVW9C5"' "$BUILD"
+fi
+
+if [[ -n "$studio_update" ]]; then
+  check "installed app" "$(signed_id "$APP")" "$APP_ID"
+  codesign --verify --strict --deep "$APP"
+  umask 077
+  mkdir -p build/previous
+  backup="build/previous/Chatterbox-Dev-$(date +%Y%m%d%H%M%S).app.zip"
+  [[ ! -e "$backup" ]]
+  ditto -c -k --keepParent "$APP" "$backup"
+  "$HOME/.local/share/chatterbox-tools/runtime/bin/python3.14" -I -B - "$APP" "$BUILD" "$studio_update" <<'PY'
+import ctypes, hashlib, os, pathlib, sys
+app, new, expected = sys.argv[1:]
+daemon = pathlib.Path(app) / "Contents/MacOS/chatterboxd-dev"
+if hashlib.sha256(daemon.read_bytes()).hexdigest() != expected:
+    sys.exit("Studio Dev changed while staging.")
+if ctypes.CDLL(None, use_errno=True).renamex_np(os.fsencode(app), os.fsencode(new), 2):
+    raise OSError(ctypes.get_errno(), "Could not swap Dev bundles")
+PY
+  codesign --verify --strict --deep "$APP"
+  ./scripts/restart-service.sh --dev
+  echo "Updated the Studio Dev app. Kept its prior bundle in $backup."
+  exit 0
 fi
 
 # Dev's service LaunchAgent: the real one's shape, with Dev's program, folders and log.

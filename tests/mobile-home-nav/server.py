@@ -22,6 +22,7 @@ RENAMES={}
 PROMOTIONS={}
 LIST_DELAY=0
 VIEW_ICONS=None
+MODEL_COLORS=None
 USAGE_COLD=False;USAGE_READS=0;USAGE_REFRESHES=0
 # The UX panel tour (testUXPanelTour): fuller transcripts for Galley and SDHQ, off unless asked for.
 RICH=False
@@ -227,8 +228,9 @@ def browser_status():
 def reset():
  BROWSER_PINS.clear();BROWSER_CLOSED.clear()
  ASYNC.clear()
- global VIEW_ICONS
+ global VIEW_ICONS, MODEL_COLORS
  VIEW_ICONS=None
+ MODEL_COLORS=None
  ASYNC.clear()
  global HUB_SPACES
  HUB_SPACES=False
@@ -312,6 +314,7 @@ def chats():
  for g in groups:g['chats']=[c for c in g['chats'] if c['id'].lower() not in REMOVED]
  out={'revision':1,'groups':groups,'activity':ACTIVITY}
  if VIEW_ICONS is not None:out['viewIcons']=VIEW_ICONS
+ if MODEL_COLORS is not None:out['modelColors']=MODEL_COLORS
  # The Mac's pressure (the Activity header's dot), when a test sets one.
  if PRESSURE:out['pressure']=PRESSURE
  return out
@@ -477,7 +480,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
  def do_POST(self):
   global FAIL,STARTED,LIST_DELAY,DESK_WAITING,DESK_INCOMING,DESK_REVISION,DESK_SILENCED,DESK_READY,DESK_DONE,AUTOMATION_RAN,AUTOMATION_REPORT_PREPARED,RICH,OFFLINE,WORK_LISTED
   body=json.loads(self.rfile.read(int(self.headers.get('Content-Length',0))) or '{}')
-  global RATE_LIMIT,RATE_RETRIED,VIEW_ICONS
+  global RATE_LIMIT,RATE_RETRIED,VIEW_ICONS,MODEL_COLORS
+  if self.path in ('/test/model-colors','/v1/model-colors'):
+   MODEL_COLORS=body
+   return self.reply(MODEL_COLORS)
   if self.path=="/test/view-icons":VIEW_ICONS=body;return self.reply({"ok":True})
   global USAGE_COLD,USAGE_READS,USAGE_REFRESHES
   if self.path=='/test/usage-cold':
@@ -853,6 +859,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    REMOVED.add(self.path.split('/')[3].lower());MUTATIONS.append('delete');return self.reply({'ok':True})
   self.send_error(404)
  def do_GET(self):
+  if self.path=="/test/model-colors":return self.reply(MODEL_COLORS or {})
   if self.path=="/test/async-question":return self.reply(ASYNC)
   global USAGE_READS,USAGE_REFRESHES
   if HUB_SPACES and self.path.lower()=='/v1/hubs/'+cid('playcase-hub')+'/context?spacefolder=/users/fixture/playcase.gg':
