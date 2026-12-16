@@ -302,15 +302,35 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let claudeChat = ChatSession(record: ConversationRecord(title: "Claude only", model: "opus", effort: "", personality: .neutral))
     try check(claudeChat.geminiMediaBudget == nil && CompanionMapper.detail(claudeChat, model: AppModel()).geminiMediaBytes == nil,
               "Claude chats do not report a Gemini media budget")
-    // Receiving agy's inline media budget error marks the session full and suggests forking.
+    // Receiving agy's inline media budget error marks the session full and suggests clearing media.
     chat.noteGeminiError("agent executor error: resolving message[238] media: mediaresolve: request inline media budget exceeded: request media exceeds limit 25165824 gemini")
     try check(chat.geminiMediaBudget?.isFull == true && chat.record.gemini?.mediaBudgetExceeded == true,
               "inline media budget error marks the Gemini session full")
-    try check(chat.items.last { $0.kind == .notice }?.text.contains("Fork") == true,
-              "inline media budget error posts a notice recommending Fork")
+    try check(chat.items.last { $0.kind == .notice }?.text.contains("Clear Media") == true,
+              "inline media budget error posts a notice recommending Clear Media")
     let fullDetail = CompanionMapper.detail(chat, model: AppModel())
     try check(fullDetail.geminiMediaExceeded == true && (fullDetail.geminiMediaBytes ?? 0) >= GeminiMediaBudget.limit,
               "CompanionMapper.detail marks a full Gemini session as exceeded")
+
+    // Clearing Gemini media resets the same thread (even a project thread) to 0 / 24 MB and opens a fresh text-only Gemini session.
+    let beforeClearSession = chat.record.gemini?.sessionId
+    chat.clearGeminiMedia()
+    try check(chat.record.gemini?.sessionId == nil && chat.record.gemini?.inlineMediaBytes == 0 && chat.record.gemini?.mediaBudgetExceeded == nil,
+              "clearGeminiMedia detaches the old Gemini session and resets media usage to 0")
+    try check(chat.geminiMediaBudget?.bytes == 0 && chat.geminiMediaBudget?.isFull == false,
+              "clearGeminiMedia clears the full budget state immediately")
+    let clearedDetail = CompanionMapper.detail(chat, model: AppModel())
+    try check(clearedDetail.geminiMediaBytes == 0 && clearedDetail.geminiMediaExceeded == nil,
+              "CompanionMapper.detail reports 0 / 24 MB after clearGeminiMedia")
+    chat.send("Continue after clearing media")
+    try await wait("reply after clearing media") { !chat.isRunning && chat.record.gemini?.sessionId?.hasPrefix("fake-session-") == true }
+    let afterClearPrompt = requests().last { $0["method"]?.string == "session/prompt" }
+    let afterClearBlocks = afterClearPrompt?["params"]?["prompt"]?.array ?? []
+    let afterClearText = afterClearBlocks.compactMap { $0["text"]?.string }.joined(separator: "\n")
+    try check(chat.record.gemini?.sessionId != beforeClearSession && afterClearText.contains("Continue after clearing media") && !afterClearBlocks.contains { $0["type"]?.string == "image" },
+              "after clearGeminiMedia, the next message opens a fresh Gemini session with text history and no re-sent image blocks")
+    try check(chat.geminiMediaBudget?.bytes == 0 && chat.geminiMediaBudget?.isFull == false,
+              "fresh Gemini session after clearGeminiMedia stays at 0 bytes without backfilling old images")
 
     // Forking a Gemini chat clears the fork's session so it never shares agy memory with the original.
     let forkModel = AppModel()

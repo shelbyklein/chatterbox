@@ -86,7 +86,7 @@ import CoreFoundation
                 peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }
             guard let role=roles[peer.id] else {throw RuntimeFailure("handshake_required")}
-            if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
+            if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","clearGeminiMedia","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
                 throw RuntimeFailure("permission_denied")
             }
             let result:JSON
@@ -270,6 +270,15 @@ import CoreFoundation
                 result = try await runtime.executeAsync(id: r.id, operation: r.operation, fingerprint: fingerprint) {
                     await s.restartThread()
                     return ["status": s.threadRestartStatus.map(JSON.string) ?? .null]
+                }
+            case "clearGeminiMedia":
+                let s = try chat(r.body)
+                if s.awaitingHostResume { try await runtime.waitForHostResume(s) }
+                s.ensureHistory()
+                let fingerprint = SHA256.hash(data: try r.body.encoded()).map { String(format: "%02x", $0) }.joined()
+                result = try runtime.execute(id: r.id, operation: r.operation, fingerprint: fingerprint) {
+                    s.clearGeminiMedia()
+                    return ["ok": true]
                 }
             case "deskIngest":
                 let s = try chat(r.body)

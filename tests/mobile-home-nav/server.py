@@ -530,6 +530,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/gemini-media':
    GEMINI_MEDIA.clear();GEMINI_MEDIA.update(body)
    return self.reply({'ok':True})
+  if self.path.startswith('/v1/chats/') and self.path.endswith('/clear-gemini-media'):
+   id=self.path.split('/')[3].lower()
+   GEMINI_MEDIA['bytes']=0
+   GEMINI_MEDIA['exceeded']=False
+   GEMINI_MEDIA['revision']=GEMINI_MEDIA.get('revision',1)+1
+   MUTATIONS.append('clear-gemini-media')
+   d=detail(id)
+   d['revision']=GEMINI_MEDIA['revision']
+   return self.reply(d)
   if self.path.startswith('/v1/chats/') and self.path.endswith('/fork'):
    fid=cid('Loose chat fork')
    orig=detail(self.path.split('/')[3].lower())
