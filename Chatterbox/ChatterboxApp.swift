@@ -5,13 +5,7 @@ struct ChatterboxApp: App {
     @State private var model = AppModel()
     @AppStorage("showMenuBarIcon", store: AppPreferences.defaults) private var showsMenuBarIcon = true
 
-    private var usingStudio: Bool {
-        #if CHATTERBOX_DEV
-        StudioClient.shared.active
-        #else
-        false
-        #endif
-    }
+    private var usingStudio: Bool { StudioClient.shared.active }
 
     var body: some Scene {
         WindowGroup(id: "main") {
@@ -20,9 +14,7 @@ struct ChatterboxApp: App {
                 .defaultAppStorage(AppPreferences.defaults)
                 .onOpenURL { url in
                     guard url.scheme==Flavor.current.urlScheme,url.host=="chat",let id=UUID(uuidString:url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))) else{return}
-                    #if CHATTERBOX_DEV
                     if usingStudio { StudioClient.shared.leave() }
-                    #endif
                     model.selectedID=id
                 }
                 .task {
@@ -64,21 +56,19 @@ struct ChatterboxApp: App {
             // Settings open in the main window rather than a window of their own.
             CommandGroup(replacing: .appSettings) {
                 Button("Settings\u{2026}") {
-                    #if CHATTERBOX_DEV
                     if usingStudio { StudioClient.shared.showDetails = true; return }
-                    #endif
                     model.showingSettings = true
                 }
                     .keyboardShortcut(",")
             }
 
             CommandMenu("Go") {
-                #if CHATTERBOX_DEV
-                Button(usingStudio ? "Return to This Mac" : "Switch to Mac Studio") {
-                    if usingStudio { StudioClient.shared.leave() } else { StudioClient.shared.enter() }
+                if Flavor.studioConfigured {
+                    Button(usingStudio ? "Return to This Mac" : "Switch to Mac Studio") {
+                        if usingStudio { StudioClient.shared.leave() } else { StudioClient.shared.enter() }
+                    }
+                    .keyboardShortcut("s", modifiers: [.command, .control, .shift])
                 }
-                .keyboardShortcut("s", modifiers: [.command, .control, .shift])
-                #endif
                 if !usingStudio {
                     Button("Quick Switcher\u{2026}") { ChatCommands.shared.showingQuickSwitcher.toggle() }
                         .keyboardShortcut("k")

@@ -34,13 +34,20 @@ private actor Pilot: StudioTransport {
 
 @main struct StudioCheck {
     @MainActor static func main() async throws {
+        check(Flavor.current.rawValue == CommandLine.arguments[2], "testing the expected Mac edition")
+        check(Flavor.studioHost == .dev && Flavor.studioHost.serviceLabel != Flavor.real.serviceLabel,
+              "both clients use the existing Studio workspace, never the production service on the remote Mac")
         let name = "studio-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:name)!
         defer { defaults.removePersistentDomain(forName:name) }
         let link = Pilot()
         let c = StudioClient(defaults:defaults,makeLink:{link})
         check(!c.active && !c.canSend, "starts on this Mac")
+        let other = Flavor.current.isDev ? Flavor.real : Flavor.dev
+        let otherPrefix = other.appBundleID + ".studio." + Flavor.studioDestination + "."
+        defaults.set(link.b.uuidString, forKey: otherPrefix + "selection")
         c.enter()
+        check(c.selected == nil, "the other edition’s saved selection is isolated")
         await c.refresh()
         await c.refresh()
         check(c.detail?.id == link.a && c.threads.count == 2, "Studio detail is scoped to selection")
