@@ -3,6 +3,8 @@ import XCTest
 
 extension HomeNavTests {
     @MainActor func testDevRelayPairAndRestore() throws {
+        // Includes multiple cold starts for two identities, route fallback and upgrade.
+        executionTimeAllowance = 360
         let app = XCUIApplication()
         let env = ProcessInfo.processInfo.environment
         continueAfterFailure = false
@@ -106,6 +108,78 @@ extension HomeNavTests {
         app.buttons["Connection"].tap()
         app.buttons["Settings"].tap()
         XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 10))
+        // A second invitation for this Mac cannot overwrite its identity.
+        app.buttons["settings-add-mac"].tap()
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "already paired")).firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["settings-add-mac"].waitForExistence(timeout: 5))
+        app.terminate()
+
+        func settings() {
+            XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+            app.buttons["Connection"].tap()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["dev-route-Direct"].waitForExistence(timeout: 12))
+        }
+
+        // The two hosts deliberately use the same thread UUID. Check the actual
+        // composer after a cold launch to catch both store and disk key collisions.
+        func checkDraft(_ expected: String? = nil, write: String? = nil) {
+            let chat = app.buttons["chat-11111111-1111-1111-1111-111111111111"]
+            XCTAssertTrue(chat.waitForExistence(timeout: 14))
+            chat.tap()
+            let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
+            XCTAssertTrue(composer.waitForExistence(timeout: 10))
+            if let expected { XCTAssertEqual(composer.value as? String, expected) }
+            if let write {
+                composer.tap()
+                composer.typeText(write)
+                XCTAssertEqual(composer.value as? String, write)
+            }
+            app.terminate()
+            app.launch()
+        }
+
+        app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["STUDIO_INVITE"])
+        app.launchEnvironment["TEST_STUDIO"] = try XCTUnwrap(env["STUDIO_PORT"])
+        app.launch()
+        checkDraft(write: "Laptop draft")
+        settings()
+        app.buttons["settings-add-mac"].tap()
+        app.buttons["scan-dev-code"].tap()
+        checkDraft(write: "Studio draft")
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        XCTAssertEqual(app.buttons["switch-mac"].label, "Relay test Mac")
+        capture("two-paired-macs", app)
+        app.terminate()
+        app.launch()
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        app.buttons["switch-mac"].tap()
+        checkDraft("Laptop draft")
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Relay test Mac")
+        app.buttons["Done"].tap()
+        app.buttons["Connection"].tap()
+        app.buttons["switch-mac-menu"].tap()
+        // UIKit exposes nested menu actions by their title.
+        XCTAssertTrue(app.buttons["Test Studio"].waitForExistence(timeout: 5))
+        app.buttons["Test Studio"].tap()
+        checkDraft("Studio draft")
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }
+        app.buttons["settings-unpair"].tap()
+        app.buttons["Unpair"].tap()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launch()
+        settings()
+        XCTAssertFalse(app.buttons["switch-mac"].exists)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Relay test Mac")).firstMatch.exists)
         for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }
         app.buttons["settings-unpair"].tap()
         app.buttons["Unpair"].tap()

@@ -101,6 +101,11 @@ scripts/build-dev-relay.sh           test-local-relay.sh
 ChatterboxDaemon/DevRelay.swift       test-local-relay.sh test-mobile-relay.sh
 Core/ChatterboxMobile/DevConnection.swift test-mobile-relay.sh
 Core/ChatterboxMobile/DevPairing.swift test-mobile-relay.sh
+# The paired Mac picker and its per-host session, drafts and navigation state.
+ChatterboxMobile/ChatterboxMobileApp.swift test-mobile-relay.sh
+Core/ChatterboxMobile/MobileStore.swift test-mobile-relay.sh
+Core/ChatterboxMobile/ChatListComponents.swift test-mobile-relay.sh
+Core/ChatterboxMobile/ChatListView.swift test-mobile-relay.sh
 ChatterboxMobile/ConnectView.swift    test-mobile-relay.sh
 tests/local-relay/                    test-local-relay.sh test-mobile-relay.sh
 tests/mobile-home-nav/RelayTests.swift test-mobile-relay.sh

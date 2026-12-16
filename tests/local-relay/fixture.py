@@ -10,6 +10,12 @@ def key():
     assert private[5:7] == bytes([4, 32]) and private[-65] == 4
     return b64(private[7:39]), b64(private[-65:])
 
+studio = "--studio" in sys.argv
+address = "10.0.0.2" if studio else "10.0.0.1"
+name = "Test Studio" if studio else "Relay test Mac"
+# Two distinct services can hold independent copies of the very same chat.
+chat = dict(id="11111111-1111-1111-1111-111111111111", title="Test project", project="Test project",
+            backend="codex", isRunning=False, isWaitingOnYou=False, updatedAt="2026-12-16T00:00:00Z")
 authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
@@ -38,10 +44,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if not Fake.paired and body.get("code") == secret:
                 Fake.paired = True
-                return self.reply(dict(token=token, macName="Relay test Mac", addresses=["10.0.0.1"]))
+                return self.reply(dict(token=token, macName=name, addresses=[address]))
             if Fake.paired and not Fake.upgraded and body.get("code") == upgrade and self.headers.get("X-Chatterbox-Upgrade") == proof:
                 Fake.upgraded = True
-                return self.reply(dict(token=token, macName="Relay test Mac", addresses=["10.0.0.1"]))
+                return self.reply(dict(token=token, macName=name, addresses=[address]))
         self.reply({}, 403)
 
     def do_GET(self):
@@ -51,9 +57,12 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply({}, 401)
         path = self.path.partition("?")[0]
         if path == "/v1/addresses":
-            return self.reply({"addresses": ["10.0.0.1", "internet@45.55.22.33"]})
+            return self.reply({"addresses": [address, "internet@45.55.22.33"]})
         if path == "/v1/chats":
-            return self.reply({"revision": 1, "groups": []})
+            group = dict(id="projects", kind="projects", title="Projects", chats=[chat])
+            return self.reply({"revision": 1, "groups": [group]})
+        if path == "/v1/chats/" + chat["id"]:
+            return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[]))
         if path == "/v1/hubs":
             return self.reply({"hubs": []})
         self.reply({}, 404)
@@ -90,6 +99,6 @@ direct = spawn("gateway", gk, rp, Authority=authority, Access=access, Backend=se
 unavailable = socket.socket()
 unavailable.bind(("127.0.0.1", 0))
 path = pathlib.Path(os.environ["CHATTERBOX_TEST_PORT_FILE"])
-path.with_suffix(".test").write_text(f"{relay}\nCBPAIR1|10.0.0.1|{pin}|{secret}\n{unavailable.getsockname()[1]}\nCBPAIR1|10.0.0.1|{pin}|{upgrade}\n{server.server_port}\n{internet}\n")
+path.with_suffix(".test").write_text(f"{relay}\nCBPAIR1|{address}|{pin}|{secret}\n{unavailable.getsockname()[1]}\nCBPAIR1|{address}|{pin}|{upgrade}\n{server.server_port}\n{internet}\n")
 path.write_text(str(direct))
 server.serve_forever()

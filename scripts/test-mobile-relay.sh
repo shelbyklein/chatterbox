@@ -4,7 +4,7 @@ source "$(dirname "$0")/lib/mobile-test-project.sh"
 set -euo pipefail
 cd "$(dirname "$0")/.."
 artifacts=$(mktemp -d "$PWD/build/mobile-relay.XXXXXX")
-trap 'rm -f "$artifacts/server.log.test"; echo "Relay test artifacts: $artifacts"' EXIT
+trap 'rm -f "$artifacts/server.log.test" "$artifacts/studio.log.test"; echo "Relay test artifacts: $artifacts"' EXIT
 products="$artifacts/tests.xctestproducts"
 build_lock
 mobile_test_ensure_project
@@ -20,6 +20,10 @@ xcodebuild -project "$PWD/build/MobileTests/MobileTests.xcodeproj" -scheme HomeN
 build_unlock
 scanner="$PWD/build/DerivedData-Dev/relay-scan-fixture"
 swiftc -D CHATTERBOX_RELAY Core/Shared/Flavor.swift Core/Shared/RelayPairing.swift tests/local-relay/ScanFixture.swift -o "$scanner"
+start_test_server "$artifacts/studio.log" python3 tests/local-relay/fixture.py "$helper" --studio
+export TEST_RUNNER_STUDIO_PORT="$test_port"
+TEST_RUNNER_STUDIO_INVITE=$(sed -n '2p' "$artifacts/studio.log.test" | "$scanner")
+export TEST_RUNNER_STUDIO_INVITE
 start_test_server "$artifacts/server.log" python3 tests/local-relay/fixture.py "$helper"
 export TEST_RUNNER_RELAY_PORT=$(sed -n '1p' "$artifacts/server.log.test")
 TEST_RUNNER_RELAY_INVITE=$(sed -n '2p' "$artifacts/server.log.test" | "$scanner")

@@ -4,7 +4,7 @@ import UIKit
 @main
 struct ChatterboxMobileApp: App {
     @UIApplicationDelegateAdaptor(MobilePushAppDelegate.self) private var delegate
-    @State private var store = MobileStore()
+    @State private var hosts = MobileHosts()
     @State private var widgetChat: WidgetChatShortcut?
     @State private var widgetChatResult: UUID?
     @AppStorage(MobileAppearance.schemeKey, store: AppPreferences.defaults) private var scheme = "system"
@@ -24,6 +24,7 @@ struct ChatterboxMobileApp: App {
 
     var body: some Scene {
         WindowGroup {
+            let store = hosts.active
             Group {
                 if store.isPaired {
                     // Redrawn when the agents' colors change (Appearance).
@@ -50,6 +51,7 @@ struct ChatterboxMobileApp: App {
                     ConnectView()
                 }
             }
+            .id(store.hostID)
             .environment(store).defaultAppStorage(AppPreferences.defaults)
             .preferredColorScheme(MobileAppearance.colorScheme(scheme))
             // Replies read like on the Mac, at a phone's size.
@@ -61,7 +63,7 @@ struct ChatterboxMobileApp: App {
                 if let id = widgetChatResult {
                     widgetChatResult = nil
                     store.pendingComposerFocus = id
-                    MobilePushNotifications.shared.pendingChat = id
+                    store.pendingChat = id
                 }
             }) {
                 if let shortcut = widgetChat {
@@ -77,13 +79,17 @@ struct ChatterboxMobileApp: App {
                 guard url.scheme == Flavor.current.urlScheme else { return }
                 if let shortcut = WidgetChatShortcut(url: url) {
                     guard widgetChat == nil else { return }
-                    store.showingUsage = false
+                    guard let primary = hosts.primary else { return }
+                    hosts.select(primary)
+                    primary.showingUsage = false
                     widgetChat = shortcut
                     return
                 }
                 if url.host == "usage" {
                     guard widgetChat == nil else { return }
-                    store.showingUsage = true
+                    guard let primary = hosts.primary else { return }
+                    hosts.select(primary)
+                    primary.showingUsage = true
                     return
                 }
                 if url.host == "browser" {
@@ -100,10 +106,19 @@ struct ChatterboxMobileApp: App {
                 }
                 guard url.host == "chat",
                       let id = UUID(uuidString: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) else { return }
-                MobilePushNotifications.shared.pendingChat = id
+                if let primary = hosts.primary {
+                    hosts.select(primary)
+                    primary.pendingChat = id
+                }
+            }
+            .onChange(of: MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
+                guard let id, let primary = hosts.primary else { return }
+                MobilePushNotifications.shared.pendingChat = nil
+                hosts.select(primary)
+                primary.pendingChat = id
             }
             .onChange(of: MobilePushNotifications.shared.tokenRevision) { _, _ in
-                Task { await store.syncPushRegistration(force: true) }
+                Task { await hosts.primary?.syncPushRegistration(force: true) }
             }
             .onChange(of: MobileAppState.shared.isActive) { _, active in
                 guard active, store.isPaired else { return }
@@ -347,7 +362,7 @@ struct ChatterboxTabs: View {
             guard let id = screenshotDestination else { return }
             screenshotDestination = nil
             store.pendingComposerFocus = id
-            MobilePushNotifications.shared.pendingChat = id
+            store.pendingChat = id
         }) { review in
             ScreenshotSidechatEditor(review: review) { id in
                 screenshotDestination = id
@@ -377,12 +392,12 @@ struct ChatterboxTabs: View {
         .onAppear(perform: settleTab)
         // A tapped notification, or a session opened from the Desk, opens in the tab its chat
         // lives in; that tab's list opens it (ChatListView). Also at launch, from a notification.
-        .onChange(of: MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
+        .onChange(of: store.pendingChat, initial: true) { _, id in
             guard let id else { return }
             Task {
                 // The tab comes from the chat list; a new session may not be in it yet.
                 if store.chatList?.groups.contains(where: { $0.chats.contains { $0.id == id } }) != true { await store.loadChats() }
-                guard MobilePushNotifications.shared.pendingChat == id else { return }
+                guard store.pendingChat == id else { return }
                 // Activity lists everything active; All lists non-Agent chats; otherwise go to the chat's own tab.
                 let group = store.chatList?.groups.first { $0.chats.contains { $0.id == id } }
                 let isAgent = group?.kind == .agents

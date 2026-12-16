@@ -9,6 +9,12 @@ struct MobileError: Error {let message:String}
   var box=CGRect(x:0,y:0,width:100,height:100);let ctx=CGContext(temp as CFURL,mediaBox:&box,nil)!;ctx.beginPDFPage(nil);ctx.endPDFPage();ctx.closePDF()
   let entry=try MobilePDFCache.save(temp,file:file,chat:chat)
   defer{try? MobilePDFCache.remove(entry)}
+  let studio = UUID()
+  precondition(MobilePDFCache.cached(file, chat: chat, hostID: studio) == nil)
+  let second = try MobilePDFCache.save(temp, file: file, chat: chat, hostID: studio)
+  precondition(second.url != entry.url && MobilePDFCache.cached(file, chat: chat, hostID: studio) != nil)
+  try MobilePDFCache.remove(second)
+  precondition(MobilePDFCache.cached(file, chat: chat, hostID: studio) == nil)
   precondition(MobilePDFCache.cached(file,chat:chat) != nil)
   file.revision="2";_ = try MobilePDFCache.save(temp,file:file,chat:chat)
   precondition(MobilePDFCache.cached(file,chat:chat)?.file.revision=="2")
