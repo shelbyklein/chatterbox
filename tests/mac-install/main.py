@@ -145,5 +145,44 @@ class Delivery(unittest.TestCase):
                 self.assertFalse(any(e[0] in ('xcodebuild', 'ditto', 'open') for e in events))
 
 
+    def test_studio_import_isolates_sessions_and_preserves_the_transcript(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            home = Path(folder)
+            staged = home / 'import'
+            original = home / 'Library/Application Support/Chatterbox Dev'
+            backup = home / 'backup'
+            data = staged / 'Library/Application Support/Chatterbox'
+            workspace = staged / 'Chatterbox'
+            workspace.mkdir(parents=True)
+            guide = workspace / 'AGENTS.md'
+            guide.write_text('Test instructions')
+            receipt = staged / 'Library/Application Support/Chatterbox Studio Sync/Production/received.json'
+            receipt.parent.mkdir(parents=True)
+            receipt.write_text(json.dumps({'Chatterbox/AGENTS.md': hashlib.sha256(guide.read_bytes()).hexdigest()}))
+            (staged / 'verified.json').write_text('{"test":{}}')
+            record = {'id':'test','items':[{'kind':'user','text':'Fixture'}]}
+            for root in (data, backup, original):
+                (root / 'Conversations').mkdir(parents=True)
+                (root / 'Conversations/test.json').write_text(json.dumps(record))
+                (root / 'desk.json').write_text('{"agents":[{"sessionID":"test"}]}')
+                (root / 'runtime-state.json').write_text('{"commands":{},"events":[],"draftByChat":{}}')
+
+            def verify():
+                return subprocess.run(['/usr/bin/ruby', ROOT / 'scripts/lib/check-studio-import.rb', staged, backup],
+                                      env=dict(os.environ, HOME=str(home)), capture_output=True, text=True)
+            self.assertEqual(verify().returncode, 0)
+            for change in ({'items':[]}, {'codex':{'threadId':'dev-id'}}, {'claudeSessionID':'dev-id'},
+                           {'gemini':{'sessionId':'dev-id'}}, {'chatFolder':str(home / 'Chatterbox Dev')}):
+                (data / 'Conversations/test.json').write_text(json.dumps({**record, **change}))
+                self.assertNotEqual(verify().returncode, 0)
+            (data / 'Conversations/test.json').write_text(json.dumps(record))
+            (data / 'runtime-preferences.plist').touch()
+            self.assertNotEqual(verify().returncode, 0)
+            (data / 'runtime-preferences.plist').unlink()
+            guide.write_text('Changed')
+            self.assertNotEqual(verify().returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

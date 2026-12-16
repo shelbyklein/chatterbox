@@ -35,8 +35,11 @@ private actor Pilot: StudioTransport {
 @main struct StudioCheck {
     @MainActor static func main() async throws {
         check(Flavor.current.rawValue == CommandLine.arguments[2], "testing the expected Mac edition")
-        check(Flavor.studioHost == .dev && Flavor.studioHost.serviceLabel != Flavor.real.serviceLabel,
-              "both clients use the existing Studio workspace, never the production service on the remote Mac")
+        check(Flavor.studioHost == Flavor.current, "each client connects to the same edition on the Studio")
+        let real = CommandLine.arguments[2] == "real"
+        check(Flavor.studioHost.serviceLabel == (real ? "com.shelbyklein.chatterboxd" : "com.shelbyklein.chatterboxd.dev")
+              && Flavor.studioHost.studioServiceMarker == (real ? "CHATTERBOX_STUDIO_HOST" : "CHATTERBOX_DEV_PILOT"),
+              "distinct service names and host markers prevent falling back to the wrong Studio")
         let name = "studio-test-" + UUID().uuidString
         let defaults = UserDefaults(suiteName:name)!
         defer { defaults.removePersistentDomain(forName:name) }

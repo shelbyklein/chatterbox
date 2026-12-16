@@ -2,6 +2,11 @@
 # Build once and keep the products locked until installation completes.
 set -e
 cd "$(dirname "$0")/.."
+# Fresh Studio only, using a signed release prepared on the build Mac.
+if [[ "${1:-}" == --studio-host ]]; then
+  shift
+  exec /bin/bash scripts/lib/install-studio-host.sh "$@"
+fi
 source scripts/lib/build-lock.sh
 source scripts/lib/mac-install.sh
 # Run outside the build lock: the checks acquire their own slots.
