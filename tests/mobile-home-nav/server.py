@@ -232,7 +232,8 @@ def reset():
  VIEW_ICONS=None
  MODEL_COLORS=None
  ASYNC.clear()
- global HUB_SPACES,SPACE_WORK
+ global HUB_SPACES,SPACE_WORK,CONTEXT_NOTICE
+ CONTEXT_NOTICE=False
  SPACE_WORK=False
  HUB_SPACES=False
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_ACTIONS,BROWSER_GROUPS
@@ -276,7 +277,7 @@ def summary(name,line,branch=None,waiting=False):
  if GEMINI_MEDIA and name=='Loose chat':s['backend']='gemini'
  return s
 PINNED=['Loose chat','SDHQ']
-SIDECHAT=False;ABOUT=False;HUB_SPACES=False;SPACE_WORK=False
+SIDECHAT=False;ABOUT=False;HUB_SPACES=False;SPACE_WORK=False;CONTEXT_NOTICE=False
 def chats():
  global READS,ACTIVITY
  READS+=1
@@ -348,6 +349,8 @@ def detail(id):
  s=next(c for g in chats()['groups'] for c in g['chats'] if c['id'].lower()==id.lower())
  items=[{'id':cid(id+'u'),'kind':'user','text':'Banner ideas for the USA Archery fall camp' if s['title']=='Loose chat' else 'Hello','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False},
         {'id':cid(id+'a'),'kind':'assistant','text':'Hi! This is '+s['title']+'.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False}]
+ if s['title']=='Chatterbox' and CONTEXT_NOTICE:
+  items.insert(1,dict(id=cid('guide-change'),kind='notice',text='CONTEXT.md updated\nProgramming · +3  −1',detail='context-edit',isStreaming=False,isCommentary=False,isPending=False,attachments=[],isQueued=False))
  # A reply with an email draft, shown as a card with its own Copy.
  if s['title']=='Loose chat':items.append({'id':cid('draft-reply'),'kind':'assistant','text':"Here's a draft to Lauren.\n\n```draft\nSubject: Website feedback\n\nHey Lauren,\n\n- **Sitemap:** Where will today's menu items live?\n\nThanks,\nShelby\n```\n\nBefore you send: check the doc.",'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
  # A reply ending on action buttons (```actions), then whatever was sent since.
@@ -591,6 +594,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    WORK_LISTED=True;return self.reply({'ok':True})
   if self.path=='/test/rich':RICH=bool(body.get('value',True));return self.reply({'ok':True})
   # A Sidechat of the Chatterbox project's session: About's Runs here.
+  if self.path=='/test/context-notice':
+   global CONTEXT_NOTICE
+   CONTEXT_NOTICE=True;return self.reply({'ok':True})
   if self.path=='/test/space-work':
    global SPACE_WORK
    SPACE_WORK=True;return self.reply({'ok':True})

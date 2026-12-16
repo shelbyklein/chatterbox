@@ -71,6 +71,17 @@ def say(text):
 def note(name,value):
  # What the agent was given, for tests that check instructions and messages.
  with open(os.path.join(os.environ.get('CHATTERBOX_DATA_DIR','/tmp'),name),'a') as f:f.write(json.dumps(value)+'\n')
+def context_notice():
+ if codex:
+  # Completion without a start, plus duplicate delivery.
+  change={'type':'fileChange','id':'guide','status':'completed','changes':[{'path':'Guides/Context.md','kind':{'type':'update'}}]}
+  for _ in range(2):emit({'method':'item/completed','params':{'threadId':thread,'item':change}})
+  emit({'method':'item/completed','params':{'threadId':thread,'item':dict(change,id='denied',status='failed',changes=[{'path':'Other/CONTEXT.md'}])}})
+ else:
+  for name,path,failed in [('Read','Other/CONTEXT.md',False),('Write','Other/CONTEXT.md',True),('Edit','Guides/Context.md',False)]:
+   uid='guide-'+name
+   emit({'type':'assistant','message':{'id':uid,'content':[{'type':'tool_use','id':uid,'name':name,'input':{'file_path':path}}]}})
+   emit({'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':uid,'is_error':failed}]}})
 def mcp_call():
  # A message ending "mcp" uses a tool from an "indesign" MCP server first.
  if codex:emit({'method':'item/started','params':{'threadId':thread,'item':{'id':str(uuid.uuid4()),'type':'mcpToolCall','server':'indesign','tool':'set_text'}}})
@@ -117,6 +128,7 @@ for line in sys.stdin:
    text=' '.join(x.get('text','') for x in p.get('input',[]))
    note('codex-input.jsonl',text)
    note('codex-turns.jsonl',{'model':p.get('model'),'effort':p.get('effort'),'cwd':p.get('cwd')})
+   if text.endswith('context-notice-check'):context_notice()
    if text.endswith('mcp'):mcp_call()
    if text.endswith('question'):
     pending=True;emit({'id':'fixture-question','method':'item/tool/requestUserInput','params':{'threadId':thread,'questions':[{'id':'q','header':'Choice','question':'Pick one','options':[{'label':'A','description':'A'}]}]}})
@@ -133,6 +145,7 @@ for line in sys.stdin:
    text=' '.join(x.get('text','') for x in m['message']['content'])
    emit(dict(m, isReplay=True))
    note('claude-input.jsonl',text)
+   if text.endswith('context-notice-check'):context_notice()
    if text.endswith('mcp'):mcp_call()
    if text.endswith('question'):
     pending=True;emit({'type':'control_request','request_id':'fixture-q','request':{'subtype':'can_use_tool','tool_name':'AskUserQuestion','input':{'questions':[{'header':'Choice','question':'Pick one','options':[{'label':'A','description':'A'}],'multiSelect':False}]}}})

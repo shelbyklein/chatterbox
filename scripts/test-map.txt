@@ -154,3 +154,5 @@ tests/desk-inbox/outlook.js test-desk-inbox.sh
 tests/agent-browser/outlook.js test-agent-browser.sh
 tests/work-threads/cli.py test-work-threads.sh
 Core/Chatterbox/Engine/ChatSession+Sidequest.swift test-sidequest.sh test-desk.sh
+Core/ChatterboxRuntime/ChatSession+ContextEdits.swift test-turn-outputs.sh test-chatterbox-daemon.sh test-gemini-agent.sh
+Core/Shared/ContextEdit.swift test-turn-outputs.sh test-studio-client.sh test-mobile-home-nav.sh

@@ -80,6 +80,11 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         s.send("hello")
         try await wait("\(backend) reply") { !s.isRunning && s.items.contains {$0.kind == .assistant} }
         try check(s.items.filter {$0.kind == .assistant}.count==1,"\(backend) ordinary reply")
+        s.send("context-notice-check")
+        try await wait("context edit reply") { !s.isRunning }
+        let guides = s.items.filter(\.isContextEdit)
+        try check(guides.count == 1 && guides.first?.text == "CONTEXT.md updated\nGuides",
+                  "\(backend) one context card for successful edits only")
         // Attached agents must cool down without losing provider history or the transcript.
         try await Task.sleep(for: .milliseconds(100))
         let providerID = backend == .claude ? s.record.claudeSessionID : s.record.codex?.threadId

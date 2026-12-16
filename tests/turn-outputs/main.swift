@@ -91,6 +91,47 @@ func png(_ color: NSColor = .systemPink) -> Data {
                     DisplayItem(kind: .tool, timestamp: started.addingTimeInterval(2), text: "Writing banner.png"),
                     DisplayItem(kind: .assistant, timestamp: Date(), text: "Done. Proof: `\(proof)` and the render at https://media.test/a/poster.png", phase: .final)]
     let session = ChatSession(record: record)
+    do {
+        let chat = ChatSession(record: record)
+        let guide = try write("out/CONTEXT.md", Data("original\n".utf8))
+        chat.trackContextEdit("read", command:"cat out/CONTEXT.md")
+        check(chat.contextEdits.pending.isEmpty, "reading a guide cannot claim a concurrent writer’s change")
+        chat.finishContextEdit("read", success:true)
+        check(ContextEditTracker.shellPaths(#"cp edited.md "Space name/CONTEXT.md""#) == ["Space name/CONTEXT.md"], "quoted Space paths")
+        chat.trackContextEdit("noop", paths:[guide])
+        chat.finishContextEdit("noop", success:true)
+        chat.trackContextEdit("fail", paths:[guide])
+        chat.finishContextEdit("fail", success:false)
+        chat.finishContextEdit("unrelated", success:true, paths:["OTHER.md","mycontext.md","CONTEXT.md.backup"])
+        check(!chat.items.contains(where: \.isContextEdit), "reads, no-op writes, failed tools and similar names stay quiet")
+        chat.trackContextEdit("one", command:"/bin/zsh -lc 'printf hello >> out/CONTEXT.md'")
+        _ = try write("out/CONTEXT.md",Data("original\nhello\n".utf8))
+        chat.finishContextEdit("one",success:true)
+        check(chat.items.last?.isContextEdit == true, "verified shell write to relative CONTEXT.md")
+        chat.trackContextEdit("two",paths:[guide])
+        _ = try write("out/CONTEXT.md",Data("original\nhello\nprivate data\n".utf8))
+        chat.finishContextEdit("two",success:true)
+        chat.finishContextEdit("two",success:true,paths:[guide])
+        let notices = chat.items.filter(\.isContextEdit)
+        check(notices.count == 1 && notices[0].text == "CONTEXT.md updated\nout · +2", "one compact summary per file and turn without file contents")
+        if let notice = notices.first {
+            let phone = CompanionMapper.item(notice)
+            check(phone.kind == .notice && phone.detail == ContextEdit.marker && phone.text == notice.text, "mobile receives the context card without its local file key")
+            let paging = TranscriptPaging(showThinking:false, groupSteps:true, isRunning:false)
+            check(!paging.isStep(notice), "context notices stay out of collapsed tool groups")
+            let view = NSHostingView(rootView: ContextEditCard(text:notice.text).padding(16).frame(width:355,alignment:.leading).background(Color(nsColor:.windowBackgroundColor)))
+            view.frame.size = view.fittingSize
+            view.layoutSubtreeIfNeeded()
+            if let bitmap = view.bitmapImageRepForCachingDisplay(in:view.bounds) {
+                view.cacheDisplay(in:view.bounds,to:bitmap)
+                try bitmap.representation(using:.png,properties:[:])?.write(to: URL(fileURLWithPath:CommandLine.arguments[1]).deletingLastPathComponent().appendingPathComponent("context-notice.png"))
+            }
+        }
+        chat.finishContextEdit("other", success:true, paths:["Elsewhere/context.md"])
+        chat.record.items.append(DisplayItem(kind:.user,text:"Another turn"))
+        chat.finishContextEdit("later", success:true, paths:[guide])
+        check(chat.items.filter(\.isContextEdit).count == 3, "parallel folders and later turns have separate cards")
+    }
     session.noteTurnOutputs(since: started)
     let deadline = Date().addingTimeInterval(10)
     while session.record.items.last?.made == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }

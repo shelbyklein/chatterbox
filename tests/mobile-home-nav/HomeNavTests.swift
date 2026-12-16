@@ -3161,6 +3161,18 @@ final class HomeNavTests: XCTestCase {
  }
  /// Activity replaces Pinned, including a saved Pinned selection, without changing pins.
  /// Activity uses the ordinary full thread views and keeps its session actions in both modes.
+ @MainActor func testContextEditCard() async throws {
+  try await fixture("reset")
+  try await fixture("context-notice")
+  let app = chatterboxHome()
+  app.buttons["chat-"+uuid("Chatterbox")].firstMatch.tap()
+  let card = app.descendants(matching:.any)["context-edit-card"]
+  XCTAssertTrue(card.waitForExistence(timeout:10))
+  XCTAssertTrue(card.label.contains("CONTEXT.md updated") && card.label.contains("Programming"),card.label)
+  XCTAssertLessThan(card.frame.height,100)
+  capture("context-edit",app)
+ }
+
  @MainActor func testOrdinaryProjectWorkLinks() async throws {
   try await fixture("reset")
   try await fixture("tasks")

@@ -82,6 +82,11 @@ def prompt(rid, p):
         content = result.get('content', {})
         reply = 'Skipped questions.' if action != 'accept' else 'Answered: ' + json.dumps(content, sort_keys=True)
         update(sid, {'sessionUpdate': 'agent_message_chunk', 'content': {'type': 'text', 'text': reply}})
+    elif 'context-notice-check' in text:
+        update(sid, {'sessionUpdate':'tool_call', 'toolCallId':'guide', 'kind':'edit', 'status':'in_progress',
+                     'title':'Edit', 'locations':[{'path':'Handbook/CONTEXT.md'}]})
+        update(sid, {'sessionUpdate':'tool_call_update', 'toolCallId':'guide', 'status':'completed'})
+        update(sid, {'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'Guide updated.'}})
     elif 'edit' in text:
         path = os.path.join(os.getcwd(), 'hello.txt')
         call = {'sessionUpdate': 'tool_call', 'toolCallId': 'call-1', 'name': 'write_file', 'status': 'pending', 'kind': 'edit',

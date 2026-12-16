@@ -127,6 +127,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(chat.items.filter { $0.kind == .approval }.count == cards, "Bypass approves without a card")
     try check(requests().contains { $0["method"]?.string == "session/set_mode" && $0["params"]?["modeId"]?.string == "auto" }, "Bypass runs agy in Auto")
 
+    chat.send("context-notice-check")
+    try await wait("context edit result") { !chat.isRunning }
+    try check(chat.items.filter(\.isContextEdit).map(\.text) == ["CONTEXT.md updated\nHandbook"],
+              "Gemini status-only completion remembers the initial edit location")
     // Stop, and a message sent mid-reply stays queued after the turn ends until the user sends it.
     chat.send("count slow please")
     try await wait("the slow reply") { chat.items.last { $0.kind == .assistant }?.text == "Counting: 1 2 3" }

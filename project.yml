@@ -397,10 +397,12 @@ targets:
     - path: Core/Shared/MediaKind.swift
     - path: Core/Shared/PromptUpload.swift
     - path: Core/Shared/FilePaths.swift
+    - path: Core/Shared/ContextEdit.swift
     - path: Core/ChatterboxRuntime/RuntimeWire.swift
     - path: Core/ChatterboxRuntime/RuntimePaths.swift
     - path: Core/ChatterboxRuntime/RuntimeSocket.swift
     - path: Core/ChatterboxRuntime/ChatSession+Media.swift
+    - path: Core/ChatterboxRuntime/ChatSession+ContextEdits.swift
     - path: Core/ChatterboxRuntime/ConversationIndex.swift
     - path: Core/ChatterboxRuntime/ConversationRuntime.swift
     - path: Core/ChatterboxRuntime/ChatPromotion.swift
