@@ -1621,12 +1621,81 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         chat.record.items.append(prompt)
         try check(card() == nil && desk.snapshot().needsYou.contains { $0.id == prompt.id }, "real approval remains actionable")
         chat.record.items.removeLast()
+        func waitingForResponse() -> Bool {
+            let snapshot = desk.snapshot()
+            return snapshot.onHold?.filter { $0.id == task && $0.chatID == chat.id && $0.reason == "response" }.count == 1
+                && snapshot.ready?.contains { $0.task == task } != true
+                && !snapshot.working.contains { $0.task == task } && chat.record.archivedAt == nil
+        }
+        func freshDraft() throws {
+            chat.record.items.append(DisplayItem(kind: .user, text: "Draft a follow-up"))
+            chat.record.items.append(DisplayItem(kind: .assistant, text: "Saved an Outlook draft: Re: Jerseys", phase: .final))
+            try check(card()?.draftTitle != nil, "fresh draft available for another handoff")
+        }
         try desk.hold(task, reason: "response")
-        try check(card() == nil && !working(), "held cards remain held")
+        try check(waitingForResponse(), "manual Waiting keeps the link and clears the badge")
         try desk.resume(task)
-        chat.record.items.append(DisplayItem(kind: .user, text: "I sent it myself"))
+        try check(card()?.draftTitle == nil && !waitingForResponse(), "resume does not show the sent draft again")
+        try freshDraft()
+        chat.record.items.append(DisplayItem(kind: .user, text: "I sent it."))
+        chat.isRunning = true
+        _ = desk.snapshot()
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "Thanks!", phase: .final))
+        chat.isRunning = false
+        try check(waitingForResponse(), "Shelby confirmed a manual send, no matching tool needed")
+        try await wait("sent draft stays Waiting after restart") {
+            let persisted = DeskStore(file: self.root.appendingPathComponent("desk.json"))
+            return persisted.openTask(for: chat.id)?.heldReason == "response" && persisted.openTask(for: chat.id)?.draftReview == nil
+        }
+        try desk.resume(task)
+        try check(!waitingForResponse(), "resume does not replay the same send")
+        try freshDraft()
+        chat.record.items.append(DisplayItem(kind: .user, text: "Send it"))
+        var send = DisplayItem(kind: .tool, text: "Send email")
+        send.tool = "mcp:outlook/send_draft"
+        send.toolState = .failed
+        chat.record.items.append(send)
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "I couldn't send it.", phase: .final))
+        try check(working() && !waitingForResponse(), "request to send and failed tool are not confirmation")
+        send = DisplayItem(kind: .tool, text: "Send email")
+        send.tool = "mcp:outlook/send_draft"
+        send.toolState = .done
+        chat.record.items.append(send)
+        try check(waitingForResponse(), "successful Outlook send moves the draft into Waiting")
+        try desk.resume(task)
+        try freshDraft()
+        var comment = DisplayItem(kind: .tool, text: "Comment")
+        comment.tool = "mcp:clickup/create_task_comment"
+        comment.toolState = .done
+        chat.record.items.append(comment)
+        try check(waitingForResponse(), "confirmed ClickUp post moves the draft into Waiting")
+        try desk.resume(task)
+        try freshDraft()
+        let sync = DeskStore.syncMessage(title: "Jersey reply", taskID: task, review: desk.openTask(for: chat.id)?.draftReview)
+        try check(sync.contains("--status sent") && sync.contains("Re: Jerseys"), "check the matching draft against Sent Items")
+        chat.record.items.append(DisplayItem(kind: .user, text: sync))
+        chat.record.items.append(DisplayItem(kind: .assistant, text: "No sent message found.", phase: .final))
+        try check(card()?.draftTitle != nil, "a source check without confirmation keeps the draft ready")
+        let (status, _, _) = try await runDeskCLI(["source", "--task", task.uuidString, "--status", "sent"], chat: scoped.sessionID)
+        try check(status == 0 && waitingForResponse(), "Sent Items check without a source ID can confirm a draft")
+        let since = desk.openTask(for: chat.id)?.heldAt
+        _ = try desk.reportOrigin(.init(task: task, status: "sent", resume: true))
+        try check(waitingForResponse() && desk.openTask(for: chat.id)?.heldAt == since, "duplicate Sent Items check never resumes its own wait")
+        _ = try desk.reportOrigin(.init(task: task, status: "new reply", resume: true))
+        try check(!waitingForResponse() && card()?.draftTitle == nil, "recipient reply can resume without rediscovering the draft")
+        try freshDraft()
+        var discard = DisplayItem(kind: .tool, text: "Delete draft")
+        discard.tool = "mcp:gmail/delete_draft"
+        discard.toolState = .done
+        chat.record.items.append(discard)
+        try check(!waitingForResponse() && card()?.draftTitle == nil, "discarding a draft is not sending it")
+        chat.record.items.append(DisplayItem(kind: .user, text: "I sent it"))
+        try check(!waitingForResponse(), "ordinary tasks never auto-wait for an unrelated message")
+        try freshDraft()
+        chat.record.items.append(DisplayItem(kind: .user, text: "Please send the reply"))
         chat.record.items.append(DisplayItem(kind: .assistant, text: "Sent the reply.", phase: .final))
-        try check(card()?.draftTitle == nil, "sent communication has no draft badge")
+        try check(waitingForResponse(), "final confirmation from the linked chat starts Waiting")
+        try desk.resume(task)
         try desk.unlink(task)
         try desk.ignore(task)
     }
