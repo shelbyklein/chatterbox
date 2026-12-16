@@ -111,7 +111,9 @@ struct ChatterboxMobileApp: App {
                     primary.pendingChat = id
                 }
             }
-            .onChange(of: MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
+            // On cold launch the notification can arrive before pairing finishes.
+            // Keep the destination pending until its Mac is available.
+            .onChange(of: hosts.primary == nil ? nil : MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
                 guard let id, let primary = hosts.primary else { return }
                 MobilePushNotifications.shared.pendingChat = nil
                 hosts.select(primary)
