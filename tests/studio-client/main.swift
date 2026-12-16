@@ -51,7 +51,29 @@ private actor Pilot: StudioTransport {
         let defaults = UserDefaults(suiteName:name)!
         defer { defaults.removePersistentDomain(forName:name) }
         let link = Pilot()
-        let creator = StudioClient(defaults:defaults,makeLink:{link})
+        let cache = URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent("directory.json")
+        let index = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
+        await index.refreshDirectory()
+        check(index.directory.count == 2 && !index.active && index.detail == nil, "browsing does not open a transcript")
+        let local = ThreadListing(computer:"MacBook",label:"MacBook",chat:link.a,title:"Local brief",backend:"claude",
+                                  date:.distantFuture,running:false,waiting:false)
+        let merged = ThreadListing.sorted([[local,local],index.directory],matching:"")
+        check(merged.count == 3 && merged.first == local && Set(merged.map(\.id)).count == 3,
+              "same chat ID on two Macs is distinct, repeat on the same Mac is deduplicated")
+        check(ThreadListing.sorted([merged],matching:"MacBook brief") == [local],"search matches computer and title together")
+        let restored = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
+        check(restored.directory == index.directory, "last known directory survives relaunch")
+        await link.change(.offline)
+        restored.openFromDirectory(link.a)
+        await restored.refresh()
+        check(restored.selected == link.a && restored.detail == nil && !restored.canSend && restored.selectedTitle != nil,
+              "offline selection remains pinned to the requested host and chat")
+        await link.change(.online)
+        await restored.refresh()
+        check(restored.detail?.id == link.a && restored.connected,"reconnect restores the chosen remote chat")
+        restored.select(nil)
+        restored.leave()
+        let creator = StudioClient(defaults:defaults,cache:cache,makeLink:{link})
         let request = StudioCreation(title:"Poster brief",backend:"gemini")
         let id = UUID()
         await link.change(.offline)
@@ -64,6 +86,9 @@ private actor Pilot: StudioTransport {
               creator.current?.backend == "gemini" && creator.draft.text.isEmpty, "create opens an empty thread on Studio")
         try await creator.create(request,operation:id)
         check(creator.threads.count == 1 && !creator.creating, "receipt replay selects just one thread")
+        let afterCreate = StudioClient(defaults:defaults,cache:cache,makeLink:{link})
+        check(afterCreate.directory.filter { $0.chat == id }.count == 1 && afterCreate.directory.count == 3,
+              "remote creation persists immediately without replacing the rest of the directory")
         creator.select(nil)
         creator.leave()
         let c = StudioClient(defaults:defaults,makeLink:{link})

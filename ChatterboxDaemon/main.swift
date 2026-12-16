@@ -1,6 +1,12 @@
 import Foundation
 import Darwin
 
+// This mode has no runtime writer. It only connects the signed local app
+// to its laptop peer over the existing, pinned SSH session.
+if CommandLine.arguments.dropFirst().first == "--macbook-threads" {
+    exit(ThreadReturn.serveStudioApp())
+}
+
 var daemon:RuntimeServer?
 var context:DaemonContext?
 /// Caps chatterboxd.log at 2 MB (keeping the previous copy in chatterboxd.log.1) by copying and
@@ -48,6 +54,9 @@ Task { @MainActor in
         catch {
             mailOwner = nil
             RuntimeHooks.note("Outlook handoff needs review: \(error.localizedDescription)")
+        }
+        if !interactiveHost && Flavor.studioConfigured && !Flavor.onStudio && RuntimePaths.data.standardizedFileURL.path == Flavor.current.dataDirectory.standardizedFileURL.path {
+            ThreadReturn.start(runtime: runtime)
         }
         if interactiveHost {
             RuntimeHooks.note("Studio host: only explicitly assigned mailbox monitoring can run automatically")

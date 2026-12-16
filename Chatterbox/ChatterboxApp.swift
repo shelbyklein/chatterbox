@@ -20,6 +20,13 @@ struct ChatterboxApp: App {
                         do { try await Task.sleep(for: .seconds(3)) } catch { return }
                     }
                 }
+                .task {
+                    guard Flavor.studioConfigured, !RuntimePaths.isIsolatedDataDir else { return }
+                    while !Task.isCancelled {
+                        await StudioClient.shared.refreshDirectory()
+                        do { try await Task.sleep(for: .seconds(45)) } catch { return }
+                    }
+                }
                 .onOpenURL { url in
                     guard url.scheme==Flavor.current.urlScheme,url.host=="chat",let id=UUID(uuidString:url.path.trimmingCharacters(in:CharacterSet(charactersIn:"/"))) else{return}
                     if usingStudio { StudioClient.shared.leave() }
@@ -72,7 +79,7 @@ struct ChatterboxApp: App {
 
             CommandMenu("Go") {
                 if Flavor.studioConfigured {
-                    Button(usingStudio ? "Return to This Mac" : "Switch to Mac Studio") {
+                    Button(usingStudio ? "Return to " + Flavor.localComputer : "Switch to " + Flavor.otherComputer) {
                         if usingStudio { StudioClient.shared.leave() } else { StudioClient.shared.enter() }
                     }
                     .keyboardShortcut("s", modifiers: [.command, .control, .shift])

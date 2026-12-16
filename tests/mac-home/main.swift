@@ -92,6 +92,16 @@ app.setActivationPolicy(.accessory)
     // Keep a regular project family in the scrolling list and the Chatterbox family in the dock.
     precondition(model.chatterboxProject == nil && model.chatterboxFamilyIDs.isEmpty,
                  "A regular project should never be chosen to fill an empty dock")
+    let directoryURL = root.appendingPathComponent("test-directory.json")
+    let peer = ThreadListing(computer:Flavor.otherComputer, label:Flavor.otherComputer,chat:regular.id,
+        title:"Studio review", backend:"codex", date:Date().addingTimeInterval(1),running:false,waiting:false)
+    try JSONEncoder().encode([peer]).write(to:directoryURL)
+    let directoryClient = StudioClient(defaults:.standard,cache:directoryURL)
+    let browser = AllMacThreads(model:model, client:directoryClient,search:.constant(""))
+    try await render(AnyView(browser), 315, 800, "all-computers")
+    precondition(directoryClient.directory.first?.chat == regular.id && !directoryClient.active)
+    precondition(model.sessions.filter { $0.id == regular.id }.count == 1, "remote directory cannot insert a local session")
+
     let beforeNaming = model.sessions.count
     model.askNewChat()
     try await render(AnyView(NewSessionSheet(request: model.namingNewSession!)), 380, 290, "new-chat-host")

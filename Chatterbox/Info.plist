@@ -31,5 +31,7 @@
 	<string>1</string>
 	<key>ChatterboxFlavor</key>
 	<string>$(CHATTERBOX_FLAVOR)</string>
+	<key>ChatterboxThreadLink</key>
+	<integer>1</integer>
 </dict>
 </plist>

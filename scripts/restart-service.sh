@@ -151,11 +151,16 @@ else
 fi
 log "restart rule: $rule"
 
-old=$(pgrep -x "$daemon")
+# The Studio can also run a signed stdio helper from this executable.
+# Only launchd's job PID identifies the database owner.
+service_pid() {
+  launchctl print "gui/$(id -u)/$service" 2>/dev/null | awk '$1 == "pid" && $2 == "=" {print $3; exit}'
+}
+old=$(service_pid)
 log "restarting $daemon (was pid ${old:-none})"
 launchctl kickstart -k "gui/$(id -u)/$service"
 for _ in $(seq 60); do
-  new=$(pgrep -x "$daemon"); [[ -n "$new" && "$new" != "$old" ]] && break; sleep 1
+  new=$(service_pid); [[ -n "$new" && "$new" != "$old" ]] && break; sleep 1
 done
 if (( codex )); then
   # Chatterbox keeps one Codex app-server in its host and reattaches to it across restarts,

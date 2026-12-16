@@ -118,6 +118,7 @@ targets:
       path: Chatterbox/Info.plist
       properties:
         ChatterboxFlavor: $(CHATTERBOX_FLAVOR)
+        ChatterboxThreadLink: 1
         CFBundleURLTypes:
         - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).chat
           CFBundleURLSchemes:
@@ -410,6 +411,7 @@ targets:
     - path: Core/ChatterboxRuntime/SimulatorSweep.swift
     - path: Core/ChatterboxRuntime/MacPressure.swift
     - path: Core/ChatterboxRuntime/RuntimePeer.swift
+    - path: Core/ChatterboxRuntime/PeerIdentity.swift
     - path: Core/ChatterboxRuntime/RuntimeClient.swift
     - path: Core/ChatterboxRuntime/Studio.swift
     - path: Core/ChatterboxRuntime/ContextTag.swift

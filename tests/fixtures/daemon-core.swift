@@ -21,6 +21,38 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
     await runtime!.resume()
     do { let second=try ConversationRuntime(root:root);_ = second;throw RuntimeFailure("Duplicate writer accepted") }
     catch {try check(error.localizedDescription.contains("active writer"),"duplicate writer refused")}
+    // The return connection is a dedicated thread client, never a full daemon proxy.
+    do {
+        let r = runtime!
+        let key = UUID().uuidString
+        let request = RuntimeRequest(id:key,operation:"studio.newChat",body:["title":"Independent on laptop"])
+        let first = try ThreadReturn.respond(request,runtime:r)
+        let retry = try ThreadReturn.respond(request,runtime:r)
+        try check(first == retry && r.sessions.count == 1,"remote creation is idempotent")
+        guard let id = first["record"]?["id"]?.string.flatMap(UUID.init(uuidString:)), let chat = r.session(id) else { throw RuntimeFailure("created chat missing") }
+        try r.updateDraft(chat,text:"private local draft",attachments:[])
+        let list = try ThreadReturn.respond(.init(operation:"list",body:["summaryOnly":true]),runtime:r)
+        try check(list.array?.count == 1 && list.array?.first?["draft"] == nil &&
+                  list.array?.first?["record"]?["items"]?.array?.isEmpty == true, "directory contains metadata only")
+        for op in ["shell","delete","answer","approve","preferences","getPreferences","sendNow"] {
+            let blocked = try? ThreadReturn.respond(.init(operation:op,body:["chatID":.string(id.uuidString)]),runtime:r)
+            try check(blocked == nil, "thread return rejects " + op)
+        }
+        let shortcut = try? ThreadReturn.respond(.init(operation:"send",body:["chatID":.string(id.uuidString),"text":"!not-a-message"]),runtime:r)
+        try check(shortcut == nil && chat.items.isEmpty && chat.draft == "private local draft", "shell shortcut refused and draft preserved")
+        let detail = try ThreadReturn.respond(.init(operation:"get",body:["chatID":.string(id.uuidString)]),runtime:r)
+        try check(detail["draft"] == nil && detail["record"]?["codex"] == nil, "opening remote chat excludes local draft and provider IDs")
+        try r.updateDraft(chat,text:"",attachments:[])
+        let send = RuntimeRequest(operation:"send",body:["chatID":.string(id.uuidString),"text":"Cross-host test"])
+        let ack = try ThreadReturn.respond(send, runtime:r)
+        let again = try ThreadReturn.respond(send, runtime:r)
+        try await wait("cross-host reply") { !chat.isRunning }
+        try check(ack == again && chat.items.filter { $0.kind == .user && $0.text == "Cross-host test" }.count == 1,
+                  "one user message after cross-host send and retry")
+        chat.setArchived(true)
+        let after = try ThreadReturn.respond(.init(operation:"list",body:["summaryOnly":true]),runtime:r)
+        try check(after.array?.isEmpty == true, "archived rows drop out of the shared directory")
+    }
     // EasyCLIProxy was removed (2026-12-09): even with its old preferences left on, Claude
     // launches directly.
     AppPreferences.defaults.set(true, forKey:"easyCLIProxyEnabled")

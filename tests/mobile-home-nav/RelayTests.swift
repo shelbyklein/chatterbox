@@ -4,7 +4,7 @@ import XCTest
 extension HomeNavTests {
     @MainActor func testDevRelayPairAndRestore() throws {
         // Includes multiple cold starts for two identities, route fallback and upgrade.
-        executionTimeAllowance = 360
+        executionTimeAllowance = 480
         let app = XCUIApplication()
         let env = ProcessInfo.processInfo.environment
         continueAfterFailure = false
@@ -200,6 +200,31 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["Test Studio"].waitForExistence(timeout: 5))
         app.buttons["Test Studio"].tap()
         checkDraft("Studio draft")
+        // The same UUID on the two computers must produce two independently
+        // selectable rows. Selecting the laptop opens its own isolated draft.
+        let chatsTab = tab("Chats",app)
+        XCTAssertTrue(chatsTab.waitForExistence(timeout: 12))
+        chatsTab.tap()
+        let both = app.segmentedControls.buttons["All Macs"].firstMatch
+        XCTAssertTrue(both.waitForExistence(timeout: 6))
+        if !both.isSelected { both.tap() }
+        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
+        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
+        XCTAssertTrue(laptop.waitForExistence(timeout: 12) && studio.waitForExistence(timeout: 8))
+        capture("all-computers", app)
+        laptop.tap()
+        let field = app.descendants(matching:.any)["messageComposer"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 12))
+        XCTAssertEqual(field.value as? String,"Laptop draft")
+        XCTAssertEqual(app.buttons["chat-title"].value as? String,"Relay test Mac")
+        capture("laptop-from-studio",app)
+        app.terminate()
+        app.launch()
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Relay test Mac")
+        app.buttons["switch-mac"].tap()
+        app.terminate()
+        app.launch()
         settings()
         XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
         for _ in 0..<5 where !app.buttons["settings-unpair"].isHittable { app.swipeUp() }

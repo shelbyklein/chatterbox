@@ -303,6 +303,7 @@ struct ChatterboxTabs: View {
     @AppStorage("mobileChatListPage") private var tab = ChatterboxTabs.agents
     /// Chats or All, on the Chats tab.
     @AppStorage("mobileChatsScope") private var chatsScope = Page.chats.rawValue
+    @AppStorage("offeredCombinedThreads") private var offeredCombinedThreads = false
     /// Desk opens from the Agents tab (via the title button or an Agent card).
     @State private var showingDesk = false
     @State private var screenshotDestination: UUID?
@@ -389,6 +390,12 @@ struct ChatterboxTabs: View {
             Button("OK", role: .cancel) {}
         } message: { Text(store.feedbackProblem ?? "") }
         .onAppear(perform: settleTab)
+        .onChange(of: store.hosts?.paired.count ?? 0, initial: true) { _, count in
+            if count > 1 && !offeredCombinedThreads {
+                offeredCombinedThreads = true
+                chatsScope = Page.all.rawValue
+            }
+        }
         // A tapped notification, or a session opened from the Desk, opens in the tab its chat
         // lives in; that tab's list opens it (ChatListView). Also at launch, from a notification.
         .onChange(of: store.pendingChat, initial: true) { _, id in
@@ -402,7 +409,7 @@ struct ChatterboxTabs: View {
                 let isAgent = group?.kind == .agents
                     || group?.chats.first(where: { $0.id == id })?.agentID != nil
                     || store.latestDesk?.agents?.contains(where: { $0.sessionID == id }) == true
-                if tab == Page.activity.rawValue || (!isAgent && tab == Page.chats.rawValue && chatsScope == Page.all.rawValue) { return }
+                if tab == Page.activity.rawValue || ((!isAgent || (store.hosts?.paired.count ?? 0) > 1) && tab == Page.chats.rawValue && chatsScope == Page.all.rawValue) { return }
                 if isAgent {
                     showingDesk = false
                     tab = Self.agents
