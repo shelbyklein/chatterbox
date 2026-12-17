@@ -447,8 +447,7 @@ struct ChatterboxTabs: View {
     }
 
     private var agentsTabBadge: Int {
-        let stores = store.hosts?.paired ?? [store]
-        let deskWaiting = stores.reduce(0) { $0 + ($1.latestDesk.map(MobileDeskView.waiting) ?? 0) }
+        let deskWaiting = store.latestDesk.map(MobileDeskView.waiting) ?? 0
         let agentWaiting = waiting(on: .agents)
         return max(deskWaiting, agentWaiting)
     }

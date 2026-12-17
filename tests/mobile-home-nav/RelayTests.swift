@@ -75,6 +75,9 @@ extension HomeNavTests {
         let activityLaptop = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Relay test Mac")).firstMatch
         let activityStudio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Test Studio")).firstMatch
         XCTAssertTrue(activityLaptop.waitForExistence(timeout: 12) && activityStudio.waitForExistence(timeout: 8))
+        let sharedAgents = app.buttons.matching(identifier: "activity-agent-55555555-5555-5555-5555-555555555555")
+        XCTAssertTrue(sharedAgents.firstMatch.waitForExistence(timeout: 6))
+        XCTAssertEqual(sharedAgents.count, 1, "Shared agents across both Macs must not duplicate")
         capture("computer-activity", app)
         app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
         XCTAssertTrue(activityLaptop.waitForNonExistence(timeout: 4))

@@ -19,6 +19,9 @@ chat = dict(id="11111111-1111-1111-1111-111111111111", title="Test project", pro
             backend="codex", isRunning=False, isWaitingOnYou=False, updatedAt=now)
 activity_item = dict(id="33333333-3333-3333-3333-333333333333", chatID=chat["id"], title=chat["title"],
                      backend=chat["backend"], endedAt=now)
+agent_chat = dict(id="44444444-4444-4444-4444-444444444444", title="Archie", backend="claude",
+                  isRunning=False, isWaitingOnYou=False, updatedAt=now,
+                  agentID="55555555-5555-5555-5555-555555555555")
 authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
@@ -71,7 +74,8 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply({"addresses": [address, "internet-studio@45.55.22.33" if studio else "internet@45.55.22.33"]})
         if path == "/v1/chats":
             group = dict(id="projects", kind="projects", title="Projects", chats=[chat]+Fake.created)
-            return self.reply({"revision": 1+len(Fake.created), "groups": [group], "activity": [activity_item]})
+            agents = dict(id="agents", kind="agents", title="Agents", chats=[agent_chat])
+            return self.reply({"revision": 1+len(Fake.created), "groups": [group, agents], "activity": [activity_item]})
         for created in Fake.created:
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
