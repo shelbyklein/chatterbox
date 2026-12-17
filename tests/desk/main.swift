@@ -1737,6 +1737,19 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try desk.applyMailHandoff(receive, studio: true)
         try check(desk.agent(id: agent.id)?.watchers?.count == 2, "repeated handoff is idempotent")
         try check(desk.automaticWatcherAgents(studio:true,assignment:receive).first?.watchers?.map(\.id) == [mail.id], "Studio runs only the explicitly transferred email watcher")
+        try check(desk.automaticWatcherAgents(studio:true,assignment:nil,studioOwnsDesk:true).first(where: { $0.id == agent.id })?.watchers?.count == 2,
+                  "Studio-owned Desk runs all enabled agent watchers on Studio")
+        try check(desk.automaticWatcherAgents(studio:false,assignment:nil,studioOwnsDesk:true).isEmpty,
+                  "MacBook stays idle when Studio owns the Desk")
+        let remoteChat = UUID()
+        let remoteTask = try desk.makeTask(.init(chatID: remoteChat, text: "MacBook tracked thread", place: "Events Hub", chatHost: "MacBook"), source: "claude")
+        let remoteSnap = desk.snapshot()
+        try check(!remoteSnap.incoming.contains { $0.id == remoteTask }
+                  && remoteSnap.linked?.contains { $0.id == remoteTask && $0.chatID == remoteChat && $0.chatHost == "MacBook" } == true
+                  && remoteSnap.ready?.contains { $0.id == remoteChat && $0.subtitle == "On MacBook" } == true,
+                  "forwarded MacBook makeTask stays linked on Studio Desk without reverting to To do")
+        try desk.unlink(remoteTask)
+        try desk.ignore(remoteTask)
         try desk.applyMailHandoff(.init(agentID:agent.id,watcherID:mail.id,studio:false,watcher:nil),studio:false)
         try check(desk.agent(id:agent.id)?.watchers?.map(\.id) == [assigned.id], "source keeps Assigned Threads with no duplicate email watcher")
         guard let sender = runtime.session(agent.sessionID) else { throw RuntimeFailure("No agent") }

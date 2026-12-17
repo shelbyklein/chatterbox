@@ -49,18 +49,25 @@ Task { @MainActor in
         let model=DaemonContext(runtime);context=model
         // The Studio hosts interactive chats. Scheduled work stays on its original Mac.
         let interactiveHost = ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1"
+        let isRealData = RuntimePaths.data.standardizedFileURL.path == Flavor.current.dataDirectory.standardizedFileURL.path
+        let studioOwnsDesk = Flavor.studioConfigured && isRealData
+        let runsDesk = interactiveHost || !studioOwnsDesk
+        server.forwardDeskToStudio = studioOwnsDesk && !interactiveHost
         let mailOwner: DeskStore.MailHandoff?
         do { mailOwner = try DeskStore.shared.prepareMailHandoff(studio: interactiveHost) }
         catch {
             mailOwner = nil
             RuntimeHooks.note("Outlook handoff needs review: \(error.localizedDescription)")
         }
-        if !interactiveHost && Flavor.studioConfigured && !Flavor.onStudio && RuntimePaths.data.standardizedFileURL.path == Flavor.current.dataDirectory.standardizedFileURL.path {
+        if !interactiveHost && Flavor.studioConfigured && !Flavor.onStudio && isRealData {
             ThreadReturn.start(runtime: runtime)
         }
         if interactiveHost {
-            RuntimeHooks.note("Studio host: only explicitly assigned mailbox monitoring can run automatically")
+            RuntimeHooks.note("Studio host: running Desk and all enabled Agent watchers")
         } else {
+            if studioOwnsDesk {
+                RuntimeHooks.note("MacBook host: Desk and Agent watchers are owned by Mac Studio; forwarding local desk CLI requests")
+            }
             let automations=AutomationRunner(model);AutomationRunner.shared=automations;automations.start()
             // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
             let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
@@ -78,20 +85,20 @@ Task { @MainActor in
         }
         // Gemini's limits come from agy on request (Codex and Claude report theirs as they run).
         if !interactiveHost { GeminiUsage.shared.start() }
-        // The always-on Desk: watchers, inbox and short Desk runs, while Settings has it on.
-        if !interactiveHost { DeskAgent.shared.start() }
+        // The always-on Desk: runs on Mac Studio in a 2-Mac setup, or locally on a single Mac.
+        if runsDesk { DeskAgent.shared.start() }
         // Per-Agent watchers (e.g. Archie watching Outlook Web and assigned USA Archery threads).
         ToolScopes.agentParentScopesLookup = { id in
             DeskStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
         }
         AgentWatcherEngine.shared.agentsLookup = {
-            DeskStore.shared.automaticWatcherAgents(studio: interactiveHost, assignment: mailOwner)
+            DeskStore.shared.automaticWatcherAgents(studio: interactiveHost, assignment: mailOwner, studioOwnsDesk: studioOwnsDesk)
         }
         AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
         AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
         AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
         AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
-        if !interactiveHost || mailOwner?.studio == true { AgentWatcherEngine.shared.start() }
+        if runsDesk { AgentWatcherEngine.shared.start() }
         NotificationCenter.default.addObserver(forName:Notification.Name("ChatterboxRuntimeOpenPin"),object:nil,queue:.main){note in
             MainActor.assumeIsolated{if let pin=note.object as? Pin,let payload=try? JSON.value(pin){runtime.publishUIRequest("pin.open",payload:payload)}}
         }

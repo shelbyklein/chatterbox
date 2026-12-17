@@ -12,6 +12,9 @@ import CoreFoundation
     private var peers:[UUID:RuntimePeer]=[:]
     private var roles:[UUID:String]=[:]
     private var subscribed:Set<UUID>=[]
+    /// When true (MacBook in a Studio-owned Desk setup), local `desk` RPCs forward to Mac Studio.
+    var forwardDeskToStudio = false
+    private lazy var studioDeskForwarder = StudioDeskForwarder()
     init(runtime:ConversationRuntime,root:URL=RuntimePaths.data){self.runtime=runtime;self.root=root;socketURL=root.appendingPathComponent("daemon.sock")}
     func start() throws {
         guard let fd=UnixSocket.listen(at:socketURL) else {throw RuntimeFailure("Cannot listen on daemon socket")}
@@ -48,7 +51,7 @@ import CoreFoundation
     static let agentOperations:Set<String>=["send","sendNow","enqueue","stop","sendQueuedNow","toggleSendNext","setAutoResumeQueued","setAllQueuedAutoSend","reorderQueued","sendAllQueued","removeQueued","clearAllQueued","answer","approve","restartTools","settings","remoteControl","shell","stopShell"]
     /// Session events that can change the Desk's Needs you and Working.
     static let deskEvents:Set<String>=["turn.started","turn.finished","approval.waiting","question.waiting","approval.resolved","question.resolved","chat.created","chat.deleted","chat.changed"]
-    func stop(){source?.cancel();source=nil;if listenFD>=0{Darwin.close(listenFD);listenFD = -1};for p in peers.values{p.stop()};peers.removeAll();unlink(socketURL.path);try? runtime.flush();runtime.waitForSaves()}
+    func stop(){source?.cancel();source=nil;if listenFD>=0{Darwin.close(listenFD);listenFD = -1};for p in peers.values{p.stop()};peers.removeAll();if forwardDeskToStudio { studioDeskForwarder.close() };unlink(socketURL.path);try? runtime.flush();runtime.waitForSaves()}
     private func accept(){
         while true {
             let fd=Darwin.accept(listenFD,nil,nil);if fd<0{return}
@@ -82,16 +85,20 @@ import CoreFoundation
             guard r.version==1 else {throw RuntimeFailure("unsupported_version")}
             if r.operation=="hello" {
                 let role=r.body["role"]?.string ?? "agent"
-                guard ["agent","ui"].contains(role) else {throw RuntimeFailure("permission_denied")}
+                guard ["agent","ui","desk-ui"].contains(role) else {throw RuntimeFailure("permission_denied")}
                 if role == "ui" {
                     let trusted = RuntimePeerIdentity.trustedUI(peer.fd, root: root)
                     peer.isTrustedUI = trusted
                     guard trusted && RuntimePeerIdentity.permitsUIRole(role, fd: peer.fd, root: root) else {
                         throw RuntimeFailure("permission_denied")
                     }
+                } else if role == "desk-ui" {
+                    guard RuntimePeerIdentity.permitsDeskUIRole(peer.fd, root: root) else {
+                        throw RuntimeFailure("permission_denied")
+                    }
                 }
                 roles[peer.id]=role
-                peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
+                peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"deskUI":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }
             guard let role=roles[peer.id] else {throw RuntimeFailure("handshake_required")}
             if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","clearGeminiMedia","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {
@@ -308,9 +315,57 @@ import CoreFoundation
                 let fingerprint=SHA256.hash(data:try r.body.encoded()).map{String(format:"%02x",$0)}.joined()
                 result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try ProjectIssueStore.shared.operation(r.body,agent:who)}
             case "desk":
-                // The Desk (DeskStore): the app does everything; an agent may look, propose work,
-                // track its own running session (makeTask), or update its own linked task's goal (setGoal).
+                // The Desk (DeskStore): the app (and authenticated StudioLink desk-ui peer) does everything;
+                // an agent may look, propose work, track its own running session (makeTask), or update its own linked task's goal (setGoal).
                 let action=r.body["action"]?.string ?? "get"
+                let isDeskUI = (role == "ui" || role == "desk-ui")
+                if forwardDeskToStudio {
+                    var forwarded = r.body
+                    if !isDeskUI {
+                        let allowedReadOrAdd: Set<String> = ["get","places","threads","options","add","origin","remind","notify"]
+                        if action == "makeTask" {
+                            guard let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil else {
+                                throw RuntimeFailure("permission_denied")
+                            }
+                            if var obj = forwarded.object {
+                                obj["chatHost"] = .string(Flavor.localComputer)
+                                if obj["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+                                    obj["text"] = .string(s.title)
+                                }
+                                if obj["place"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
+                                   let place = DeskStore.shared.placeName(s) {
+                                    obj["place"] = .string(place)
+                                }
+                                forwarded = .object(obj)
+                            }
+                        } else if action == "setGoal" {
+                            guard let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil else {
+                                throw RuntimeFailure("permission_denied")
+                            }
+                        } else if action == "updateTask", r.body["ready"] != nil {
+                            let allowed: Set<String> = ["action", "id", "chatID", "ready", "agentNote"]
+                            guard let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil,
+                                  let fields = r.body.object, r.body["ready"]?.bool != nil,
+                                  Set(fields.keys).isSubset(of: allowed) else {
+                                throw RuntimeFailure("permission_denied")
+                            }
+                        } else if !allowedReadOrAdd.contains(action) {
+                            throw RuntimeFailure("permission_denied")
+                        }
+                    } else if action == "makeTask", let s = try? chat(r.body), var obj = forwarded.object {
+                        obj["chatHost"] = .string(Flavor.localComputer)
+                        if obj["text"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true {
+                            obj["text"] = .string(s.title)
+                        }
+                        if obj["place"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true,
+                           let place = DeskStore.shared.placeName(s) {
+                            obj["place"] = .string(place)
+                        }
+                        forwarded = .object(obj)
+                    }
+                    result = try await studioDeskForwarder.forward(id: r.id, body: forwarded)
+                    break
+                }
                 if role == "agent", action == "setAgentAvatar" || action == "setAssistantAvatar" {
                     // Old conversations may know only the UI operation. Keep it denied and
                     // point the caller at the session-bound command without trusting its target.
@@ -339,16 +394,16 @@ import CoreFoundation
                 var effectiveBody = r.body
                 let agentCanTrack: Bool
                 let deskAgentCanAct: Bool
-                if role != "ui", action == "makeTask", let s = try? chat(r.body) {
+                if !isDeskUI, action == "makeTask", let s = try? chat(r.body) {
                     agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
                     deskAgentCanAct = false
-                } else if role != "ui", action == "setGoal",
+                } else if !isDeskUI, action == "setGoal",
                           let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil,
                           let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
                           DeskStore.shared.openTask(for: s.id)?.id == tid {
                     agentCanTrack = true
                     deskAgentCanAct = false
-                } else if role != "ui", action == "updateTask", r.body["ready"] != nil {
+                } else if !isDeskUI, action == "updateTask", r.body["ready"] != nil {
                     // A running linked thread may change only its own review state.
                     // A Desk Agent can also manage cards in its scope (checked in DeskStore).
                     guard let s = try? chat(r.body), let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
@@ -366,7 +421,7 @@ import CoreFoundation
                             && DeskStore.shared.openTask(for: s.id)?.id == tid && Set(fields.keys).isSubset(of: allowed)
                         deskAgentCanAct = false
                     }
-                } else if role != "ui", ["updateTask", "suggestDone"].contains(action),
+                } else if !isDeskUI, ["updateTask", "suggestDone"].contains(action),
                           let aid = (r.body["agentID"]?.string ?? r.body["assistantID"]?.string).flatMap(UUID.init(uuidString:)),
                           DeskStore.shared.agent(id: aid) != nil {
                     // If the caller also passed chatID, verify it belongs to the same Desk Agent.
@@ -380,18 +435,18 @@ import CoreFoundation
                     agentCanTrack = false
                     deskAgentCanAct = false
                 }
-                if role != "ui", let s = try? chat(r.body), let aid = s.record.agentID,
+                if !isDeskUI, let s = try? chat(r.body), let aid = s.record.agentID,
                    effectiveBody["agentID"] == nil, effectiveBody["assistantID"] == nil, ["add", "get", "updateTask", "suggestDone"].contains(action) {
                     if var obj = effectiveBody.object {
                         obj["agentID"] = .string(aid.uuidString)
                         effectiveBody = .object(obj)
                     }
                 }
-                guard role=="ui" || ["get","places","threads","options","add","origin","remind","notify"].contains(action) || agentCanTrack || deskAgentCanAct else{throw RuntimeFailure("permission_denied")}
+                guard isDeskUI || ["get","places","threads","options","add","origin","remind","notify"].contains(action) || agentCanTrack || deskAgentCanAct else{throw RuntimeFailure("permission_denied")}
                 // link and unlink remain the app's; makeTask/setGoal from an agent are limited to its own running session above.
-                if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(effectiveBody,agent:role != "ui");break}
+                if ["get","places","threads","options"].contains(action) {result=try DeskStore.shared.operation(effectiveBody,agent:!isDeskUI);break}
                 let fingerprint=SHA256.hash(data:try effectiveBody.encoded()).map{String(format:"%02x",$0)}.joined()
-                result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try DeskStore.shared.operation(effectiveBody,agent:role != "ui")}
+                result=try runtime.execute(id:r.id,operation:r.operation,fingerprint:fingerprint) {try DeskStore.shared.operation(effectiveBody,agent:!isDeskUI)}
             case "work":
                 // Work threads (plans/work-threads.md): list from any session; start, as a
                 // sidequest does, only from the app or an agent's own front thread mid-reply
@@ -674,5 +729,146 @@ import CoreFoundation
         }
         if oldFolder != s.record.boundFolder{s.claudeWorkingFolderChanged()}
         s.onChange?(s)
+    }
+}
+
+/// Forwards validated MacBook `desk` CLI / daemon RPCs to Mac Studio over the pinned SSH link.
+final class StudioDeskForwarder: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "chatterbox.studio-desk-forward", qos: .userInitiated)
+    private var process: Process?
+    private var channel: FileHandle?
+    private var buffer = Data()
+
+    func close() {
+        queue.async { [weak self] in self?.disconnect() }
+    }
+
+    func forward(id: String, body: JSON) async throws -> JSON {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async { [weak self] in
+                guard let self else {
+                    continuation.resume(throwing: RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online."))
+                    return
+                }
+                do {
+                    try self.connect()
+                    let reply = try self.call(id: id, operation: "desk", body: body)
+                    continuation.resume(returning: reply)
+                } catch let failure as RuntimeFailure {
+                    if failure.message.contains("unreachable") || failure.message.contains("closed") {
+                        self.disconnect()
+                    }
+                    continuation.resume(throwing: failure)
+                } catch {
+                    self.disconnect()
+                    continuation.resume(throwing: RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online."))
+                }
+            }
+        }
+    }
+
+    private func disconnect() {
+        try? channel?.close()
+        channel = nil
+        buffer.removeAll()
+        if let process, process.isRunning { process.terminate() }
+        process = nil
+    }
+
+    private func connect() throws {
+        if channel != nil, process?.isRunning == true { return }
+        disconnect()
+        guard Flavor.studioConfigured else {
+            throw RuntimeFailure("Mac Studio is not configured as the Desk host.")
+        }
+        let host = Flavor.studioHost
+        let command = """
+        test "$(id -un)" = sk-mac-studio &&
+        test "$(/usr/sbin/scutil --get LocalHostName)" = Shelbys-Mac-Studio &&
+        /bin/launchctl print "gui/$(id -u)/\(host.serviceLabel)" | /usr/bin/grep -q '\(host.studioServiceMarker) => 1' &&
+        test -S "$HOME/Library/Application Support/\(host.appName)/daemon.sock" ||
+        { printf 'wrong-host\\n'; exit 1; }
+        exec /usr/bin/nc -U "$HOME/Library/Application Support/\(host.appName)/daemon.sock"
+        """
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        p.arguments = Flavor.studioSSHArguments(command)
+        p.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+        var fds: [Int32] = [-1, -1]
+        guard socketpair(AF_UNIX, SOCK_STREAM, 0, &fds) == 0 else {
+            throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+        }
+        let client = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        let child = FileHandle(fileDescriptor: fds[1], closeOnDealloc: true)
+        _ = fcntl(fds[0], F_SETNOSIGPIPE, 1)
+        _ = fcntl(fds[0], F_SETFD, FD_CLOEXEC)
+        p.standardInput = child
+        p.standardOutput = child
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() }
+        catch {
+            try? child.close()
+            throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+        }
+        try? child.close()
+        process = p
+        channel = client
+        do {
+            _ = try call(id: UUID().uuidString, operation: "hello", body: .object(["role": .string("desk-ui")]))
+        } catch {
+            // Fall back to agent role if Studio is still on an older daemon build.
+            _ = try call(id: UUID().uuidString, operation: "hello", body: .object(["role": .string("agent")]))
+        }
+    }
+
+    private func call(id: String, operation: String, body: JSON) throws -> JSON {
+        guard let channel else {
+            throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+        }
+        let req = RuntimeRequest(version: 1, id: id, operation: operation, body: body)
+        var data = try JSONEncoder().encode(req)
+        data.append(10)
+        try channel.write(contentsOf: data)
+        let line = try readLine(channel.fileDescriptor)
+        let reply = try JSONDecoder().decode(RuntimeReply.self, from: line)
+        guard reply.id == id else {
+            throw RuntimeFailure("Mac Studio is unreachable — unexpected reply.")
+        }
+        if let err = reply.error {
+            throw RuntimeFailure(err)
+        }
+        return reply.result ?? .null
+    }
+
+    private func readLine(_ fd: Int32) throws -> Data {
+        let deadline = ProcessInfo.processInfo.systemUptime + 15
+        var bytes = [UInt8](repeating: 0, count: 65536)
+        var offset = buffer.startIndex
+        while true {
+            if let newline = buffer[offset...].firstIndex(of: 10) {
+                let data = Data(buffer[..<newline])
+                buffer.removeSubrange(...newline)
+                if data == Data("wrong-host".utf8) {
+                    throw RuntimeFailure("Mac Studio is unreachable — Desk service not running.")
+                }
+                return data
+            }
+            let remaining = deadline - ProcessInfo.processInfo.systemUptime
+            guard remaining > 0, buffer.count < 16 * 1024 * 1024 else {
+                throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+            }
+            var event = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            let result = poll(&event, 1, Int32(remaining * 1000))
+            if result < 0 && errno == EINTR { continue }
+            guard result > 0 else {
+                throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+            }
+            let count = Darwin.read(fd, &bytes, bytes.count)
+            guard count > 0 else {
+                throw RuntimeFailure("Mac Studio is unreachable — Desk actions require Mac Studio to be online.")
+            }
+            offset = buffer.endIndex
+            buffer.append(contentsOf: bytes.prefix(count))
+        }
     }
 }

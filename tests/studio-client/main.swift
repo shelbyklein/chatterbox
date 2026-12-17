@@ -37,6 +37,12 @@ private actor Pilot: StudioTransport {
         try await Task.sleep(for:.milliseconds(100))
         if mode == .uncertain { throw StudioLinkError.uncertain }
     }
+    var deskCalls: [JSON] = []
+    func desk(_ body: JSON, timeout: Duration) async throws -> JSON {
+        if mode == .offline { throw StudioLinkError.disconnected }
+        deskCalls.append(body)
+        return .object(["ok": .bool(true), "action": body["action"] ?? .null])
+    }
 }
 
 @main struct StudioCheck {
@@ -172,6 +178,31 @@ private actor Pilot: StudioTransport {
         let shop = scoped(0), child = scoped(0,shop.id), sibling = scoped(1)
         check(catalog.threads(in:spaces[0],all:[shop,child,sibling]).map(\.id)==[shop.id,child.id], "scoped threads include sidechats without prefix collisions")
         check(catalog.threads(in:primary,all:[shop,child,sibling]).count==3, "Hub includes all descendant spaces")
+        // ThreadListing.agentID excludes remote agents from peerChats, and StudioClient.desk routes Desk RPCs over StudioLink.
+        let agentID = UUID(), agentChat = UUID()
+        let agentListing = ThreadListing(computer:"Mac Studio",label:"Mac Studio",chat:agentChat,title:"Archie",backend:"claude",
+                                         date:Date(),running:false,waiting:false,agentID:agentID)
+        let normalListing = ThreadListing(computer:"Mac Studio",label:"Mac Studio",chat:link.a,title:"Normal",backend:"claude",
+                                          date:Date(),running:false,waiting:false,agentID:nil)
+        check([agentListing, normalListing].filter { $0.agentID == nil }.map(\.chat) == [link.a],
+              "ThreadListing.agentID excludes remote agent threads from Chats sidebar")
+        let deskClient = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
+        await link.change(.online)
+        let deskReply = try await deskClient.desk(.object(["action": .string("get")]))
+        check(deskReply["ok"]?.bool == true && deskReply["action"]?.string == "get",
+              "StudioClient.desk routes Desk RPCs over StudioTransport")
+        await link.change(.offline)
+        do {
+            _ = try await deskClient.desk(.object(["action": .string("get")]))
+            fatalError("offline StudioClient.desk succeeded")
+        } catch StudioLinkError.disconnected {}
+        check(true, "offline StudioClient.desk surfaces StudioLinkError.disconnected")
+        await link.change(.online)
+        deskClient.openRemoteThread(link.b)
+        check(deskClient.active && deskClient.inChats && deskClient.selected == link.b,
+              "openRemoteThread selects Studio thread directly")
+        deskClient.leave()
+
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:1250,height:740),styleMask:[.titled,.closable],backing:.buffered,defer:false)

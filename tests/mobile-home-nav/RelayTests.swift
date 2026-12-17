@@ -108,6 +108,17 @@ extension HomeNavTests {
         activityLaptop.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
         XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac")
+        let activityBack = app.navigationBars.buttons.element(boundBy: 0)
+        if activityBack.exists && activityBack.isHittable { activityBack.tap() }
+        // Agents tab: unified across paired Macs without duplicates, routed to Mac Studio (Desk host).
+        tab("Agents", app).tap()
+        let agentCards = app.descendants(matching: .any).matching(identifier: "agent-card-55555555-5555-5555-5555-555555555555")
+        XCTAssertTrue(agentCards.firstMatch.waitForExistence(timeout: 10), "Unified Agents tab shows Studio agent")
+        XCTAssertEqual(agentCards.count, 1, "Shared agent appears once on unified Agents tab")
+        capture("unified-agents", app)
+        agentCards.firstMatch.tap()
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
+        XCTAssertEqual(app.buttons["chat-title"].value as? String, "Studio Box", "Studio agent opens directly on Mac Studio")
     }
 
     @MainActor func testDevRelayPairAndRestore() throws {

@@ -22,6 +22,9 @@ activity_item = dict(id="33333333-3333-3333-3333-333333333333", chatID=chat["id"
 agent_chat = dict(id="44444444-4444-4444-4444-444444444444", title="Archie", backend="claude",
                   isRunning=False, isWaitingOnYou=False, updatedAt=now,
                   agentID="55555555-5555-5555-5555-555555555555")
+desk_agent = dict(id="55555555-5555-5555-5555-555555555555", name="Archie", scopeKind="general",
+                  scopeLabel="USA Archery", sessionID=agent_chat["id"], enabled=True, createdAt=now)
+desk_task = dict(id="66666666-6666-6666-6666-666666666666", text="Review Studio deck", source="you", createdAt=now)
 authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
@@ -81,6 +84,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/chats/" + chat["id"]:
             return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[], earlierCount=0))
+        if path == "/v1/chats/" + agent_chat["id"]:
+            return self.reply(dict(revision=1, summary=agent_chat, settings="Claude", items=[], earlierCount=0))
+        if path == "/v1/desk":
+            return self.reply(dict(revision=1, needsYou=[], incoming=[desk_task] if studio else [],
+                                   working=[], ready=[], done=[], agents=[desk_agent] if studio else []))
+        if path == "/v1/desk/places":
+            return self.reply([])
         if path == "/v1/hubs":
             return self.reply({"hubs": []})
         self.reply({}, 404)

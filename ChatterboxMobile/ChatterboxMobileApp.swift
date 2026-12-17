@@ -336,7 +336,9 @@ struct ChatterboxTabs: View {
         })) {
             Group {
                 if showingDesk && sizeClass != .regular {
+                    let deskStore = store.hosts?.deskHost ?? store
                     MobileDeskView(initialFilter: deskFilter, onBack: { showingDesk = false })
+                        .environment(deskStore)
                 } else {
                     ChatListView(fixedPage: .agents, isSelected: selectedTab == Self.agents && !(showingDesk && sizeClass != .regular),
                                  onOpenDesk: { filter in
@@ -452,13 +454,16 @@ struct ChatterboxTabs: View {
     }
 
     private var agentsTabBadge: Int {
-        let deskWaiting = store.latestDesk.map(MobileDeskView.waiting) ?? 0
+        let stores = store.hosts?.paired ?? [store]
+        let deskWaiting = stores.reduce(0) { total, mac in
+            total + (mac.latestDesk.map(MobileDeskView.waiting) ?? 0)
+        }
         let agentWaiting = waiting(on: .agents)
         return max(deskWaiting, agentWaiting)
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {
-        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all)
+        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all || page == .agents)
             ? (store.hosts?.paired ?? [store])
             : [store]
         return stores.reduce(0) { total, mac in
