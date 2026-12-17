@@ -22,7 +22,9 @@ import CoreFoundation
         self.source=source;source.resume()
         runtime.onEvent={ [weak self] event in
             guard let self else{return}
-            for id in self.subscribed {self.peers[id]?.send(RuntimeReply(event:event))}
+            if !self.subscribed.isEmpty, let encoded = RuntimePeer.encode(RuntimeReply(event: event)) {
+                for id in self.subscribed { self.peers[id]?.sendEncoded(encoded) }
+            }
             // What needs Shelby and what's working come from sessions: the Desk looks again.
             if Self.deskEvents.contains(event.kind) {DeskStore.shared.sessionsChanged();ProjectIssueStore.shared.sessionsChanged()}
             // A deleted thread's task goes back to To do (plans/work-threads.md).
@@ -56,7 +58,7 @@ import CoreFoundation
             guard getpeereid(fd,&uid,&gid)==0,uid==getuid(),peers.count<64 else {Darwin.close(fd);continue}
             var noSignal:Int32=1;setsockopt(fd,SOL_SOCKET,SO_NOSIGPIPE,&noSignal,socklen_t(MemoryLayout<Int32>.size))
             var timeout=timeval(tv_sec:5,tv_usec:0);setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,socklen_t(MemoryLayout<timeval>.size))
-            let peer=RuntimePeer(fd:fd,trustedUI:RuntimePeerIdentity.trustedUI(fd,root:root));peers[peer.id]=peer
+            let peer=RuntimePeer(fd:fd);peers[peer.id]=peer
             Thread { [weak self,peer] in
                 var buffer=Data(),chunk=[UInt8](repeating:0,count:65536)
                 while true {
@@ -81,7 +83,13 @@ import CoreFoundation
             if r.operation=="hello" {
                 let role=r.body["role"]?.string ?? "agent"
                 guard ["agent","ui"].contains(role) else {throw RuntimeFailure("permission_denied")}
-                guard role != "ui" || (peer.isTrustedUI && RuntimePeerIdentity.permitsUIRole(role,fd:peer.fd,root:root)) else {throw RuntimeFailure("permission_denied")}
+                if role == "ui" {
+                    let trusted = RuntimePeerIdentity.trustedUI(peer.fd, root: root)
+                    peer.isTrustedUI = trusted
+                    guard trusted && RuntimePeerIdentity.permitsUIRole(role, fd: peer.fd, root: root) else {
+                        throw RuntimeFailure("permission_denied")
+                    }
+                }
                 roles[peer.id]=role
                 peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }

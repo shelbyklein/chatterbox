@@ -53,19 +53,22 @@ class Service:
 def claude_sessions():
     """Session ids of the Claude Code processes this command runs under (its ancestors)."""
     import subprocess
+    out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = (int(parts[1]), parts[2] if len(parts) > 2 else "")
     found, pid = [], os.getppid()
     for _ in range(12):
-        if pid <= 1:
+        if pid <= 1 or pid not in table:
             break
-        out = subprocess.run(["ps", "-o", "ppid=,command=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
-        if not out:
-            break
-        ppid, _, command = out.partition(" ")
+        ppid, command = table[pid]
         words = command.split()
         for flag in ("--resume", "--session-id"):
             if flag in words and words.index(flag) + 1 < len(words):
                 found.append(words[words.index(flag) + 1])
-        pid = int(ppid)
+        pid = ppid
     return found
 
 

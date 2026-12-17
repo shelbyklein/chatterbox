@@ -166,12 +166,34 @@ import Darwin
         }
     }
 
+    private struct WrittenPressure: Equatable {
+        let level: String
+        let waiting: Int
+        let holding: [String]
+        let cpuBucket: Int?
+        let memBucket: Int?
+    }
+    private var lastWritten: (state: WrittenPressure, at: Date)?
+
     /// Written whole, then moved into place, so build-lock.sh never reads half of it.
+    /// Skips redundant idle rewrites while keeping `updated` well within build-lock.sh's 60 s window.
     private func write(_ snapshot: Companion.Pressure) {
+        let current = WrittenPressure(
+            level: snapshot.level,
+            waiting: snapshot.waiting,
+            holding: snapshot.holding,
+            cpuBucket: snapshot.cpuPercent.map { $0 / 5 },
+            memBucket: snapshot.memoryPercent.map { $0 / 5 }
+        )
+        let now = snapshot.updatedAt
+        if let prev = lastWritten, prev.state == current, now.timeIntervalSince(prev.at) < 40 {
+            return
+        }
         let url = Self.stateFile
         guard let data = try? Companion.encoder.encode(snapshot) else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: url, options: .atomic)
+        lastWritten = (current, now)
     }
 
     // MARK: - Reading the Mac
