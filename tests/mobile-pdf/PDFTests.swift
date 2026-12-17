@@ -6,14 +6,24 @@ final class PDFTests: XCTestCase {
  // Reinstalling the test host leaves its prior exports in the simulator's Files app.
  // On Duo, SpringBoard owns the duplicate-name prompt.
  @MainActor private func finishExport(_ app:XCUIApplication) {
+  let saveButton = app.buttons["Save"].firstMatch
   let systemAlert=XCUIApplication(bundleIdentifier:"com.apple.springboard").alerts["Replace Existing Item"]
   if systemAlert.waitForExistence(timeout:3) {
    if systemAlert.buttons["Keep Both"].exists { systemAlert.buttons["Keep Both"].tap() }
    else { systemAlert.buttons["Replace"].tap() }
   } else if app.alerts.buttons["Replace"].firstMatch.exists {
    app.alerts.buttons["Replace"].firstMatch.tap()
+  } else if saveButton.exists && saveButton.isHittable {
+   // On iOS 27.2 the Files sheet's Save button can still be mid-presentation on the first tap.
+   saveButton.tap()
+   if systemAlert.waitForExistence(timeout:2) {
+    if systemAlert.buttons["Keep Both"].exists { systemAlert.buttons["Keep Both"].tap() }
+    else { systemAlert.buttons["Replace"].tap() }
+   } else if app.alerts.buttons["Replace"].firstMatch.exists {
+    app.alerts.buttons["Replace"].firstMatch.tap()
+   }
   }
-  XCTAssertTrue(app.buttons["Save"].waitForNonExistence(timeout:8), "the Files picker closes")
+  XCTAssertTrue(saveButton.waitForNonExistence(timeout:8), "the Files picker closes")
  }
 
  @MainActor func testFileLinks() async throws {
@@ -55,6 +65,7 @@ final class PDFTests: XCTestCase {
   capture("linked-zip",app)
   save.tap()
   XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:15))
+  try await Task.sleep(for:.seconds(1))
   capture("linked-save",app)
   app.buttons["Save"].tap()
   finishExport(app)
@@ -101,7 +112,7 @@ final class PDFTests: XCTestCase {
   XCTAssertTrue(tile.waitForExistence(timeout:5));tile.tap()
   XCTAssertTrue(app.staticTexts["1 of 3"].waitForExistence(timeout:5))
   app.buttons["Save to Files"].tap()
-  XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:15));capture("pdf-export",app);app.buttons["Save"].tap()
+  XCTAssertTrue(app.buttons["Save"].waitForExistence(timeout:15));try await Task.sleep(for:.seconds(1));capture("pdf-export",app);app.buttons["Save"].tap()
   finishExport(app)
   XCTAssertTrue(app.buttons["Refresh PDF"].waitForExistence(timeout:5))
   XCTAssertTrue(app.buttons["Share"].exists)
