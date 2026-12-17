@@ -512,11 +512,12 @@ final class ScrollTests: XCTestCase {
   assertAtBottom(app,text(app,"Answer 30"))
   XCTAssertTrue(text(app,"Question 29").exists)
   XCTAssertFalse(text(app,"Answer 28").exists)
-  let load=app.buttons["load-earlier-messages"]
-  for _ in 0..<5 where !load.isHittable { readOlder(app) }
-  XCTAssertTrue(load.isHittable)
-  load.tap()
-  XCTAssertTrue(text(app,"Question 27").waitForExistence(timeout:6))
+  XCTAssertFalse(app.buttons["load-earlier-messages"].exists, "no manual Load earlier messages button")
+  for _ in 0..<5 where !text(app,"Question 28").exists { readOlder(app) }
+  XCTAssertTrue(text(app,"Question 28").waitForExistence(timeout:6), "scrolling to the top automatically loads the previous turn")
+  XCTAssertFalse(text(app,"Question 27").exists, "loads one previous turn at a time without cascading")
+  for _ in 0..<5 where !text(app,"Question 27").exists { readOlder(app) }
+  XCTAssertTrue(text(app,"Question 27").waitForExistence(timeout:6), "scrolling up again loads the next previous turn")
   XCTAssertFalse(text(app,"Question 26").exists)
   capture("two-more-turns",app)
   app.terminate()
@@ -640,11 +641,8 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(text(app, "Streaming reply").waitForExistence(timeout: 8))
   try await Task.sleep(for: .seconds(2))
   XCTAssertTrue(atEnd(app), "follows while at the end")
-  // Two short turns may fit entirely on screen. Request history to read above the live turn.
-  let earlier = app.buttons["load-earlier-messages"]
-  for _ in 0..<5 where !earlier.isHittable { readOlder(app) }
-  XCTAssertTrue(earlier.isHittable)
-  earlier.tap()
+  // Two short turns may fit entirely on screen. Scroll up to auto-load earlier turns above the live turn.
+  for _ in 0..<6 where !text(app,"Answer 27").exists { readOlder(app) }
   XCTAssertTrue(text(app,"Answer 27").waitForExistence(timeout:6))
   let anchor = try readingAnchor(app)
   XCTAssertFalse(atEnd(app))
@@ -688,15 +686,12 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   try await control("hold")
   let app = openChat()
-  let earlier = app.buttons["load-earlier-messages"]
-  for _ in 0..<5 where !earlier.isHittable { readOlder(app) }
-  XCTAssertTrue(earlier.isHittable)
-  earlier.tap()
+  let previous = text(app, "Answer 30")
+  for _ in 0..<6 where !text(app, "Answer 27").exists || previous.isHittable { readOlder(app) }
   XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
   let field = composer(app)
   field.tap()
   field.typeText("Follow this response")
-  let previous = text(app, "Answer 30")
   XCTAssertFalse(previous.isHittable)
   app.buttons["Send"].tap()
   try await Task.sleep(for: .milliseconds(500))
@@ -843,13 +838,9 @@ final class ScrollTests: XCTestCase {
   scrollUpStart.press(forDuration: 0.05, thenDragTo: scrollUpEnd, withVelocity: .slow, thenHoldForDuration: 0.05)
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "scrolling a thread should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear when scroll hides keyboard")
-  // 2. Scroll away from the bottom (upward toward older messages): neither scroll arrow appears.
-  let earlier = app.buttons["load-earlier-messages"]
-  for _ in 0..<5 where !earlier.isHittable { transcript.swipeDown(velocity: .fast) }
-  if earlier.isHittable {
-   earlier.tap()
-   XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
-  }
+  // 2. Scroll away from the bottom (upward toward older messages): earlier turns auto-load and neither scroll arrow appears.
+  for _ in 0..<6 where !text(app, "Answer 27").exists { transcript.swipeDown(velocity: .fast) }
+  XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
   for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
   XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow stays removed")
   let scrollBottom = app.buttons["scroll-to-bottom"]
