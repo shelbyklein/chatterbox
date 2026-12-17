@@ -7,6 +7,7 @@ struct ChatterboxMobileApp: App {
     @State private var hosts = MobileHosts()
     @State private var widgetChat: WidgetChatShortcut?
     @State private var widgetChatResult: UUID?
+    @State private var foldDivision: CGRect?
     @AppStorage(MobileAppearance.schemeKey, store: AppPreferences.defaults) private var scheme = "system"
 
     init() {
@@ -49,6 +50,8 @@ struct ChatterboxMobileApp: App {
                 }
             }
             .id(store.hostID)
+            .background { SessionDivisionProbe(division: $foldDivision).allowsHitTesting(false).ignoresSafeArea() }
+            .environment(\.foldDivision, foldDivision)
             .environment(store).defaultAppStorage(AppPreferences.defaults)
             .preferredColorScheme(MobileAppearance.colorScheme(scheme))
             // Replies read like on the Mac, at a phone's size.
@@ -70,7 +73,9 @@ struct ChatterboxMobileApp: App {
                 }
             }
             .fullScreenCover(isPresented: Binding(get: { store.showingAgentBrowser }, set: { store.showingAgentBrowser = $0 })) {
-                MobileAgentBrowserView().environment(store)
+                MobileAgentBrowserView()
+                    .environment(store)
+                    .environment(\.foldDivision, foldDivision)
             }
             .onOpenURL { url in
                 guard url.scheme == Flavor.current.urlScheme else { return }
@@ -126,8 +131,8 @@ struct ChatterboxMobileApp: App {
                     await hosts.refreshAll(force: true)
                 }
             }
-            .task(id: "\(MobileAppState.shared.isActive)|\(hosts.paired.count)") {
-                guard MobileAppState.shared.isActive, hosts.paired.count > 1 else { return }
+            .task(id: "\(MobileAppState.shared.isActive)|\(hosts.paired.count)|\(hosts.active.isPaired)") {
+                guard MobileAppState.shared.isActive, !hosts.paired.isEmpty else { return }
                 while !Task.isCancelled {
                     await hosts.refreshAll()
                     do { try await Task.sleep(for: .seconds(4)) } catch { break }

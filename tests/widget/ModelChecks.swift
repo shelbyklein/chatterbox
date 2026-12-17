@@ -76,6 +76,7 @@ import Foundation
         snapshot.usage?.codex = [.init(label: "5-hour", fraction: 0.12, resetsAt: nil)]
         precondition(snapshot.save(to: Harness.file))
         precondition(WidgetSnapshot.load(from: Harness.file).usage?.codex.first?.fraction == 0.12)
+        MobileWidgetSync.debounceInterval = 0
         MobileWidgetSync.clear()
         let usage = Companion.Usage(claude: [.init(label: "5-hour", fraction: 0.42, resetsAt: now.addingTimeInterval(60))],
                                     codex: [.init(label: "7-day", fraction: nil, resetsAt: nil)])
@@ -104,6 +105,7 @@ import Foundation
         MobileWidgetSync.updateUsage(.init(claude: [.init(label: "5-hour", fraction: 0.2, resetsAt: nil)], codex: []), at: now.addingTimeInterval(90))
         let direct = WidgetSnapshot.load(from: Harness.file).usage!
         precondition(direct.proxyAccounts == nil && direct.proxyChecked == nil && direct.claude.first?.fraction == 0.2, "no proxy accounts after a sync")
+        MobileWidgetSync.debounceInterval = 0
         MobileWidgetSync.clear()
         precondition(WidgetSnapshot.load(from: Harness.file).usage == nil)
         print("PASS widget usage cache: the chats own limits, legacy decode, old proxy accounts dropped, timestamps and cleanup")
