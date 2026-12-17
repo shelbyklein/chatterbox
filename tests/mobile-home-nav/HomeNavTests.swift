@@ -3211,10 +3211,12 @@ final class HomeNavTests: XCTestCase {
   tab("Activity",app).tap()
   for cards in [true,false] {
    setBrowsingCards(cards,app)
-   let guide=activity("Needs you: NASP Genesis Event Guide · Programming",app)
-   let posters=activity("Working: NTC posters · Events",app)
+   let guide=activity("Needs you: NASP Genesis Event Guide · USA Archery \u{203A} Programming",app)
+   let posters=activity("Working: NTC posters · USA Archery \u{203A} Events",app)
    XCTAssertTrue(guide.waitForExistence(timeout:8))
    XCTAssertTrue(posters.waitForExistence(timeout:8))
+   XCTAssertTrue((guide.value as? String ?? "").contains("Desk: Needs you"))
+   XCTAssertTrue((posters.value as? String ?? "").contains("Desk: Working"))
    XCTAssertFalse(app.descendants(matching:.any)["activity-family-"+uuid("USA Archery Agent")].exists)
    capture(cards ? "space-work-cards" : "space-work-list",app)
   }

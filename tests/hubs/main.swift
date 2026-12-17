@@ -290,6 +290,77 @@ func check(_ ok: Bool, _ label: String) {
     let spaceSummary = hubGroup?.chats.first { $0.id == spaceHubThread.id }
     check(spaceSummary?.hubID == playcaseHub.id && spaceSummary?.hubName == "PlayCase" && spaceSummary?.spaceName == "Arcade App",
           "Companion ChatSummary carries hubID, hubName, and custom spaceName")
+    let arcadeSummary = allRows.first { $0.id == arcadeSession.id }
+    check(arcadeSummary?.hubName == "PlayCase" && arcadeSummary?.spaceName == "Arcade App",
+          "Companion ChatSummary resolves hubName and spaceName for projectFolder Hub spokes")
+    let rootSummary = hubGroup?.chats.first { $0.id == hubRootSession.id }
+    check(rootSummary?.hubName == "PlayCase" && rootSummary?.spaceName == nil,
+          "Companion ChatSummary carries hubName without spaceName for Hub-root threads")
+    let sandboxSummary = allRows.first { $0.id == sandboxSession.id }
+    check(sandboxSummary?.hubName == nil && sandboxSummary?.spaceName == nil,
+          "Companion ChatSummary leaves hubName/spaceName nil for non-Hub threads")
+    check(SessionOriginLabel.hubOnlyText(for: spaceHubThread, in: model) == "PlayCase \u{203A} Arcade App",
+          "SessionOriginLabel.hubOnlyText formats Hub › Space for native Hub Space thread")
+    check(SessionOriginLabel.hubOnlyText(for: arcadeSession, in: model) == "PlayCase \u{203A} Arcade App",
+          "SessionOriginLabel.hubOnlyText formats Hub › Space for projectFolder Hub spoke")
+    check(SessionOriginLabel.hubOnlyText(for: hubRootSession, in: model) == "PlayCase",
+          "SessionOriginLabel.hubOnlyText returns Hub name at Hub root")
+    check(SessionOriginLabel.hubOnlyText(for: sandboxSession, in: model) == nil,
+          "SessionOriginLabel.hubOnlyText returns nil for non-Hub projects")
+
+    // Verify live deskStatus mapping across ready, working, waiting, needsYou, unlinked, and Done.
+    let deskReady = try deskStore.add(.init(text: "Ship Arcade 1.2"))
+    try deskStore.link(deskReady.id, .init(chatID: spaceHubThread.id))
+    let deskWorking = try deskStore.add(.init(text: "Build web landing page"))
+    try deskStore.link(deskWorking.id, .init(chatID: webSession.id))
+    webSession.isRunning = true
+    let deskWaiting = try deskStore.add(.init(text: "Await App Review"))
+    try deskStore.link(deskWaiting.id, .init(chatID: arcadeSession.id))
+    try deskStore.hold(deskWaiting.id, reason: "response")
+    let deskNeedsYou = try deskStore.add(.init(text: "Confirm launch copy"))
+    try deskStore.link(deskNeedsYou.id, .init(chatID: hubRootSession.id))
+    hubRootSession.record.items.append(DisplayItem(kind: .assistant, text: "Should I publish the launch copy now?", phase: .final))
+    let deskDone = try deskStore.add(.init(text: "Old completed work"))
+    let doneSession = model.newChat()
+    doneSession.setTitle("Done chat")
+    try deskStore.link(deskDone.id, .init(chatID: doneSession.id))
+    try deskStore.complete(doneSession.id)
+    let statusList = CompanionMapper.chatList(model, desk: deskStore)
+    let statusRows = statusList.groups.flatMap(\.chats) + (statusList.directoryExtras ?? [])
+    check(statusRows.first { $0.id == spaceHubThread.id }?.deskStatus == "ready", "CompanionMapper stamps ready deskStatus")
+    check(statusRows.first { $0.id == webSession.id }?.deskStatus == "working", "CompanionMapper stamps working deskStatus")
+    check(statusRows.first { $0.id == arcadeSession.id }?.deskStatus == "waiting", "CompanionMapper stamps waiting deskStatus")
+    check(statusRows.first { $0.id == hubRootSession.id }?.deskStatus == "needsYou", "CompanionMapper stamps needsYou deskStatus")
+    check(statusRows.first { $0.id == sandboxSession.id }?.deskStatus == nil, "CompanionMapper leaves unlinked thread deskStatus nil")
+    check(CompanionMapper.summary(doneSession, deskStatuses: deskStore.openTaskStatuses(in: model)).deskStatus == nil, "CompanionMapper omits Done tasks from deskStatus")
+    let deskSnap = deskStore.snapshot()
+    check(Companion.DeskCardStatus.status(for: arcadeSession.id, in: deskSnap) == .waiting, "DeskCardStatus fallback resolves waiting")
+    check(Companion.DeskCardStatus.status(for: hubRootSession.id, in: deskSnap) == .needsYou, "DeskCardStatus fallback resolves needsYou")
+    check(Companion.DeskCardStatus.status(for: webSession.id, in: deskSnap, isRunning: true) == .working, "DeskCardStatus fallback resolves working")
+    check(Companion.DeskCardStatus.status(for: spaceHubThread.id, in: deskSnap) == .ready, "DeskCardStatus fallback resolves ready")
+    check(Companion.DeskCardStatus.status(for: sandboxSession.id, in: deskSnap) == nil, "DeskCardStatus fallback returns nil when unlinked")
+
+    // Render Mac Activity cards showing Hub › Space subtitles and color-coded Desk status rows.
+    let activityCardSample = CardRows(items: [hubRootSession, webSession, spaceHubThread, arcadeSession, sandboxSession], columns: 2, spacing: 8) { session in
+        ThreadCard(
+            session: session,
+            expanded: false,
+            iconOnly: false,
+            selected: false,
+            showsThumbnail: false,
+            showOrigin: false,
+            showHubOriginBelowTitle: true,
+            deskStatus: Companion.DeskCardStatus.status(for: session.id, in: deskSnap, isRunning: session.isRunning)
+        ) {}
+    }
+    .padding(16)
+    .frame(width: 440)
+    .background(Color(nsColor: .windowBackgroundColor))
+    .environment(model)
+    try await render(activityCardSample, NSSize(width: 440, height: 420), root + "/activity-cards-mac.png")
+    check(fm.fileExists(atPath: root + "/activity-cards-mac.png"), "Rendered Mac Activity cards with Hub › Space and Desk rows")
+    webSession.isRunning = false
+    hubRootSession.record.items.removeAll()
     let hubList = CompanionMapper.hubList(model)
     let playcaseSummary = hubList.hubs.first { $0.id == playcaseHub.id }
     let iphoneSummary = hubList.hubs.first { $0.id == iphoneHub.id }

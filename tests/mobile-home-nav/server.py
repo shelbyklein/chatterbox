@@ -284,11 +284,11 @@ def chats():
  if SPACE_WORK:
   agent=dict(summary("USA Archery Agent",""),project=None,agentID=cid("usaa-agent"))
   jobs=[]
-  for name,space,waiting in [("NASP Genesis Event Guide","Programming",True),("NTC posters","Events",False)]:
+  for name,space,waiting,dstatus in [("NASP Genesis Event Guide","Programming",True,"needsYou"),("NTC posters","Events",False,"working")]:
    jobs.append(dict(summary(name,"Review",waiting=waiting),project=None,isRunning=not waiting,
          workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"),hubName="USA Archery",
-         threadFolder="/Users/fixture/USA Archery/"+space.lower(),spaceName=space))
-  rootJob=dict(summary("Hub task","Review"),project=None,workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"))
+         threadFolder="/Users/fixture/USA Archery/"+space.lower(),spaceName=space,deskStatus=dstatus))
+  rootJob=dict(summary("Hub task","Review"),project=None,workOf=agent["id"],sidechatOf=agent["id"],hubID=cid("usa-hub"),hubName="USA Archery",deskStatus="ready")
   jobs.append(rootJob)
   return dict(revision=1,groups=[dict(id="agents",kind="agents",title="Agents",chats=[agent]),
                 dict(id="usa-hub",kind="studio",hubID=cid("usa-hub"),title="USA Archery",chats=jobs)])
