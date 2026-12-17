@@ -187,6 +187,28 @@ setbuf(stdout,nil)
     precondition(requests().filter {$0["method"] as? String=="thread/resume"}.count==count+1,"Native Restart Thread click didn't reconnect")
     capture(panel,root.appendingPathComponent("restart-result.png"))
     print("PASS native chat settings Restart Thread button click and rendered outcome")
+    // Verify the actual provider inputs, without logging the user's prompt files.
+    func makeAgent(_ session:ChatSession, _ name:String) throws {
+        let agent = try DeskStore.shared.createAgent(.init(name:name, instructions:"Fixture standing rule", existingSessionID:session.id))
+        session.record.agentID = agent.id
+    }
+    let codexAgent = chat(.codex,"agent-thread")
+    try makeAgent(codexAgent,"Codex fixture agent")
+    try await runFixtureTurn(codexAgent)
+    try await runFixtureTurn(codexAgent)
+    await codexAgent.restartThread()
+    try await runFixtureTurn(codexAgent)
+    let profiles = requests().filter { $0["method"] as? String == "turn/start" && $0["threadId"] as? String == "agent-thread" }
+    precondition(profiles.compactMap { $0["profile"] as? Bool } == [true,false,true], "Reload Agent rules on reconnect only")
+    try makeAgent(claude,"Claude fixture agent")
+    claude.claudeSend(UserMessage(text:"Check the agenda"))
+    let receipt = root.appendingPathComponent("claude-profile-received")
+    let deadline = Date().addingTimeInterval(6)
+    while !FileManager.default.fileExists(atPath:receipt.path) && Date()<deadline { try await pause() }
+    let received = try String(contentsOf:receipt, encoding:.utf8)
+    precondition(received == "claude-session")
+    precondition(!claude.items.contains { $0.text.contains("Fixture standing rule") })
+    print("PASS resumed Claude and Codex receive Agent identity and standing rules without a visible chat message")
     claude.claudeProcess?.terminate()
     CodexAppServer.shared.terminate()
     panel.orderOut(nil)

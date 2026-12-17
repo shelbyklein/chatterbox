@@ -1762,6 +1762,47 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try check(unrelated.record.archivedAt != nil,"out-of-scope archived chat stays archived")
     }
 
+    func checkAgentProfile(_ owner: Companion.DeskAgent, _ other: Companion.DeskAgent) throws {
+        guard let record = runtime.sessions.first(where: { $0.id == owner.sessionID })?.record,
+              let otherRecord = runtime.sessions.first(where: { $0.id == other.sessionID })?.record else {
+            throw RuntimeFailure("Missing Agent chat")
+        }
+        let memory = DeskMemory.forAgent(owner.id)
+        let original = memory.read("instructions.md")
+        defer { memory.writeInstructions(original) }
+        memory.writeInstructions("Track the archery schedule.")
+        let chat = ChatSession(record: record)
+        chat.record.personality = .pragmatic
+        for backend in [Backend.claude, .codex, .gemini] {
+            chat.record.activeBackend = backend
+            let note = chat.takeAgentProfileUpdate() ?? ""
+            try check(note.contains(owner.name) && note.contains(owner.allScopesLabel) &&
+                      note.contains("Pragmatic") && note.contains("Track the archery schedule."),
+                      "\(backend) receives Agent identity, scope, personality and standing instructions")
+            try check(chat.takeAgentProfileUpdate() == nil, "Unchanged profile is supplied once per provider")
+        }
+        try check(ChatSession(record: otherRecord).takeAgentProfileUpdate()?.contains("archery schedule") == false,
+                  "A different Agent only receives its own instructions")
+        memory.writeInstructions("Track the competition calendar.")
+        let blocks = chat.geminiContent(for: UserMessage(text: "What's next?"), images: [])
+        let prompt = blocks.compactMap { $0["text"]?.string }
+        try check(prompt.last == "What's next?" && prompt.filter { $0.contains("Track the competition calendar.") }.count == 1,
+                  "A live edit arrives once before the Gemini user message")
+        try check(ChatSession(record: chat.record).takeAgentProfileUpdate()?.contains("competition calendar") == true,
+                  "Reattached Agent chat reloads standing instructions")
+        memory.writeInstructions("")
+        try check(chat.takeAgentProfileUpdate()?.contains("no additional standing instructions") == true,
+                  "Clearing the file supersedes stale rules")
+        var run = record
+        run.automationID = UUID()
+        try check(ChatSession(record: run).takeAgentProfileUpdate() == nil, "Automation memory is not duplicated")
+        let work = ChatSession.workThreadRecord(of: chat, anchor: chat, title: "Independent")
+        try check(ChatSession(record: work).takeAgentProfileUpdate() == nil, "Work threads do not receive the Agent profile")
+        var unrelated = otherRecord
+        unrelated.agentID = owner.id
+        try check(ChatSession(record: unrelated).takeAgentProfileUpdate() == nil, "A copied Agent ID does not transfer the profile")
+    }
+
     func runAgentsAndDone() async throws {
     let autoBeforeTrack = desk.autoStartOverride
     // Desk Agents: scoped isolation, isolated memory, never auto-start, updateTask, suggestDone, quiet no-op runs.
@@ -1770,6 +1811,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let archeryAgent = try desk.createAgent(.init(name: "USA Archery Agent", scopeKind: "studio", scopeID: archeryStudio.id.uuidString, scopeLabel: "USA Archery"))
     let playcaseAgent = try desk.createAgent(.init(name: "PlayCase Agent", scopeKind: "studio", scopeID: playcase.id.uuidString, scopeLabel: "PlayCase Arcade"))
     try check(desk.snapshot().agents?.count == 2, "both scoped Desk Agents appear in Desk snapshot")
+    try checkAgentProfile(archeryAgent, playcaseAgent)
     try await checkDraftReview(archeryAgent, playcaseAgent, archeryStudio)
     let archeryMem = DeskMemory.forAgent(archeryAgent.id)
     try check(FileManager.default.fileExists(atPath: archeryMem.directory.appendingPathComponent("instructions.md").path),

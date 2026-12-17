@@ -4,8 +4,9 @@ root=os.environ['CHATTERBOX_DATA_DIR']
 def out(v): print(json.dumps(v),flush=True)
 for line in sys.stdin:
     r=json.loads(line); method=r.get('method'); p=r.get('params') or {}
+    profile='Fixture standing rule' in line and 'Codex fixture agent' in line
     with open(root+'/codex-requests.jsonl','a') as f:
-        f.write(json.dumps({'method':method,'threadId':p.get('threadId'),'turnId':p.get('turnId'),'model':p.get('model'),'window':(p.get('config') or {}).get('model_context_window')})+'\n')
+        f.write(json.dumps({'method':method,'profile':profile,'threadId':p.get('threadId'),'turnId':p.get('turnId'),'model':p.get('model'),'window':(p.get('config') or {}).get('model_context_window')})+'\n')
     if 'id' not in r:continue
     if method=='thread/resume' and p['threadId']=='fail':
         out({'id':r['id'],'error':{'code':-32000,'message':'Original thread unavailable'}}); continue
