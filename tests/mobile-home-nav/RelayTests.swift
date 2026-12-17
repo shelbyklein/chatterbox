@@ -39,6 +39,11 @@ extension HomeNavTests {
         XCTAssertTrue(icon.isHittable)
         icon.tap()
         app.buttons["Star"].tap()
+        let nickname = app.textFields["chat-machine-nickname-Test Studio"].firstMatch
+        for _ in 0..<2 where !nickname.isHittable { app.swipeUp() }
+        XCTAssertTrue(nickname.waitForExistence(timeout: 5))
+        nickname.tap()
+        nickname.typeText("Studio Box")
         capture("computer-settings", app)
         XCTAssertTrue(icon.label.contains("Star") || icon.value as? String == "Star", "Current icon: \(icon.label), \(String(describing: icon.value))")
         for _ in 0..<3 where !app.buttons["Done"].isHittable { app.swipeDown() }
@@ -47,7 +52,7 @@ extension HomeNavTests {
         let both = app.segmentedControls.buttons["All"].firstMatch
         XCTAssertTrue(both.waitForExistence(timeout:6) && both.isSelected)
         let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
-        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
+        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Studio Box")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout:12) && studio.waitForExistence(timeout:8))
         XCTAssertTrue(app.buttons["layout-cards"].waitForExistence(timeout:5))
         app.buttons["layout-cards"].tap()
@@ -59,7 +64,7 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["layout-cards"].isSelected)
         XCTAssertLessThan(studio.frame.width, app.frame.width * 0.55)
         XCTAssertEqual(laptop.frame.minY, studio.frame.minY, accuracy:2)
-        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        app.segmentedControls.buttons["Studio Box"].firstMatch.tap()
         XCTAssertTrue(laptop.waitForNonExistence(timeout:4))
         XCTAssertTrue(studio.exists)
         both.tap()
@@ -73,13 +78,13 @@ extension HomeNavTests {
         let activityBoth = app.segmentedControls.buttons["All"].firstMatch
         XCTAssertTrue(activityBoth.waitForExistence(timeout: 6) && activityBoth.isSelected)
         let activityLaptop = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Relay test Mac")).firstMatch
-        let activityStudio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Test Studio")).firstMatch
+        let activityStudio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Studio Box")).firstMatch
         XCTAssertTrue(activityLaptop.waitForExistence(timeout: 12) && activityStudio.waitForExistence(timeout: 8))
         let sharedAgents = app.buttons.matching(identifier: "activity-agent-55555555-5555-5555-5555-555555555555")
         XCTAssertTrue(sharedAgents.firstMatch.waitForExistence(timeout: 6))
         XCTAssertEqual(sharedAgents.count, 1, "Shared agents across both Macs must not duplicate")
         capture("computer-activity", app)
-        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        app.segmentedControls.buttons["Studio Box"].firstMatch.tap()
         XCTAssertTrue(activityLaptop.waitForNonExistence(timeout: 4))
         XCTAssertTrue(activityStudio.exists)
         activityBoth.tap()
