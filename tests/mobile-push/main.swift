@@ -43,11 +43,24 @@ app.setActivationPolicy(.accessory)
     precondition(richMedia?.count == 1 && richMedia?.first?["id"] as? String == imgID.uuidString && richMedia?.first?["max"] as? Int == 540)
     let privateMedia = try JSONSerialization.jsonObject(with: MobilePush.payload(mediaEvent, previews: false, sound: true)) as! [String: Any]
     precondition((privateMedia["aps"] as! [String: Any])["mutable-content"] == nil && privateMedia["media"] == nil)
-    // Binary batch framing round-trip.
-    let f1 = UUID(), f2 = UUID()
-    let framed = MobileSharedMedia.encodeBatchFrame(id: f1, data: Data([1, 2, 3])) + MobileSharedMedia.encodeBatchFrame(id: f2, data: Data([4, 5]))
+    // Binary batch framing round-trip (in-memory and streaming disk reader >64 KB + 0-byte skip).
+    let f1 = UUID(), f2 = UUID(), f3 = UUID()
+    let bigPayload = Data((0..<140_000).map { UInt8($0 & 0xFF) })
+    let framed = MobileSharedMedia.encodeBatchFrame(id: f1, data: Data([1, 2, 3]))
+        + MobileSharedMedia.encodeBatchFrame(id: f3, data: Data())
+        + MobileSharedMedia.encodeBatchFrame(id: f2, data: bigPayload)
     let decoded = MobileSharedMedia.decodeBatchFrames(framed)
-    precondition(decoded.count == 2 && decoded[0].id == f1 && decoded[0].data == Data([1, 2, 3]) && decoded[1].id == f2 && decoded[1].data == Data([4, 5]))
+    precondition(decoded.count == 2 && decoded[0].id == f1 && decoded[0].data == Data([1, 2, 3]) && decoded[1].id == f2 && decoded[1].data == bigPayload)
+    let batchFile = root.appendingPathComponent("batch.bin")
+    try framed.write(to: batchFile)
+    let out1 = root.appendingPathComponent("out1.bin")
+    let out2 = root.appendingPathComponent("out2.bin")
+    let streamed = MobileSharedMedia.streamBatchFrames(from: batchFile) { id in
+        id == f1 ? out1 : id == f2 ? out2 : nil
+    }
+    let out1Data = try Data(contentsOf: out1)
+    let out2Data = try Data(contentsOf: out2)
+    precondition(streamed.count == 2 && out1Data == Data([1, 2, 3]) && out2Data == bigPayload)
     print("PASS payload privacy, rich push mutable-content/media, batch framing, deep-link chat ID and APNs request headers")
     _ = AppModel()
     CompanionServer.shared.setEnabled(true)
