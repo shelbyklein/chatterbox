@@ -270,7 +270,8 @@ func check(_ ok: Bool, _ label: String) {
     let ordinary = model.newSidechat(of: agentSession!)
     let agentRootJob = try model.newWorkThread(of: agentSession!, title: "Independent Hub job")
     check(agentRootJob.record.hubID == playcaseHub.id && agentRootJob.record.sidechatOf == nil &&
-          agentRootJob.record.workOf == hubAgent.sessionID, "new work inherits its Hub without becoming a child")
+          agentRootJob.record.workOf == nil && agentRootJob.record.pendingHandoff == nil,
+          "new agent-started thread inherits its Hub as a completely independent thread")
     for job in [delegated, agentRootJob] {
         check(model.nestingParent(of: job) == nil && !model.childChats(of: agentSession!).contains { $0.id == job.id }
             && !model.sidechats(of: agentSession!).contains { $0.id == job.id }, "agent work is independent in Mac navigation")

@@ -1754,11 +1754,12 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try check(desk.agent(id:agent.id)?.watchers?.map(\.id) == [assigned.id], "source keeps Assigned Threads with no duplicate email watcher")
         guard let sender = runtime.session(agent.sessionID) else { throw RuntimeFailure("No agent") }
         let work = try desk.startWork(from:sender,.init(place:"Administration",title:"Posters",brief:"Prepare brief."),source:"test")
-        try check(work.workingFolder == admin && work.record.hubID == hub.id && work.record.workOf == sender.id &&
-                  work.record.studioWorkingFolder == admin && desk.workThreads(of:sender).first?.place == "Administration",
-                  "named Space sets folder and Hub before dispatch and appears in work list")
+        try check(work.workingFolder == admin && work.record.hubID == hub.id && work.record.workOf == nil &&
+                  work.record.pendingHandoff == nil && work.record.studioWorkingFolder == admin &&
+                  desk.workThreads(of:sender).isEmpty,
+                  "named Space sets folder and Hub as an independent thread with no workOf or agent work list")
         try check(work.record.sidechatOf == nil && model.sidechats(of: sender).isEmpty &&
-                  model.chats(in: hub).contains { $0.id == work.id }, "agent work lives at its own destination")
+                  model.chats(in: hub).contains { $0.id == work.id }, "agent-started thread lives independently at its own destination")
         try check(CompanionMapper.detail(sender, model:model).work == nil &&
                   CompanionMapper.detail(work, model:model).workOfTitle == nil,
                   "mobile agent and delegated thread have no attached Work strip or parent banner")
