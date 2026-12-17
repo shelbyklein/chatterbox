@@ -2,6 +2,72 @@
 import XCTest
 
 extension HomeNavTests {
+    @MainActor func testChatComputerCards() throws {
+        let app = XCUIApplication()
+        let env = ProcessInfo.processInfo.environment
+        continueAfterFailure = false
+        app.launchEnvironment = ["RESET_TEST_IDENTITY":"yes", "CHATTERBOX_TEST_HOST":"127.0.0.1",
+            "TEST_DIRECT":fixturePort, "TEST_RELAY":try XCTUnwrap(env["RELAY_PORT"]),
+            "TEST_INTERNET":try XCTUnwrap(env["INTERNET_PORT"]), "TEST_INVITE":try XCTUnwrap(env["RELAY_INVITE"]),
+            "TEST_STUDIO":try XCTUnwrap(env["STUDIO_PORT"]), "TEST_STUDIO_INTERNET":try XCTUnwrap(env["STUDIO_INTERNET_PORT"]),
+            "CHATTERBOX_PREFERENCES_SUITE":"relay-test-" + UUID().uuidString]
+        app.launchArguments = ["-mobileChatListPage","projects","-deskIntroduced","YES"]
+        app.launch()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout:12))
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:18))
+        app.terminate()
+        app.launchEnvironment["RESET_TEST_IDENTITY"] = nil
+        app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["STUDIO_INVITE"])
+        app.launch()
+        func settings() {
+            XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:14))
+            app.buttons["Connection"].tap()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout:6))
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.buttons["settings-add-mac"].waitForExistence(timeout:8))
+        }
+        settings()
+        app.buttons["settings-add-mac"].tap()
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.buttons["chat-11111111-1111-1111-1111-111111111111"].waitForExistence(timeout:14))
+        settings()
+        XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        let icon = app.descendants(matching: .any)["chat-machine-icon-Test Studio"].firstMatch
+        for _ in 0..<4 where !icon.isHittable { app.swipeUp() }
+        XCTAssertTrue(icon.isHittable)
+        icon.tap()
+        app.buttons["Star"].tap()
+        capture("computer-settings", app)
+        XCTAssertTrue(icon.label.contains("Star") || icon.value as? String == "Star", "Current icon: \(icon.label), \(String(describing: icon.value))")
+        for _ in 0..<3 where !app.buttons["Done"].isHittable { app.swipeDown() }
+        app.buttons["Done"].tap()
+        tab("Chats",app).tap()
+        let both = app.segmentedControls.buttons["All"].firstMatch
+        XCTAssertTrue(both.waitForExistence(timeout:6) && both.isSelected)
+        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
+        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
+        XCTAssertTrue(laptop.waitForExistence(timeout:12) && studio.waitForExistence(timeout:8))
+        XCTAssertTrue(app.buttons["layout-cards"].waitForExistence(timeout:5))
+        app.buttons["layout-cards"].tap()
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline && (!app.buttons["layout-cards"].isSelected || studio.frame.width > app.frame.width * 0.55) {
+            Thread.sleep(forTimeInterval:0.15)
+        }
+        capture("computer-cards", app)
+        XCTAssertTrue(app.buttons["layout-cards"].isSelected)
+        XCTAssertLessThan(studio.frame.width, app.frame.width * 0.55)
+        XCTAssertEqual(laptop.frame.minY, studio.frame.minY, accuracy:2)
+        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        XCTAssertTrue(laptop.waitForNonExistence(timeout:4))
+        XCTAssertTrue(studio.exists)
+        both.tap()
+        XCTAssertTrue(laptop.waitForExistence(timeout:6))
+        laptop.tap()
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout:14))
+        XCTAssertEqual(app.buttons["chat-title"].value as? String,"Relay test Mac")
+    }
+
     @MainActor func testDevRelayPairAndRestore() throws {
         // Includes multiple cold starts for two identities, route fallback and upgrade.
         executionTimeAllowance = 480
@@ -205,13 +271,22 @@ extension HomeNavTests {
         let chatsTab = tab("Chats",app)
         XCTAssertTrue(chatsTab.waitForExistence(timeout: 12))
         chatsTab.tap()
-        let both = app.segmentedControls.buttons["All Macs"].firstMatch
+        let both = app.segmentedControls.buttons["All"].firstMatch
         XCTAssertTrue(both.waitForExistence(timeout: 6))
-        if !both.isSelected { both.tap() }
+        XCTAssertTrue(both.isSelected, "Both computers are visible by default")
         let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
         let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout: 12) && studio.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["All Threads"].exists)
         capture("all-computers", app)
+        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        XCTAssertTrue(laptop.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(studio.exists)
+        app.segmentedControls.buttons["Relay test Mac"].firstMatch.tap()
+        XCTAssertTrue(studio.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(laptop.waitForExistence(timeout: 6))
+        both.tap()
+        XCTAssertTrue(studio.waitForExistence(timeout: 6))
         laptop.tap()
         let field = app.descendants(matching:.any)["messageComposer"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 12))

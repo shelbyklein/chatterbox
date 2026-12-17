@@ -97,8 +97,18 @@ app.setActivationPolicy(.accessory)
         title:"Studio review", backend:"codex", date:Date().addingTimeInterval(1),running:false,waiting:false)
     try JSONEncoder().encode([peer]).write(to:directoryURL)
     let directoryClient = StudioClient(defaults:.standard,cache:directoryURL)
-    let browser = AllMacThreads(model:model, client:directoryClient,search:.constant(""))
-    try await render(AnyView(browser), 315, 800, "all-computers")
+    let merged = MacChatEntry.merge([regular], directoryClient.directory, sort:.recent, fixed:[])
+    precondition(Set(merged.map(\.id)).count == 2 && merged.first?.id == peer.id)
+    for cards in [true,false] {
+        let sidebar = CategorizedChatsSidebar(chats:[regular], peers:directoryClient.directory,
+            cardMode:cards, isFiltering:false, onNewCategory:{}, onEditCategory:{ _ in }) {
+            EmptyView()
+        } rowContent: { chat in
+            if cards { ThreadCard(session:chat) {} }
+            else { SidebarRow(session:chat, shortcut:nil) }
+        }
+        try await render(AnyView(sidebar), 315, 310, cards ? "all-computers" : "all-computers-list")
+    }
     precondition(directoryClient.directory.first?.chat == regular.id && !directoryClient.active)
     precondition(model.sessions.filter { $0.id == regular.id }.count == 1, "remote directory cannot insert a local session")
 

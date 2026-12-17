@@ -40,8 +40,14 @@ simulator=$(test_simulator duo)
 xcrun simctl uninstall "$simulator" "$CHATTERBOX_MOBILE_TEST_BUNDLE_ID" 2>/dev/null || true
 xcrun simctl ui "$simulator" appearance dark
 status=0
+# Each pairing test needs fresh single-use invitations.
+case "${1:-}" in
+  "") test_name=testDevRelayPairAndRestore ;;
+  --cards) test_name=testChatComputerCards ;;
+  *) echo "Usage: scripts/test-mobile-relay.sh [--cards]" >&2; exit 2 ;;
+esac
 xcodebuild -testProductsPath "$products" -destination "platform=iOS Simulator,id=$simulator" \
   -resultBundlePath "$artifacts/results.xcresult" \
-  -only-testing:HomeNavTests/HomeNavTests/testDevRelayPairAndRestore test-without-building || status=$?
+  -only-testing:HomeNavTests/HomeNavTests/"$test_name" test-without-building || status=$?
 xcrun xcresulttool export attachments --path "$artifacts/results.xcresult" --output-path "$artifacts/screenshots"
 exit "$status"
