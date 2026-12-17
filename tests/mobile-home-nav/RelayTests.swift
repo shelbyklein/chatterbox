@@ -49,8 +49,18 @@ extension HomeNavTests {
         for _ in 0..<3 where !app.buttons["Done"].isHittable { app.swipeDown() }
         app.buttons["Done"].tap()
         tab("Chats",app).tap()
-        let both = app.segmentedControls.buttons["All"].firstMatch
-        XCTAssertTrue(both.waitForExistence(timeout:6) && both.isSelected)
+        func pickComputerFilter(_ option: String) {
+            let filter = app.buttons["chat-computers"].firstMatch
+            XCTAssertTrue(filter.waitForExistence(timeout: 6))
+            filter.tap()
+            let choice = app.buttons[option].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), "Filter menu should list \(option)")
+            choice.tap()
+        }
+        let chatsFilter = app.buttons["chat-computers"].firstMatch
+        XCTAssertTrue(chatsFilter.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.segmentedControls["chat-computers"].exists, "Computer filter moved out of top segmented bar")
+        XCTAssertEqual(chatsFilter.value as? String, "All")
         let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
         let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Studio Box")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout:12) && studio.waitForExistence(timeout:8))
@@ -64,10 +74,12 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["layout-cards"].isSelected)
         XCTAssertLessThan(studio.frame.width, app.frame.width * 0.55)
         XCTAssertEqual(laptop.frame.minY, studio.frame.minY, accuracy:2)
-        app.segmentedControls.buttons["Studio Box"].firstMatch.tap()
+        pickComputerFilter("Studio Box")
+        XCTAssertEqual(chatsFilter.value as? String, "Studio Box")
         XCTAssertTrue(laptop.waitForNonExistence(timeout:4))
         XCTAssertTrue(studio.exists)
-        both.tap()
+        pickComputerFilter("All")
+        XCTAssertEqual(chatsFilter.value as? String, "All")
         XCTAssertTrue(laptop.waitForExistence(timeout:6))
         laptop.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout:14))
@@ -75,8 +87,10 @@ extension HomeNavTests {
         let back = app.navigationBars.buttons.element(boundBy: 0)
         if back.exists && back.isHittable { back.tap() }
         tab("Activity", app).tap()
-        let activityBoth = app.segmentedControls.buttons["All"].firstMatch
-        XCTAssertTrue(activityBoth.waitForExistence(timeout: 6) && activityBoth.isSelected)
+        let activityFilter = app.buttons["chat-computers"].firstMatch
+        XCTAssertTrue(activityFilter.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.segmentedControls["chat-computers"].exists, "Activity computer filter moved next to search")
+        XCTAssertEqual(activityFilter.value as? String, "All")
         let activityLaptop = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Relay test Mac")).firstMatch
         let activityStudio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Studio Box")).firstMatch
         XCTAssertTrue(activityLaptop.waitForExistence(timeout: 12) && activityStudio.waitForExistence(timeout: 8))
@@ -84,10 +98,12 @@ extension HomeNavTests {
         XCTAssertTrue(sharedAgents.firstMatch.waitForExistence(timeout: 6))
         XCTAssertEqual(sharedAgents.count, 1, "Shared agents across both Macs must not duplicate")
         capture("computer-activity", app)
-        app.segmentedControls.buttons["Studio Box"].firstMatch.tap()
+        pickComputerFilter("Studio Box")
+        XCTAssertEqual(activityFilter.value as? String, "Studio Box")
+        capture("computer-activity-filtered", app)
         XCTAssertTrue(activityLaptop.waitForNonExistence(timeout: 4))
         XCTAssertTrue(activityStudio.exists)
-        activityBoth.tap()
+        pickComputerFilter("All")
         XCTAssertTrue(activityLaptop.waitForExistence(timeout: 6))
         activityLaptop.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
@@ -287,31 +303,40 @@ extension HomeNavTests {
         XCTAssertEqual(app.buttons["current-mac"].label, "Relay test Mac")
         app.buttons["Done"].tap()
         app.buttons["Connection"].tap()
-        app.buttons["switch-mac-menu"].tap()
-        // UIKit exposes nested menu actions by their title.
-        XCTAssertTrue(app.buttons["Test Studio"].waitForExistence(timeout: 5))
-        app.buttons["Test Studio"].tap()
+        XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["switch-mac-menu"].exists, "Switch Mac is no longer in the connection menu")
+        app.buttons["Settings"].tap()
+        XCTAssertTrue(app.buttons["switch-mac"].waitForExistence(timeout: 5))
+        app.buttons["switch-mac"].tap()
         checkDraft("Studio draft")
         // The same UUID on the two computers must produce two independently
         // selectable rows. Selecting the laptop opens its own isolated draft.
         let chatsTab = tab("Chats",app)
         XCTAssertTrue(chatsTab.waitForExistence(timeout: 12))
         chatsTab.tap()
-        let both = app.segmentedControls.buttons["All"].firstMatch
-        XCTAssertTrue(both.waitForExistence(timeout: 6))
-        XCTAssertTrue(both.isSelected, "Both computers are visible by default")
+        func pickComputerFilter(_ option: String) {
+            let filter = app.buttons["chat-computers"].firstMatch
+            XCTAssertTrue(filter.waitForExistence(timeout: 6))
+            filter.tap()
+            let choice = app.buttons[option].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 5), "Filter menu should list \(option)")
+            choice.tap()
+        }
+        let filterButton = app.buttons["chat-computers"].firstMatch
+        XCTAssertTrue(filterButton.waitForExistence(timeout: 6))
+        XCTAssertEqual(filterButton.value as? String, "All", "Both computers are visible by default")
         let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
         let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout: 12) && studio.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["All Threads"].exists)
         capture("all-computers", app)
-        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        pickComputerFilter("Test Studio")
         XCTAssertTrue(laptop.waitForNonExistence(timeout: 4))
         XCTAssertTrue(studio.exists)
-        app.segmentedControls.buttons["Relay test Mac"].firstMatch.tap()
+        pickComputerFilter("Relay test Mac")
         XCTAssertTrue(studio.waitForNonExistence(timeout: 4))
         XCTAssertTrue(laptop.waitForExistence(timeout: 6))
-        both.tap()
+        pickComputerFilter("All")
         XCTAssertTrue(studio.waitForExistence(timeout: 6))
         laptop.tap()
         let field = app.descendants(matching:.any)["messageComposer"].firstMatch
