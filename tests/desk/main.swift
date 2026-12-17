@@ -2139,6 +2139,18 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && !snapWithAgent.working.contains { $0.id == permAgentSession.id }
               && !(snapWithAgent.ready ?? []).contains { $0.id == permAgentSession.id },
               "permanent Agent sessions never appear as Desk task cards")
+
+    // Starting or linking a Desk task never offers or accepts a Hub Agent session.
+    let hubTask = try desk.add(.init(text: "Check inbox with Archie", place: archery.name, placeID: archery.id, placeKind: "studio"))
+    let offeredAll = try desk.threads(for: hubTask.id, place: .init(kind: "studio", id: archery.id, name: archery.name, detail: nil), all: true)
+    try check(!offeredAll.contains { $0.id == permAgentSession.id || $0.id == archeryAgent.sessionID },
+              "Desk Start/Link thread picker excludes Hub Agent sessions")
+    let startOnAgent = call("POST", "/v1/desk/\(hubTask.id)/start", try encode(Companion.DeskStartRequest(continueChat: permAgentSession.id)))
+    try check(startOnAgent.status == 409, "starting a Desk task on a Hub Agent is refused (409)")
+    var linkOnAgentRefused = false
+    do { try desk.link(hubTask.id, .init(chatID: permAgentSession.id)) } catch let e as DeskStore.Failure where e.status == 409 { linkOnAgentRefused = true }
+    try check(linkOnAgentRefused, "linking a Desk task onto a Hub Agent is refused (409)")
+    try desk.ignore(hubTask.id)
     }
 }
 Task { @MainActor in
