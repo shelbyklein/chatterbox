@@ -105,6 +105,7 @@ func run() {
         end = streaming.index(after: end)
         let prefix = String(streaming[..<end])
         check(describe(MarkdownText.blocks(prefix)) == describe(MarkdownText.parseBlocks(prefix)), "streaming prefix differs at \(prefixes)")
+        check(describe(MarkdownText.streamingBlocks(prefix)) == describe(MarkdownText.parseBlocks(prefix)), "streamingBlocks differs at \(prefixes)")
         prefixes += 1
     }
     print("streaming: \(prefixes) prefixes identical")
