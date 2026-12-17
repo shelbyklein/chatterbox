@@ -462,11 +462,15 @@ struct ChatterboxTabs: View {
             ? (store.hosts?.paired ?? [store])
             : [store]
         return stores.reduce(0) { total, mac in
-            total + (mac.chatList?.groups ?? [])
-                .filter { page == .activity ? ($0.kind != .projects && $0.kind != .agents) : page.includes($0.kind) }
-                .flatMap(\.chats)
-                .filter(\.isWaitingOnYou)
-                .count
+            let counts = mac.waitingCounts
+            switch page {
+            case .activity: return total + counts.activity
+            case .hubs: return total + counts.hubs
+            case .chats: return total + counts.chats
+            case .all: return total + counts.all
+            case .projects: return total + counts.projects
+            case .agents: return total + counts.agents
+            }
         }
     }
 }
