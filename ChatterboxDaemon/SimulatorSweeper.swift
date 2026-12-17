@@ -116,10 +116,11 @@ import Darwin
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         do { try process.run() } catch { return Data() }
+        let kill = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30, execute: kill)
+        defer { kill.cancel() }
         let data = out.fileHandleForReading.readDataToEndOfFile()
-        let deadline = Date().addingTimeInterval(30)
-        while process.isRunning && Date() < deadline { usleep(50_000) }
-        if process.isRunning { process.terminate() }
+        process.waitUntilExit()
         return data
     }
 

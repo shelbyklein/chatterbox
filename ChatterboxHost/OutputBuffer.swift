@@ -7,6 +7,7 @@ final class OutputBuffer {
     let fd: Int32
     private let queue: DispatchQueue
     private var pending = Data()
+    private var offset = 0
     private var source: DispatchSourceWrite?
     private var sourceRunning = false
     private(set) var failed = false
@@ -19,7 +20,7 @@ final class OutputBuffer {
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     }
 
-    var pendingBytes: Int { pending.count }
+    var pendingBytes: Int { pending.count - offset }
 
     func write(_ data: Data) {
         guard !failed, !data.isEmpty else { return }
@@ -28,10 +29,21 @@ final class OutputBuffer {
     }
 
     private func flush() {
-        while !pending.isEmpty {
-            let written = pending.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
+        while offset < pending.count {
+            let remaining = pending.count - offset
+            let written = pending.withUnsafeBytes { buf -> Int in
+                guard let base = buf.baseAddress else { return 0 }
+                return Darwin.write(fd, base.advanced(by: offset), remaining)
+            }
             if written > 0 {
-                pending.removeFirst(written)
+                offset += written
+                if offset == pending.count {
+                    pending.removeAll(keepingCapacity: true)
+                    offset = 0
+                } else if offset >= max(65_536, pending.count / 2) {
+                    pending.removeSubrange(0..<offset)
+                    offset = 0
+                }
             } else if written < 0, errno == EAGAIN || errno == EINTR {
                 break
             } else {
@@ -39,7 +51,7 @@ final class OutputBuffer {
                 return
             }
         }
-        setWaiting(!pending.isEmpty)
+        setWaiting(offset < pending.count)
     }
 
     private func setWaiting(_ waiting: Bool) {
@@ -56,6 +68,7 @@ final class OutputBuffer {
     private func fail() {
         failed = true
         pending = Data()
+        offset = 0
         onFailure?()
         onFailure = nil
     }

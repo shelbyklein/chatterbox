@@ -40,28 +40,64 @@ enum ThreadReturn {
             }
             for i in [0,2] where fds[i].revents != 0 {
                 let size = read(fds[i].fd, &buffer, buffer.count)
-                guard size > 0, client >= 0 else { return 0 }
-                let ok = buffer.withUnsafeBytes { bytes -> Bool in
-                    var offset = 0
-                    while offset < size {
-                        let n = write(i == 0 ? client : STDOUT_FILENO, bytes.baseAddress!.advanced(by: offset), size - offset)
-                        if n < 0 && errno == EINTR { continue }
-                        guard n > 0 else { return false }
-                        offset += n
+                if i == 0 {
+                    // STDIN is the laptop SSH tunnel: EOF means the tunnel itself closed.
+                    guard size > 0 else { return 0 }
+                    guard client >= 0 else { continue }
+                    let ok = buffer.withUnsafeBytes { bytes -> Bool in
+                        var offset = 0
+                        while offset < size {
+                            let n = write(client, bytes.baseAddress!.advanced(by: offset), size - offset)
+                            if n < 0 && errno == EINTR { continue }
+                            guard n > 0 else { return false }
+                            offset += n
+                        }
+                        return true
                     }
-                    return true
+                    if !ok {
+                        close(client)
+                        client = -1
+                        flavor.threadLinkStatus("Studio app disconnected", component: "listener")
+                    }
+                } else {
+                    // Client is the local Studio UI: keep the SSH tunnel open if the UI disconnects.
+                    guard size > 0 else {
+                        if client >= 0 {
+                            close(client)
+                            client = -1
+                            flavor.threadLinkStatus("Studio app disconnected", component: "listener")
+                        }
+                        continue
+                    }
+                    let ok = buffer.withUnsafeBytes { bytes -> Bool in
+                        var offset = 0
+                        while offset < size {
+                            let n = write(STDOUT_FILENO, bytes.baseAddress!.advanced(by: offset), size - offset)
+                            if n < 0 && errno == EINTR { continue }
+                            guard n > 0 else { return false }
+                            offset += n
+                        }
+                        return true
+                    }
+                    if !ok { return 0 }
                 }
-                if !ok { return 0 }
             }
         }
     }
 
     @MainActor static func start(runtime: ConversationRuntime) {
         Task.detached(priority: .utility) {
+            var backoff = 8
             while !Task.isCancelled {
+                let started = ContinuousClock.now
                 do { try await serveLaptop(runtime) }
                 catch { Flavor.current.threadLinkStatus("Connection interrupted", component:"service") }
-                try? await Task.sleep(for: .seconds(8))
+                if ContinuousClock.now - started > .seconds(5) {
+                    backoff = 8
+                } else {
+                    backoff = min(60, backoff * 2)
+                }
+                try? await Task.sleep(for: .seconds(backoff))
             }
         }
     }
@@ -98,6 +134,7 @@ enum ThreadReturn {
         }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
+        let decoder = JSONDecoder()
         var buffer = Data()
         // Only one request at a time. EOF invalidates the entire channel,
         // including any buffered response, before a new app can connect.
@@ -105,7 +142,7 @@ enum ThreadReturn {
             buffer.append(bytes)
             guard buffer.count <= 65536 else { return }
             while let end = buffer.firstIndex(of: 10) {
-                let request = try JSONDecoder().decode(RuntimeRequest.self, from: buffer.prefix(upTo: end))
+                let request = try decoder.decode(RuntimeRequest.self, from: buffer.prefix(upTo: end))
                 buffer.removeSubrange(...end)
                 f.threadLinkStatus("Received " + (["list", "get", "send", "hello", "health", "studio.newChat"].contains(request.operation) ? request.operation : "unknown operation"), component:"service")
                 let reply: RuntimeReply
@@ -168,19 +205,21 @@ enum ThreadReturn {
         }
     }
 
+    @MainActor private static let iso8601 = ISO8601DateFormatter()
+
     /// Never transmit drafts, settings, tool arguments, or saved provider identifiers.
     @MainActor private static func project(_ s: ChatSession, runtime: ConversationRuntime, limit: Int = 0) throws -> JSON {
         if limit > 0, !s.ensureHistory() { throw RuntimeFailure("history_unavailable") }
         let record = s.record
-        let items: [JSON] = try (limit == 0 ? [] : Array(record.items.suffix(limit))).filter { $0.kind != .thought && $0.queued != true }.map { item in
+        let items: [JSON] = (limit == 0 ? [] : Array(record.items.suffix(limit))).filter { $0.kind != .thought && $0.queued != true }.map { item in
             var row: [String:JSON] = ["id": .string(item.id.uuidString), "kind": .string(item.kind.rawValue),
                                      "text": .string(item.text), "phase": .string(item.phase.rawValue)]
             if item.isContextEdit { row["detail"] = .string(ContextEdit.marker + ":") }
-            if let date = item.timestamp { row["timestamp"] = try .value(date) }
+            if let date = item.timestamp { row["timestamp"] = .string(iso8601.string(from: date)) }
             return .object(row)
         }
         var info: [String:JSON] = ["id":.string(s.id.uuidString), "title":.string(s.title),
-            "activeBackend":.string(record.backend.rawValue), "updatedAt":try .value(record.updatedAt), "items":.array(items)]
+            "activeBackend":.string(record.backend.rawValue), "updatedAt":.string(iso8601.string(from: record.updatedAt)), "items":.array(items)]
         if let agent = record.agentID { info["assistantID"] = .string(agent.uuidString) }
         if let hub = record.hubID { info["hubID"] = .string(hub.uuidString) }
         var result: [String:JSON] = ["record":.object(info),"running":.bool(s.isRunning),
