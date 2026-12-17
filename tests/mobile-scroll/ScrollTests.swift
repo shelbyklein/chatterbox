@@ -12,9 +12,10 @@ final class ScrollTests: XCTestCase {
   request.httpBody = try JSONSerialization.data(withJSONObject: body)
   _ = try await URLSession.shared.data(for: request)
  }
- @MainActor func openChat(keyboardButton: String? = nil) -> XCUIApplication {
+ @MainActor func openChat(keyboardButton: String? = nil, delayedSend: Bool = false) -> XCUIApplication {
   let app = XCUIApplication()
   app.launchArguments = ["-mobileChatListPage", "projects", "-drafts", "{}"]
+  if delayedSend { app.launchArguments += ["-sendDelayEnabled", "YES", "-sendDelaySeconds", "30"] }
   if let keyboardButton { app.launchArguments += ["-mobileHideKeyboardButtonPosition", keyboardButton] }
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST": "127.0.0.1", "CHATTERBOX_TEST_CODE": "123456", "CHATTERBOX_TEST_PORT": fixturePort]
   app.launch()
@@ -681,6 +682,43 @@ final class ScrollTests: XCTestCase {
   capture("5-after-send", app)
  }
 
+ /// Sending from older messages should jump before the Mac responds, then track
+ /// the last line as the same assistant message grows beyond the viewport.
+ @MainActor func testSubmitFollowsStreamingReply() async throws {
+  try await control("reset")
+  try await control("hold")
+  let app = openChat()
+  let earlier = app.buttons["load-earlier-messages"]
+  for _ in 0..<5 where !earlier.isHittable { readOlder(app) }
+  XCTAssertTrue(earlier.isHittable)
+  earlier.tap()
+  XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
+  let field = composer(app)
+  field.tap()
+  field.typeText("Follow this response")
+  let previous = text(app, "Answer 30")
+  XCTAssertFalse(previous.isHittable)
+  app.buttons["Send"].tap()
+  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertFalse(text(app, "Sent from the test").exists)
+  assertAtBottom(app, previous)
+  try await control("release")
+  let sent = text(app, "Sent from the test")
+  XCTAssertTrue(sent.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(2))
+  XCTAssertTrue(sent.isHittable)
+  for step in 1...2 {
+   try await control("respond", body: ["step": step])
+   let tail = text(app, "Latest line \(step)")
+   XCTAssertTrue(tail.waitForExistence(timeout: 8))
+   try await Task.sleep(for: .seconds(1.6))
+   XCTAssertTrue(tail.isHittable)
+   XCTAssertLessThan(tail.frame.maxY, field.frame.minY)
+   XCTAssertFalse(sent.isHittable)
+  }
+  capture("following-submitted-reply", app)
+ }
+
  /// A tall draft collapses before the Mac replies. The text must stay in the
  /// visible transcript throughout that resize, rather than scrolling into blank space.
  @MainActor func testMultilineSendKeepsTranscriptVisible() async throws {
@@ -710,12 +748,24 @@ final class ScrollTests: XCTestCase {
 
  /// A user reading elsewhere during a slow send takes over from the send's follow request.
  @MainActor func testReadingDuringSendWinsOverAcknowledgment() async throws {
+  try await verifyReadingDuringSend(delayed: false)
+ }
+ @MainActor func testReadingAfterDelayedSendNow() async throws {
+  try await verifyReadingDuringSend(delayed: true)
+ }
+ @MainActor func verifyReadingDuringSend(delayed: Bool) async throws {
   try await control("reset")
   try await control("hold")
-  let app = openChat()
+  let app = openChat(delayedSend: delayed)
   let field = composer(app)
   field.tap(); field.typeText("Send while I read")
   app.buttons["Send"].tap()
+  if delayed {
+   let sendNow = app.buttons["delayed-send-now"]
+   XCTAssertTrue(sendNow.waitForExistence(timeout: 4))
+   XCTAssertTrue(sendNow.isHittable)
+   sendNow.tap()
+  }
   // Drag inside the transcript and hold before releasing, so the acknowledgment is tested
   // against a settled reading position rather than a fling still decelerating.
   let transcript = app.scrollViews["chatTranscript"]
