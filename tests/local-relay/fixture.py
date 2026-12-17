@@ -1,5 +1,5 @@
 """Local-only test harness for the real Go relay and the simulator's pinned URLSession."""
-import hashlib, hmac, base64, http.server, json, os, pathlib, secrets, socket, subprocess, sys
+import datetime, hashlib, hmac, base64, http.server, json, os, pathlib, secrets, socket, subprocess, sys
 def b64(raw):
     return base64.b64encode(raw).decode()
 
@@ -14,8 +14,11 @@ studio = "--studio" in sys.argv
 address = "10.0.0.2" if studio else "10.0.0.1"
 name = "Test Studio" if studio else "Relay test Mac"
 # Two distinct services can hold independent copies of the very same chat.
+now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 chat = dict(id="11111111-1111-1111-1111-111111111111", title="Test project", project="Test project",
-            backend="codex", isRunning=False, isWaitingOnYou=False, updatedAt="2026-12-16T00:00:00Z")
+            backend="codex", isRunning=False, isWaitingOnYou=False, updatedAt=now)
+activity_item = dict(id="33333333-3333-3333-3333-333333333333", chatID=chat["id"], title=chat["title"],
+                     backend=chat["backend"], endedAt=now)
 authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
@@ -68,7 +71,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return self.reply({"addresses": [address, "internet-studio@45.55.22.33" if studio else "internet@45.55.22.33"]})
         if path == "/v1/chats":
             group = dict(id="projects", kind="projects", title="Projects", chats=[chat]+Fake.created)
-            return self.reply({"revision": 1+len(Fake.created), "groups": [group]})
+            return self.reply({"revision": 1+len(Fake.created), "groups": [group], "activity": [activity_item]})
         for created in Fake.created:
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))

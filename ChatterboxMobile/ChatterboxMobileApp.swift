@@ -103,9 +103,9 @@ struct ChatterboxMobileApp: App {
                 }
                 guard url.host == "chat",
                       let id = UUID(uuidString: url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))) else { return }
-                if let primary = hosts.primary {
-                    hosts.select(primary)
-                    primary.pendingChat = id
+                if let target = hosts.hostOwning(chatID: id) ?? hosts.primary {
+                    hosts.select(target)
+                    target.pendingChat = id
                 }
             }
             // On cold launch the notification can arrive before pairing finishes.
@@ -120,10 +120,17 @@ struct ChatterboxMobileApp: App {
                 Task { await hosts.primary?.syncPushRegistration(force: true) }
             }
             .onChange(of: MobileAppState.shared.isActive) { _, active in
-                guard active, store.isPaired else { return }
+                guard active, !hosts.paired.isEmpty else { return }
                 Task {
                     await MobilePushNotifications.shared.refreshPermission()
-                    await store.loadChats(force: true)
+                    await hosts.refreshAll(force: true)
+                }
+            }
+            .task(id: "\(MobileAppState.shared.isActive)|\(hosts.paired.count)") {
+                guard MobileAppState.shared.isActive, hosts.paired.count > 1 else { return }
+                while !Task.isCancelled {
+                    await hosts.refreshAll()
+                    do { try await Task.sleep(for: .seconds(4)) } catch { break }
                 }
             }
             #if DEBUG && !CHATTERBOX_RELAY
@@ -440,16 +447,22 @@ struct ChatterboxTabs: View {
     }
 
     private var agentsTabBadge: Int {
-        let deskWaiting = store.latestDesk.map(MobileDeskView.waiting) ?? 0
+        let stores = store.hosts?.paired ?? [store]
+        let deskWaiting = stores.reduce(0) { $0 + ($1.latestDesk.map(MobileDeskView.waiting) ?? 0) }
         let agentWaiting = waiting(on: .agents)
         return max(deskWaiting, agentWaiting)
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {
-        (store.chatList?.groups ?? [])
-            .filter { page == .activity ? ($0.kind != .projects && $0.kind != .agents) : page.includes($0.kind) }
-            .flatMap(\.chats)
-            .filter(\.isWaitingOnYou)
-            .count
+        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all)
+            ? (store.hosts?.paired ?? [store])
+            : [store]
+        return stores.reduce(0) { total, mac in
+            total + (mac.chatList?.groups ?? [])
+                .filter { page == .activity ? ($0.kind != .projects && $0.kind != .agents) : page.includes($0.kind) }
+                .flatMap(\.chats)
+                .filter(\.isWaitingOnYou)
+                .count
+        }
     }
 }

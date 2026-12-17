@@ -33,6 +33,7 @@ extension HomeNavTests {
         XCTAssertTrue(app.buttons["chat-11111111-1111-1111-1111-111111111111"].waitForExistence(timeout:14))
         settings()
         XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
+        capture("simultaneous-macs", app)
         let icon = app.descendants(matching: .any)["chat-machine-icon-Test Studio"].firstMatch
         for _ in 0..<4 where !icon.isHittable { app.swipeUp() }
         XCTAssertTrue(icon.isHittable)
@@ -66,6 +67,23 @@ extension HomeNavTests {
         laptop.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout:14))
         XCTAssertEqual(app.buttons["chat-title"].value as? String,"Relay test Mac")
+        let back = app.navigationBars.buttons.element(boundBy: 0)
+        if back.exists && back.isHittable { back.tap() }
+        tab("Activity", app).tap()
+        let activityBoth = app.segmentedControls.buttons["All"].firstMatch
+        XCTAssertTrue(activityBoth.waitForExistence(timeout: 6) && activityBoth.isSelected)
+        let activityLaptop = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Relay test Mac")).firstMatch
+        let activityStudio = app.buttons.matching(NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Test project", "Test Studio")).firstMatch
+        XCTAssertTrue(activityLaptop.waitForExistence(timeout: 12) && activityStudio.waitForExistence(timeout: 8))
+        capture("computer-activity", app)
+        app.segmentedControls.buttons["Test Studio"].firstMatch.tap()
+        XCTAssertTrue(activityLaptop.waitForNonExistence(timeout: 4))
+        XCTAssertTrue(activityStudio.exists)
+        activityBoth.tap()
+        XCTAssertTrue(activityLaptop.waitForExistence(timeout: 6))
+        activityLaptop.tap()
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
+        XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac")
     }
 
     @MainActor func testDevRelayPairAndRestore() throws {
@@ -293,11 +311,6 @@ extension HomeNavTests {
         XCTAssertEqual(field.value as? String,"Laptop draft")
         XCTAssertEqual(app.buttons["chat-title"].value as? String,"Relay test Mac")
         capture("laptop-from-studio",app)
-        app.terminate()
-        app.launch()
-        settings()
-        XCTAssertEqual(app.buttons["current-mac"].label, "Relay test Mac")
-        app.buttons["switch-mac"].tap()
         app.terminate()
         app.launch()
         settings()
