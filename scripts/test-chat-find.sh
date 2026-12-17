@@ -24,8 +24,6 @@ for path in glob.glob(os.path.join(src, "*.json")):
     with open(os.path.join(dst, os.path.basename(path)), "w") as out:
         json.dump(r, out)
 PY
-products=build/DerivedData/Build/Products/Debug
-  -derivedDataPath build/DerivedData build -quiet
 compile_mac_engine_test --release "$test_dir/test" tests/chat-find/main.swift
 mkdir -p "$HOME/Chatterbox/Screenshots/chat-find"
 FIND_OUT="$HOME/Chatterbox/Screenshots/chat-find/found.png" "$test_dir/test"
