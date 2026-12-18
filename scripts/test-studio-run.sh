@@ -150,6 +150,7 @@ git clone --quiet "$origin_root" "$local_repo"
 git -C "$local_repo" config user.email test@example.com
 git -C "$local_repo" config user.name Test
 mkdir -p "$local_repo/Chatterbox" "$local_repo/scripts" "$local_repo/build/test-logs" "$local_repo/Chatterbox.xcodeproj"
+printf 'build/\noutput/\n' > "$local_repo/.gitignore"
 echo 'name: Chatterbox' > "$local_repo/project.yml"
 touch "$local_repo/Chatterbox.xcodeproj/project.pbxproj"
 echo 'let mainVal = 1' > "$local_repo/Chatterbox/Main.swift"
@@ -317,5 +318,133 @@ find "$local_repo/build/test-logs" -name "suite-fail.log" | grep -q "suite-fail.
 find "$local_repo/build/test-logs" -name "fail.png" | grep -q "fail.png" \
   || fail "failing screenshot was not pulled back"
 pass "test mode pulls back test logs and failure screenshots even when the remote test fails"
+
+# 10. Phase 2: scripts/tests-for.sh --studio (local selection + fail-fast + detached --all + log pull)
+rm -rf "$local_repo/output"
+mkdir -p "$local_repo/scripts/lib"
+cat > "$local_repo/scripts/check-sources.sh" <<'EOF'
+#!/bin/bash
+echo "Sources check out."
+EOF
+chmod +x "$local_repo/scripts/check-sources.sh"
+cp "$root/scripts/studio-run.sh" "$local_repo/scripts/studio-run.sh"
+cp "$root/scripts/lib/studio_run.py" "$local_repo/scripts/lib/studio_run.py"
+cp "$root/scripts/tests-for.sh" "$local_repo/scripts/tests-for.sh"
+cp "$root/scripts/check-release.py" "$local_repo/scripts/check-release.py"
+chmod +x "$local_repo/scripts/studio-run.sh" "$local_repo/scripts/lib/studio_run.py" "$local_repo/scripts/tests-for.sh" "$local_repo/scripts/check-release.py"
+cat > "$local_repo/scripts/test-map.txt" <<'EOF'
+Chatterbox/Main.swift test-alpha.sh
+Core/Shared/App.swift test-beta.sh
+EOF
+cat > "$local_repo/scripts/test-alpha.sh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+echo "ALPHA_RAN remote=${CHATTERBOX_STUDIO_REMOTE:-0} sim=${CHATTERBOX_SIM_SLOTS:-0}"
+grep -q "phase2Dirty" Chatterbox/Main.swift && echo "ALPHA_SAW_DIRTY"
+if [[ -f "$PWD/.fail-alpha" ]]; then exit 1; fi
+EOF
+cat > "$local_repo/scripts/test-beta.sh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+echo "BETA_RAN remote=${CHATTERBOX_STUDIO_REMOTE:-0} sim=${CHATTERBOX_SIM_SLOTS:-0}"
+EOF
+chmod +x "$local_repo/scripts/test-alpha.sh" "$local_repo/scripts/test-beta.sh"
+
+# Commit baseline scripts first so working-tree diff only contains our edit to Chatterbox/Main.swift.
+git -C "$local_repo" add scripts && git -C "$local_repo" commit --quiet -m "add phase 2 scripts"
+git -C "$local_repo" push --quiet origin HEAD:main
+
+echo 'let phase2Dirty = true' > "$local_repo/Chatterbox/Main.swift"
+rc=0
+out=$("$local_repo/scripts/tests-for.sh" --studio --run --fail-fast 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q -- "--- scripts/test-alpha.sh" <<< "$out" && ! grep -q -- "--- scripts/test-beta.sh" <<< "$out" \
+  && grep -q "1 passed, 0 failed" <<< "$out" \
+  || fail "tests-for.sh --studio selection/run failed (rc=$rc): $out"
+alpha_log=$(find "$local_repo/build/test-logs" -name "test-alpha.log" | head -n 1)
+[[ -n "$alpha_log" ]] && grep -q "ALPHA_RAN remote=1 sim=1" "$alpha_log" && grep -q "ALPHA_SAW_DIRTY" "$alpha_log" \
+  || fail "pulled test-alpha.log missing expected content: ${alpha_log:-none}"
+
+# Verify --fail-fast stops after first failure on Studio
+touch "$local_repo/.fail-alpha"
+rc=0
+out=$("$local_repo/scripts/tests-for.sh" --studio --run --fail-fast --all 2>&1) || rc=$?
+rm -f "$local_repo/.fail-alpha"
+[[ "$rc" -eq 1 ]] && grep -q "1 failed, 0 known flaky failed, 1 not run" <<< "$out" \
+  || fail "tests-for.sh --studio --fail-fast did not stop early (rc=$rc): $out"
+
+# Verify --studio --detach NAME --run --all
+out=$("$local_repo/scripts/tests-for.sh" --studio --detach full-suite --run --all 2>&1)
+grep -q "Started detached job 'full-suite'" <<< "$out" || fail "tests-for detached start: $out"
+att=$(run_studio --attach full-suite 2>&1)
+grep -q "2 passed, 0 failed" <<< "$att" || fail "tests-for detached attach: $att"
+pass "tests-for.sh --studio computes selection locally, enforces --fail-fast, supports --detach, and pulls logs"
+
+# 11. Phase 2: scripts/testflight.sh --studio (dirty refusal, failed upload guard, detached + receipt & MOBILE_REF sync)
+cat > "$local_repo/scripts/testflight.sh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+use_studio=0
+studio_args=()
+for arg in "$@"; do
+  if [[ "$arg" == --studio ]]; then use_studio=1; else studio_args+=("$arg"); fi
+done
+if (( use_studio )); then
+  exec scripts/studio-run.sh testflight ${studio_args[@]+"${studio_args[@]}"}
+fi
+echo "STUDIO_TESTFLIGHT_RUNNING remote=${CHATTERBOX_STUDIO_REMOTE:-0}"
+common=$(git rev-parse --git-common-dir)
+mkdir -p "$common/release-checks" build/test-logs
+echo "tf log output" > build/test-logs/tf-studio.log
+if [[ -f "$HOME/.fail-tf" ]]; then
+  echo "Simulated TestFlight upload error" >&2
+  exit 1
+fi
+printf 'digest-pdf\n' > "$common/release-checks/mobile-pdf.passed"
+printf 'digest-nav\n' > "$common/release-checks/mobile-home-nav.passed"
+echo "Uploaded build 202612180800."
+EOF
+chmod +x "$local_repo/scripts/testflight.sh"
+
+# Dirty working tree must be refused before touching Studio
+rc=0
+out=$("$local_repo/scripts/testflight.sh" --studio 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] && grep -q "Clean git sync refused" <<< "$out" \
+  || fail "testflight.sh --studio should refuse dirty tree (rc=$rc): $out"
+
+# Commit & push clean tree
+git -C "$local_repo" add Chatterbox/Main.swift scripts/testflight.sh
+git -C "$local_repo" commit --quiet -m "clean release for testflight"
+git -C "$local_repo" push --quiet origin HEAD:main
+tf_head=$(git -C "$local_repo" rev-parse HEAD)
+
+# Failed remote TestFlight must NOT sync receipts or advance refs/chatterbox/deployed/mobile
+touch "$fake_home/.fail-tf"
+rc=0
+out=$("$local_repo/scripts/testflight.sh" --studio 2>&1) || rc=$?
+rm -f "$fake_home/.fail-tf"
+[[ "$rc" -eq 1 ]] || fail "failed testflight.sh --studio should exit 1 (got $rc): $out"
+[[ -z "$(git -C "$local_repo" for-each-ref --format='%(objectname)' refs/chatterbox/deployed/mobile)" ]] \
+  || fail "failed testflight must not update local MOBILE_REF"
+[[ ! -f "$local_repo/.git/release-checks/mobile-pdf.passed" ]] \
+  || fail "failed testflight must not sync receipts"
+
+# Successful detached + live-tailed TestFlight syncs receipts and updates local MOBILE_REF
+out=$("$local_repo/scripts/testflight.sh" --studio 2>&1)
+grep -q "STUDIO_TESTFLIGHT_RUNNING remote=1" <<< "$out" \
+  && grep -q "Uploaded build 202612180800." <<< "$out" \
+  && grep -q "Synced release check receipt(s)" <<< "$out" \
+  && grep -q "Updated local refs/chatterbox/deployed/mobile" <<< "$out" \
+  || fail "testflight.sh --studio success output: $out"
+[[ "$(cat "$local_repo/.git/release-checks/mobile-pdf.passed")" == "digest-pdf" ]] \
+  && [[ "$(cat "$local_repo/.git/release-checks/mobile-home-nav.passed")" == "digest-nav" ]] \
+  || fail "release-checks receipts did not sync back locally"
+[[ "$(git -C "$local_repo" for-each-ref --format='%(objectname)' refs/chatterbox/deployed/mobile)" == "$tf_head" ]] \
+  || fail "local refs/chatterbox/deployed/mobile did not advance to $tf_head"
+
+# Foreground --no-detach also succeeds cleanly
+out=$("$local_repo/scripts/testflight.sh" --studio --no-detach 2>&1)
+grep -q "Uploaded build 202612180800." <<< "$out" || fail "testflight --no-detach failed: $out"
+pass "testflight.sh --studio enforces clean git sync, guards failures, runs detached with live tail, and syncs receipts + MOBILE_REF"
 
 echo "All studio-run.sh hermetic tests passed."

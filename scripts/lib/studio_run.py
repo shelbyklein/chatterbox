@@ -1024,11 +1024,121 @@ fi
     return 1 if failures else 0
 
 
+def pull_release_receipts(cfg: StudioConfig) -> list[Path]:
+    """Copy release-checks/*.passed receipts from Studio's builder git common dir to local."""
+    remote_expr = cfg.remote_path_expr(cfg.remote_dir)
+    script = f"""set -euo pipefail
+dir={remote_expr}
+cd "$dir"
+common=$(git rev-parse --git-common-dir)
+rc_dir="$common/release-checks"
+if [[ ! -d "$rc_dir" ]]; then
+  exit 0
+fi
+files=()
+while IFS= read -r f; do
+  [[ -n "$f" ]] && files+=("$(basename "$f")")
+done < <(find "$rc_dir" -maxdepth 1 -type f -name '*.passed' 2>/dev/null || true)
+if (( ${{#files[@]}} == 0 )); then
+  exit 0
+fi
+tar -cf - -C "$rc_dir" "${{files[@]}}"
+"""
+    proc = subprocess.run(cfg.ssh_base() + ["/bin/bash", "-s"], input=script.encode(), capture_output=True)
+    if proc.returncode != 0 or not proc.stdout:
+        return []
+    local_common = git_out(cfg.local_root, "rev-parse", "--git-common-dir")
+    if not local_common:
+        return []
+    dest = (cfg.local_root / local_common).resolve() / "release-checks"
+    dest.mkdir(parents=True, exist_ok=True)
+    unpack = subprocess.run(["tar", "-xf", "-", "-C", str(dest)], input=proc.stdout, capture_output=True)
+    if unpack.returncode != 0:
+        return []
+    synced = sorted(dest.glob("*.passed"))
+    if synced:
+        names = ", ".join(p.name for p in synced)
+        print(f"Synced release check receipt(s) from Mac Studio: {names}", file=sys.stderr)
+    return synced
+
+
+def record_local_mobile_release(cfg: StudioConfig, expected_tree: str) -> None:
+    """Record a successful remote TestFlight upload into local refs/chatterbox/deployed/mobile."""
+    check_release = cfg.local_root / "scripts" / "check-release.py"
+    if not check_release.is_file():
+        return
+    env = os.environ.copy()
+    env["CHATTERBOX_SKIP_FETCH"] = "1"
+    r = subprocess.run(
+        ["/usr/bin/python3", "-I", str(check_release), "mobile", "record", expected_tree],
+        cwd=str(cfg.local_root),
+        env=env,
+        text=True,
+        capture_output=True,
+    )
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip()
+        raise StudioError(f"TestFlight succeeded on Mac Studio, but updating local mobile ref failed: {detail}", code=r.returncode)
+    print("Updated local refs/chatterbox/deployed/mobile to match Studio upload.", file=sys.stderr)
+
+
+def cmd_testflight(cfg: StudioConfig, args: argparse.Namespace) -> int:
+    """Offload scripts/testflight.sh to Mac Studio with clean git sync, detached default, and receipt sync."""
+    if args.attach:
+        rc = cmd_attach(cfg, args.attach, should_pull=not args.no_pull_logs)
+        if rc == 0:
+            pull_release_receipts(cfg)
+            tree = git_out(cfg.local_root, "write-tree")
+            if tree and tree == git_out(cfg.local_root, "rev-parse", "HEAD^{tree}"):
+                record_local_mobile_release(cfg, tree)
+        return rc
+
+    root_sha, _ = verify_clean_git(cfg.local_root)
+    local_tree = git_out(cfg.local_root, "write-tree")
+    if local_tree != git_out(cfg.local_root, "rev-parse", "HEAD^{tree}"):
+        raise StudioError("Clean git sync refused: staged changes exist; commit before TestFlight.")
+
+    detached = not args.no_detach
+    job_name = args.detach or f"testflight-{time.strftime('%Y%m%d-%H%M%S')}"
+    lock = RemoteBuilderLock(cfg, mode="git", job=job_name if detached else "testflight")
+    lock.acquire()
+    try:
+        sync_git(cfg, xcodegen_mode="never")
+        if not detached:
+            rc = run_foreground(cfg, ["scripts/testflight.sh"], should_pull=not args.no_pull_logs)
+        else:
+            run_detached(cfg, lock, job_name, ["scripts/testflight.sh"])
+            print(f"Tailing detached TestFlight run '{job_name}' (safe to close lid; re-attach with: scripts/testflight.sh --studio --attach {job_name})", file=sys.stderr)
+            try:
+                rc = cmd_attach(cfg, job_name, should_pull=not args.no_pull_logs)
+            except StudioError as exc:
+                if exc.code == EX_UNAVAILABLE:
+                    print(
+                        f"MacBook disconnected, but '{job_name}' continues on {cfg.host}. "
+                        f"Re-attach later with: scripts/testflight.sh --studio --attach {job_name}",
+                        file=sys.stderr,
+                    )
+                raise
+    finally:
+        lock.release()
+
+    if rc == 0:
+        pull_release_receipts(cfg)
+        # Only advance local MOBILE_REF if local HEAD still matches what we uploaded.
+        if git_out(cfg.local_root, "rev-parse", "HEAD") == root_sha:
+            record_local_mobile_release(cfg, local_tree)
+    return rc
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    # Support `studio-run.sh test ...` as shorthand for `--sync=working --pull-logs ...`.
+    # Support `studio-run.sh test ...` and `studio-run.sh testflight ...` subcommands.
     sub_test = False
+    sub_testflight = False
     if argv and argv[0] == "test":
         sub_test = True
+        argv = argv[1:]
+    elif argv and argv[0] == "testflight":
+        sub_testflight = True
         argv = argv[1:]
 
     parser = argparse.ArgumentParser(
@@ -1047,12 +1157,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--xcodegen", choices=("auto", "always", "never"), default="auto",
                         help="When to regenerate Chatterbox.xcodeproj on Studio (default: auto)")
     parser.add_argument("--detach", metavar="NAME", help="Run detached on Studio under build/runs/NAME.{log,status}")
-    parser.add_argument("--pull-logs", action="store_true", default=sub_test,
+    parser.add_argument("--no-detach", action="store_true", help="Run testflight in foreground instead of detached")
+    parser.add_argument("--pull-logs", action="store_true", default=sub_test or sub_testflight,
                         help="Pull new build/test-logs and failure screenshots back to MacBook")
     parser.add_argument("--no-pull-logs", action="store_true", help="Skip pulling logs/screenshots back")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Command to execute on Mac Studio")
 
     args = parser.parse_args(argv)
+    args.sub_testflight = sub_testflight
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
     if args.no_pull_logs:
@@ -1065,6 +1177,8 @@ def main(argv: list[str]) -> int:
     cfg = StudioConfig(host=args.host, remote_dir=args.remote_dir)
 
     try:
+        if args.sub_testflight:
+            return cmd_testflight(cfg, args)
         if args.doctor:
             return cmd_doctor(cfg)
         if args.lock_status:

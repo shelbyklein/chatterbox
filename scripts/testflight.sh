@@ -9,8 +9,24 @@
 # Signing is automatic: Xcode makes the distribution certificate and profile.
 # Each upload gets a new build number (the date and time); the newest archive is kept in
 # build/TestFlight, older ones are removed.
+#
+#   scripts/testflight.sh --studio                 offload to Mac Studio (detached + live tail + receipt sync)
+#   scripts/testflight.sh --studio --no-detach     offload to Mac Studio in foreground
+#   scripts/testflight.sh --studio --attach NAME   re-attach to a running/finished Studio upload
 set -euo pipefail
 cd "$(dirname "$0")/.."
+use_studio=0
+studio_args=()
+for arg in "$@"; do
+  if [[ "$arg" == --studio ]]; then
+    use_studio=1
+  else
+    studio_args+=("$arg")
+  fi
+done
+if (( use_studio )); then
+  exec scripts/studio-run.sh testflight ${studio_args[@]+"${studio_args[@]}"}
+fi
 source scripts/lib/build-lock.sh
 release_tree=$(scripts/check-release.py mobile prepare)
 # Signs and uploads with an App Store Connect API key when one is set up, otherwise with the

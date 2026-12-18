@@ -10,6 +10,8 @@
 #   scripts/tests-for.sh --run …   run the listed tests one after another (logs in build/test-logs),
 #                                  then print which passed and failed
 #   scripts/tests-for.sh --run --fail-fast …  stop at the first failure; report unrun scripts
+#   scripts/tests-for.sh --studio --run …     compute selection locally, then run on Mac Studio
+#   scripts/tests-for.sh --studio --detach NAME --run --all   run full suite detached on Mac Studio
 # Routine Dev: --run --fail-fast FILE… or --since BASE. Full suite: --run --all (it keeps going).
 # A script named in scripts/known-flaky.txt is run and reported, but its failure doesn't stop a
 # --fail-fast run or fail the run: it's listed under "known flaky" until it's fixed and removed.
@@ -37,11 +39,20 @@ parser.add_argument('--run', action='store_true', help='run selected tests')
 parser.add_argument('--all', action='store_true', help='select the full batch/release suite')
 parser.add_argument('--since', metavar='REV', help='compare the actual checkout with this parent commit and its Core gitlink')
 parser.add_argument('--fail-fast', action='store_true', help='stop a run after its first failure, reporting unrun tests')
+parser.add_argument('--studio', action='store_true', help='offload selected test scripts to Mac Studio via scripts/studio-run.sh')
+parser.add_argument('--detach', metavar='NAME', help='run detached on Mac Studio under build/runs/NAME.{log,status} (requires --studio)')
+parser.add_argument('--run-list', action='store_true', help=argparse.SUPPRESS)
 args = parser.parse_intermixed_args()
 if args.since and (args.files or args.all):
     parser.error('--since takes a baseline instead of FILE arguments or --all')
 if args.fail_fast and not args.run:
     parser.error('--fail-fast requires --run')
+if args.studio and not args.run:
+    parser.error('--studio requires --run')
+if args.detach and not args.studio:
+    parser.error('--detach requires --studio')
+if args.run_list and not args.run:
+    parser.error('--run-list requires --run')
 why, run, everything = args.why, args.run, args.all
 files = args.files
 tests = sorted(p for p in (ROOT / 'scripts').glob('test-*.sh'))
@@ -379,10 +390,28 @@ def run_all(names):
         print(f'  known flaky {n} ({code}): {flaky[n] or "see scripts/known-flaky.txt"} ({log.relative_to(ROOT)})')
     return 1 if failed else 0
 
+def run_on_studio(names):
+    if not names:
+        print('tests-for: no tests selected for Mac Studio run.', file=sys.stderr)
+        return 0
+    studio_runner = ROOT / 'scripts' / 'studio-run.sh'
+    cmd = [str(studio_runner), '--sync=working', '--pull-logs']
+    if args.detach:
+        cmd += ['--detach', args.detach]
+    remote = ['scripts/tests-for.sh', '--run', '--run-list']
+    if args.fail_fast:
+        remote.append('--fail-fast')
+    remote.extend(names)
+    cmd += ['--', *remote]
+    return subprocess.run(cmd, cwd=ROOT).returncode
+
+if args.run_list:
+    sys.exit(run_all(files))
+
 if everything:
     names = [str(t.relative_to(ROOT)) for t in tests]
     if run:
-        sys.exit(run_all(names))
+        sys.exit(run_on_studio(names) if args.studio else run_all(names))
     print('\n'.join(names))
     sys.exit(0)
 
@@ -431,7 +460,7 @@ if structural:
 
 order = sorted(picked)
 if run:
-    sys.exit(run_all(order))
+    sys.exit(run_on_studio(order) if args.studio else run_all(order))
 for name in order:
     print(name)
     if why:
