@@ -160,3 +160,5 @@ ChatterboxDaemon/ThreadReturn.swift test-chatterbox-daemon.sh
 Core/Shared/ThreadDirectory.swift test-studio-client.sh test-mobile-relay.sh
 Core/ChatterboxMobile/MobileThreadDirectory.swift test-mobile-relay.sh
 Core/Chatterbox/Views/AllMacThreads.swift test-mac-home.sh test-studio-client.sh
+scripts/studio-run.sh test-studio-run.sh
+scripts/lib/studio_run.py test-studio-run.sh

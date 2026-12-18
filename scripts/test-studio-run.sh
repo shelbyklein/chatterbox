@@ -1,0 +1,321 @@
+#!/bin/bash
+# Hermetic tests for scripts/studio-run.sh and scripts/lib/studio_run.py:
+#   - --doctor: unreachable fast-fail (exit 69), missing/locked checks (exit 1), healthy Studio (exit 0)
+#   - --sync=working: mirrors root + Core/ uncommitted edits, preserves build/, skips xcodegen when
+#     unchanged and runs xcodegen automatically when project.yml or source file list changes
+#   - --sync=git: refuses dirty working tree, checks out exact detached root + Core SHAs when clean
+#   - env hygiene: scrubs CHATTERBOX_* daemon vars, forwards safe allowlist, defaults CHATTERBOX_SIM_SLOTS=1
+#   - remote builder lock: serializes concurrent runs and reclaims dead-PID stale locks
+#   - detached runs: --detach, --status, --attach (exit code + log pull), --cancel, lock handoff/release
+#   - artifact pull-back: copies new build/test-logs and failure PNGs back on pass and failure
+# Never touches real mac-studio, /Applications, or real Keychains.
+source "$(dirname "$0")/lib/test-hygiene.sh"
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+fixture=$(mktemp -d /tmp/chatterbox-test-studio-run.XXXXXX)
+pass() { echo "PASS: $*"; }
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+fake_bin="$fixture/fake-bin"
+fake_home="$fixture/remote-home"
+origin_root="$fixture/origin-root.git"
+origin_core="$fixture/origin-core.git"
+local_repo="$fixture/local-repo"
+remote_builder="$fake_home/Vibes/Chatterbox-builder"
+lock_dir="$fake_home/Library/Caches/Chatterbox/remote-builder.lock"
+mkdir -p "$fake_bin" "$fake_home/Vibes" "$fake_home/Library/Caches/Chatterbox" "$fake_home/Library/Keychains"
+
+# Create fake ssh that executes locally with HOME=$fake_home and fake tool PATH.
+cat > "$fake_bin/fake-ssh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+if [[ "${FAKE_SSH_UNREACHABLE:-0}" == 1 ]]; then
+  echo "ssh: connect to host fake-studio port 22: Operation timed out" >&2
+  exit 255
+fi
+# Strip -o Option pairs and target host.
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -o) shift 2 ;;
+    -*) shift ;;
+    *) shift; break ;;
+  esac
+done
+export HOME="$FAKE_REMOTE_HOME"
+export CHATTERBOX_STUDIO_PATH_PREFIX="$FAKE_REMOTE_BIN"
+export PATH="$FAKE_REMOTE_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
+exec "$@"
+EOF
+chmod +x "$fake_bin/fake-ssh"
+
+# Create fake rsync that rewrites host:path -> path and delegates to real /usr/bin/rsync.
+cat > "$fake_bin/fake-rsync" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+args=()
+skip_next=0
+for a in "$@"; do
+  if (( skip_next )); then skip_next=0; continue; fi
+  if [[ "$a" == "-e" ]]; then skip_next=1; continue; fi
+  if [[ "$a" == *:* ]]; then
+    args+=("${a#*:}")
+  else
+    args+=("$a")
+  fi
+done
+exec /usr/bin/rsync "${args[@]}"
+EOF
+chmod +x "$fake_bin/fake-rsync"
+
+# Stubbed remote toolchain binaries for --doctor and xcodegen tracking.
+remote_tools="$fixture/remote-tools"
+mkdir -p "$remote_tools"
+cat > "$remote_tools/xcodegen" <<EOF
+#!/bin/bash
+echo "xcodegen_ran" >> "$fixture/xcodegen.log"
+mkdir -p Chatterbox.xcodeproj
+touch Chatterbox.xcodeproj/project.pbxproj
+EOF
+cat > "$remote_tools/ccache" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+cat > "$remote_tools/zstd" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+cat > "$remote_tools/xcodebuild" <<'EOF'
+#!/bin/bash
+if [[ "${FAKE_XCODE_LICENSE:-ok}" != ok ]]; then
+  echo "You have not agreed to the Xcode license agreements." >&2
+  exit 69
+fi
+echo "Xcode 27.2"
+echo "Build version 27B52"
+EOF
+cat > "$remote_tools/xcrun" <<'EOF'
+#!/bin/bash
+if [[ "${FAKE_XCODE_LICENSE:-ok}" != ok ]]; then
+  echo "You have not agreed to the Xcode license agreements." >&2
+  exit 69
+fi
+if [[ "${1:-}" == simctl ]]; then
+  echo "== Runtimes =="
+  echo "iOS 27.2 (27.2 - 24B8117) - com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+elif [[ "${1:-}" == devicectl ]]; then
+  if [[ "${FAKE_DUO_PAIRED:-0}" == 1 ]]; then
+    echo "Shelby's Duo   00008160-000C11243440000A   available (paired)   iPhone   physical"
+  else
+    echo "No devices"
+  fi
+fi
+EOF
+cat > "$remote_tools/security" <<'EOF'
+#!/bin/bash
+if [[ "${1:-}" == show-keychain-info ]]; then
+  if [[ "${FAKE_KEYCHAIN:-unlocked}" != unlocked ]]; then
+    echo "security: SecKeychainCopySettings: User interaction is not allowed." >&2
+    exit 36
+  fi
+  echo "Keychain info ok"
+elif [[ "${1:-}" == find-identity ]]; then
+  if [[ "${FAKE_CERTS:-ok}" == ok ]]; then
+    echo '  1) AAAA "Apple Development: Shelby Klein (NS69RTAD2P)"'
+    echo '  2) BBBB "Developer ID Application: Shelby Klein (9F3MKVW9C5)"'
+    echo '     2 valid identities found'
+  else
+    echo '     0 valid identities found'
+  fi
+fi
+EOF
+chmod +x "$remote_tools"/*
+
+# Initialize real git origin + local + Studio builder repos with a Core submodule.
+git init --bare --quiet "$origin_core"
+git init --bare --quiet "$origin_root"
+
+tmp_core="$fixture/seed-core"
+git clone --quiet "$origin_core" "$tmp_core"
+git -C "$tmp_core" config user.email test@example.com
+git -C "$tmp_core" config user.name Test
+mkdir -p "$tmp_core/Shared"
+echo 'let version = 1' > "$tmp_core/Shared/App.swift"
+git -C "$tmp_core" add . && git -C "$tmp_core" commit --quiet -m "init core"
+git -C "$tmp_core" push --quiet origin HEAD:main
+git --git-dir="$origin_core" symbolic-ref HEAD refs/heads/main
+
+git clone --quiet "$origin_root" "$local_repo"
+git -C "$local_repo" config user.email test@example.com
+git -C "$local_repo" config user.name Test
+mkdir -p "$local_repo/Chatterbox" "$local_repo/scripts" "$local_repo/build/test-logs" "$local_repo/Chatterbox.xcodeproj"
+echo 'name: Chatterbox' > "$local_repo/project.yml"
+touch "$local_repo/Chatterbox.xcodeproj/project.pbxproj"
+echo 'let mainVal = 1' > "$local_repo/Chatterbox/Main.swift"
+git -C "$local_repo" -c protocol.file.allow=always submodule add --quiet "$origin_core" Core
+git -C "$local_repo/Core" config user.email test@example.com
+git -C "$local_repo/Core" config user.name Test
+git -C "$local_repo" add . && git -C "$local_repo" commit --quiet -m "init root"
+git -C "$local_repo" push --quiet origin HEAD:main
+git --git-dir="$origin_root" symbolic-ref HEAD refs/heads/main
+
+git -c protocol.file.allow=always clone --quiet --recurse-submodules "$origin_root" "$remote_builder"
+mkdir -p "$remote_builder/build/DerivedData"
+echo "warm-cache" > "$remote_builder/build/DerivedData/sentinel"
+
+export FAKE_REMOTE_HOME="$fake_home"
+export FAKE_REMOTE_BIN="$remote_tools"
+export CHATTERBOX_STUDIO_SSH="fake-studio"
+export CHATTERBOX_STUDIO_DIR="$remote_builder"
+export CHATTERBOX_STUDIO_LOCK_DIR="$lock_dir"
+export CHATTERBOX_STUDIO_SSH_BIN="$fake_bin/fake-ssh"
+export CHATTERBOX_STUDIO_RSYNC_BIN="$fake_bin/fake-rsync"
+export CHATTERBOX_STUDIO_LOCAL_ROOT="$local_repo"
+export CHATTERBOX_STUDIO_SSH_TIMEOUT=1
+
+run_studio() {
+  "$root/scripts/studio-run.sh" "$@"
+}
+
+# 1. --doctor unreachable fast-fail (exit 69)
+rc=0
+out=$(FAKE_SSH_UNREACHABLE=1 run_studio --doctor 2>&1) || rc=$?
+[[ "$rc" -eq 69 ]] && grep -q "re-run without --studio to build locally" <<< "$out" \
+  || fail "unreachable --doctor (rc=$rc): $out"
+pass "--doctor fails fast (exit 69) with clear fallback message when Studio is unreachable"
+
+# 2. --doctor reports blockers (unsigned Xcode license, locked keychain, missing certs & ASC)
+rc=0
+out=$(FAKE_XCODE_LICENSE=unsigned FAKE_KEYCHAIN=locked FAKE_CERTS=none run_studio --doctor 2>&1) || rc=$?
+[[ "$rc" -eq 1 ]] && grep -q "\[FAIL\] Xcode license" <<< "$out" \
+  && grep -q "\[FAIL\] Login keychain" <<< "$out" \
+  && grep -q "\[FAIL\] ASC API key" <<< "$out" \
+  || fail "blocked --doctor (rc=$rc): $out"
+pass "--doctor detects unsigned Xcode license, locked keychain, missing certs, and missing ASC key"
+
+# 3. --doctor passes cleanly when provisioned
+mkdir -p "$fake_home/.appstoreconnect/private_keys" "$fake_home/Library/Caches/Chatterbox/CompilationCache"
+cat > "$fake_home/.appstoreconnect/config" <<'EOF'
+KEY_ID=TESTKEY123
+ISSUER_ID=00000000-0000-0000-0000-000000000000
+EOF
+touch "$fake_home/.appstoreconnect/private_keys/AuthKey_TESTKEY123.p8"
+rc=0
+out=$(FAKE_XCODE_LICENSE=ok FAKE_KEYCHAIN=unlocked FAKE_CERTS=ok FAKE_DUO_PAIRED=1 run_studio --doctor 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q "Doctor summary: 0 failure(s)" <<< "$out" \
+  && grep -q "\[PASS\] Shelby's Duo" <<< "$out" \
+  || fail "healthy --doctor (rc=$rc): $out"
+pass "--doctor passes cleanly when Studio toolchain, keychain, certs, ASC, and Duo are ready"
+
+# 4. --sync=working mirrors dirty root + Core edits, preserves warm DerivedData, smart xcodegen
+echo 'let dirtyRoot = true' > "$local_repo/Chatterbox/Main.swift"
+echo 'let dirtyCore = true' > "$local_repo/Core/Shared/App.swift"
+mkdir -p "$local_repo/output"
+echo "skip-me" > "$local_repo/output/ignored.png"
+rm -f "$fixture/xcodegen.log"
+
+out=$(run_studio --sync=working -- /bin/bash -c 'cat Chatterbox/Main.swift; cat Core/Shared/App.swift; cat build/DerivedData/sentinel; [[ ! -e output/ignored.png ]] && echo NO_OUTPUT')
+grep -q "dirtyRoot" <<< "$out" && grep -q "dirtyCore" <<< "$out" \
+  && grep -q "warm-cache" <<< "$out" && grep -q "NO_OUTPUT" <<< "$out" \
+  || fail "working sync output: $out"
+# First sync generates project if missing; second unchanged sync must NOT rerun xcodegen.
+rm -f "$fixture/xcodegen.log"
+run_studio --sync=working -- true >/dev/null
+[[ ! -f "$fixture/xcodegen.log" ]] || fail "xcodegen should not re-run when project.yml and sources are unchanged"
+# Adding a new Swift source file MUST trigger xcodegen automatically.
+echo 'let extra = 1' > "$local_repo/Core/Shared/NewFile.swift"
+run_studio --sync=working -- true >/dev/null
+[[ -f "$fixture/xcodegen.log" ]] && grep -q "xcodegen_ran" "$fixture/xcodegen.log" \
+  || fail "xcodegen did not run after adding Core/Shared/NewFile.swift"
+pass "--sync=working mirrors root + Core edits, preserves warm DerivedData, and runs xcodegen only on structural changes"
+
+# 5. --sync=git refuses dirty working tree, then succeeds cleanly after commit + push
+rc=0
+out=$(run_studio --sync=git -- true 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] && grep -q "Clean git sync refused" <<< "$out" \
+  || fail "--sync=git should refuse dirty tree (rc=$rc): $out"
+
+git -C "$local_repo/Core" add . && git -C "$local_repo/Core" commit --quiet -m "core v2"
+git -C "$local_repo/Core" push --quiet origin HEAD:main
+git -C "$local_repo" add Chatterbox/Main.swift Core && git -C "$local_repo" commit --quiet -m "root v2"
+git -C "$local_repo" push --quiet origin HEAD:main
+want_root=$(git -C "$local_repo" rev-parse HEAD)
+want_core=$(git -C "$local_repo/Core" rev-parse HEAD)
+out=$(run_studio --sync=git -- /bin/bash -c 'echo "R=$(git rev-parse HEAD) C=$(git -C Core rev-parse HEAD)"')
+grep -q "R=$want_root C=$want_core" <<< "$out" || fail "--sync=git SHA mismatch: $out"
+pass "--sync=git refuses dirty trees and checks out exact detached root + Core SHAs when clean"
+
+# 6. Environment scrubbing & safe forward allowlist + CHATTERBOX_SIM_SLOTS=1 default
+out=$(
+  CHATTERBOX_SESSION_ID=leak-me \
+  CHATTERBOX_DATA_DIR=/bad/data \
+  CHATTERBOX_SOCKET=/bad/sock \
+  MOBILE_TEST_ONLY="HomeNavTests/HomeNavTests/testA" \
+  CHATTERBOX_WMO=1 \
+  run_studio --sync=none -- /bin/bash -c \
+    'echo "SID=${CHATTERBOX_SESSION_ID:-clean} DATA=${CHATTERBOX_DATA_DIR:-clean} SOCK=${CHATTERBOX_SOCKET:-clean} REMOTE=${CHATTERBOX_STUDIO_REMOTE:-} SIM=${CHATTERBOX_SIM_SLOTS:-} ONLY=${MOBILE_TEST_ONLY:-} WMO=${CHATTERBOX_WMO:-}"'
+)
+[[ "$out" == "SID=clean DATA=clean SOCK=clean REMOTE=1 SIM=1 ONLY=HomeNavTests/HomeNavTests/testA WMO=1" ]] \
+  || fail "env scrubbing mismatch: $out"
+pass "CHATTERBOX_* daemon vars are scrubbed, allowlist forwarded, and CHATTERBOX_SIM_SLOTS defaults to 1"
+
+# 7. Single-owner remote builder lock: concurrent serialization + dead-PID stale lock takeover
+timeline="$fixture/lock-timeline.log"
+run_studio --sync=none -- /bin/bash -c "echo A_START >> '$timeline'; sleep 1.5; echo A_END >> '$timeline'" >/dev/null 2>"$fixture/a.err" &
+pid_a=$!
+sleep 0.4
+run_studio --sync=none -- /bin/bash -c "echo B_START >> '$timeline'; echo B_END >> '$timeline'" >/dev/null 2>"$fixture/b.err" &
+pid_b=$!
+wait "$pid_a" "$pid_b"
+seq_str=$(tr '\n' ' ' < "$timeline")
+[[ "$seq_str" == "A_START A_END B_START B_END " ]] || fail "concurrent runs overlapped: $seq_str"
+grep -q "waiting for remote builder" "$fixture/b.err" || fail "missing wait message: $(cat "$fixture/b.err")"
+
+# Dead-PID stale lock takeover
+mkdir -p "$lock_dir"
+printf '999999\n' > "$lock_dir/pid"
+printf '/stale/worktree\n' > "$lock_dir/worktree"
+printf 'stale-token\n' > "$lock_dir/token"
+out=$(run_studio --sync=none -- echo RECLAIMED 2>&1)
+grep -q "reclaimed stale remote builder lock" <<< "$out" && grep -q "RECLAIMED" <<< "$out" \
+  || fail "stale lock not reclaimed: $out"
+[[ ! -d "$lock_dir" ]] || fail "lock dir left behind after foreground run"
+pass "remote builder lock serializes concurrent runs and reclaims dead-PID stale locks"
+
+# 8. Detached lifecycle: --detach, --lock-status, --status, --attach (with exit code + logs), --cancel
+run_studio --sync=none --detach job-ok -- /bin/bash -c 'echo "step 1"; sleep 1.2; mkdir -p build/test-logs; echo "detached log" > build/test-logs/job-ok.log; echo "done"; exit 7' >"$fixture/detach.out"
+grep -q "Started detached job 'job-ok'" "$fixture/detach.out" || fail "detach start output: $(cat "$fixture/detach.out")"
+lstat=$(run_studio --lock-status)
+grep -q "held" <<< "$lstat" || fail "expected lock held during detached run: $lstat"
+jstat=$(run_studio --status job-ok)
+grep -q "Job job-ok:" <<< "$jstat" || fail "unexpected status: $jstat"
+rc=0
+att=$(run_studio --attach job-ok 2>"$fixture/attach.err") || rc=$?
+[[ "$rc" -eq 7 ]] && grep -q "step 1" <<< "$att" && grep -q "done" <<< "$att" \
+  || fail "attach mismatch (rc=$rc): $att"
+sleep 0.2
+lstat2=$(run_studio --lock-status)
+grep -q "free" <<< "$lstat2" || fail "lock should be free after detached job exits: $lstat2"
+find "$local_repo/build/test-logs" -name "job-ok.log" | grep -q "job-ok.log" \
+  || fail "attach did not pull back detached job logs"
+
+# --cancel stops a running detached job and frees the lock
+run_studio --sync=none --detach job-cancel -- /bin/bash -c 'sleep 30' >/dev/null
+canc=$(run_studio --cancel job-cancel)
+grep -q "Cancelled 'job-cancel'" <<< "$canc" || fail "cancel failed: $canc"
+lstat3=$(run_studio --lock-status)
+grep -q "free" <<< "$lstat3" || fail "lock not freed after cancel: $lstat3"
+pass "detached lifecycle (--detach, --lock-status, --status, --attach, --cancel) and lock handoff work end-to-end"
+
+# 9. `studio-run.sh test` pulls logs and failure screenshots back even on non-zero exit
+rc=0
+out=$(run_studio test -- /bin/bash -c 'sleep 1; mkdir -p build/test-logs build/mobile-scroll.fake/screenshots; echo "fail detail" > build/test-logs/suite-fail.log; echo "PNG" > build/mobile-scroll.fake/screenshots/fail.png; exit 3' 2>&1) || rc=$?
+[[ "$rc" -eq 3 ]] || fail "expected exit 3 from failing test, got $rc"
+find "$local_repo/build/test-logs" -name "suite-fail.log" | grep -q "suite-fail.log" \
+  || fail "failing test log was not pulled back"
+find "$local_repo/build/test-logs" -name "fail.png" | grep -q "fail.png" \
+  || fail "failing screenshot was not pulled back"
+pass "test mode pulls back test logs and failure screenshots even when the remote test fails"
+
+echo "All studio-run.sh hermetic tests passed."
