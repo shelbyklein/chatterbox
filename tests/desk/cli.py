@@ -95,7 +95,16 @@ class ReviewService:
     def request(self, operation, body):
         calls.append((operation, body))
         if body["action"] == "updateTask":
-            return {"draftReady": body["ready"]}
+            res = {}
+            if "ready" in body:
+                res["draftReady"] = body["ready"]
+            if body.get("hold"):
+                res["held"] = True
+                if body.get("holdReason"):
+                    res["heldReason"] = body["holdReason"]
+            if body.get("resume"):
+                res["held"] = False
+            return res
         return {"tasks": [{"id": "r", "text": "Draft", "chatID": "c"},
                           {"id": "w", "text": "Revising", "chatID": "z"}],
                 "ready": [{"task": "r", "draftTitle": "Draft ready to review"}],
@@ -109,8 +118,26 @@ for flag in ("--ready", "--working"):
     assert calls[-1][1]["ready"] == (flag == "--ready")
     assert calls[-1][1]["agentNote"] == "Re: Jerseys"
     assert "note" not in calls[-1][1]
+old_chat = os.environ.get("CHATTERBOX_CHAT_ID")
+os.environ["CHATTERBOX_CHAT_ID"] = "c"
+try:
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        sys.argv = ["desk", "update", "--waiting", "--summary", "Waiting on vendor"]
+        main()
+    assert calls[-1][1]["id"] == "r" and calls[-1][1]["hold"] is True and calls[-1][1]["holdReason"] == "response" and calls[-1][1]["agentNote"] == "Waiting on vendor", calls[-1]
+    assert "Waiting for response" in out.getvalue(), out.getvalue()
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        sys.argv = ["desk", "update", "--resume"]
+        main()
+    assert calls[-1][1]["id"] == "r" and calls[-1][1]["resume"] is True, calls[-1]
+    assert "resumed" in out.getvalue(), out.getvalue()
+finally:
+    if old_chat is None:
+        os.environ.pop("CHATTERBOX_CHAT_ID", None)
+    else:
+        os.environ["CHATTERBOX_CHAT_ID"] = old_chat
 with contextlib.redirect_stdout(io.StringIO()) as output:
     sys.argv = ["desk", "list", "--ready", "--json"]
     main()
 assert [t["id"] for t in json.loads(output.getvalue())["tasks"]] == ["r"]
-print("PASS: Ready and Working are explicit, preserve notes and filter the review list")
+print("PASS: Ready, Working, Waiting and Resume are explicit, resolve linked task, preserve notes and filter the review list")

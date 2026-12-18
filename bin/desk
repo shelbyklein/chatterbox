@@ -8,8 +8,10 @@
                     --goal defines your combined goal with Shelby (what done looks like
                     together—not an autonomous prompt). Defaults to this session
                     ($CHATTERBOX_CHAT_ID) and its Studio or project.
-  desk update TASK --ready [--summary "Subject"]   mark an unsent, verified draft Ready on idle
-  desk update TASK --working                      return it to Working for revisions
+  desk update [TASK] --ready [--summary "Subject"] mark an unsent, verified draft Ready on idle
+  desk update [TASK] --working                    return it to Working for revisions
+  desk update [TASK] --waiting [--summary "Note"] move this linked card to Waiting for response
+  desk update [TASK] --resume                     bring a Waiting / On hold card back to active
   desk list --ready                                show linked drafts awaiting review
   desk goal "GOAL" [--task ID] [--chat ID] [--clear]
                     set or update the combined goal on this session's linked Desk task
@@ -163,8 +165,8 @@ def main():
     listing.add_argument("--mine", action="store_true", help="filter to this Desk Agent's scope ($CHATTERBOX_AGENT_ID)")
     listing.add_argument("--scope", help="filter to a named Studio, project, or General")
     listing.add_argument("--ready", action="store_true", help="only linked tasks waiting for review")
-    update_cmd = commands.add_parser("update", help="update a Desk card or move a linked draft to Ready or Working")
-    update_cmd.add_argument("task", help="Desk task ID to update")
+    update_cmd = commands.add_parser("update", help="update a Desk card or move a linked card to Ready, Working, Waiting, or resumed")
+    update_cmd.add_argument("task", nargs="?", help="Desk task ID (defaults to this session's linked open task)")
     update_cmd.add_argument("--title", help="replace the card title")
     update_cmd.add_argument("--note", help="replace the card note")
     update_cmd.add_argument("--append-note", dest="append_note", help="append a line to the card note")
@@ -173,8 +175,9 @@ def main():
     status = update_cmd.add_mutually_exclusive_group()
     status.add_argument("--ready", action="store_true", help="draft saved for review, never send or mark Done")
     status.add_argument("--working", action="store_true", help="return a linked card to Working for revisions")
+    status.add_argument("--waiting", action="store_true", help="move a linked card to Waiting for response")
     status.add_argument("--hold", nargs="?", const="", default=None, help="put card on hold (optional reason, e.g. response)")
-    status.add_argument("--resume", action="store_true", help="take an On hold card off hold")
+    status.add_argument("--resume", action="store_true", help="take a Waiting / On hold card off hold")
     update_cmd.add_argument("--summary", help="short card note, or the draft subject with --ready")
     suggest_done = commands.add_parser("suggest-done", help="suggest marking a card Done when its upstream source finished")
     suggest_done.add_argument("task", help="Desk task ID")
@@ -352,7 +355,17 @@ def main():
         service.request("desk", body)
         print("Shelby will hear now." if args.urgent else "Added to the morning digest.")
     elif args.command == "update":
-        body = {"action": "updateTask", "id": args.task}
+        task_id = args.task
+        if not task_id:
+            if not chat_id:
+                fail("couldn't tell which task to update. Pass TASK_ID or run inside a linked session.")
+            desk = service.request("desk", {"action": "get"}) or {}
+            inventory = desk.get("tasks") or desk.get("linked") or []
+            linked = next((t for t in inventory if (t.get("chatID") or "").lower() == chat_id.lower() and not t.get("completedAt")), None)
+            if not linked:
+                fail("this session doesn't carry an open Desk task yet. Pass TASK_ID or run `desk track` first.")
+            task_id = linked["id"]
+        body = {"action": "updateTask", "id": task_id}
         if agent_id:
             body["agentID"] = agent_id
         if chat_id:
@@ -367,7 +380,10 @@ def main():
             body["goal"] = args.goal
         if args.place is not None:
             body["place"] = args.place
-        if args.hold is not None:
+        if args.waiting:
+            body["hold"] = True
+            body["holdReason"] = "response"
+        elif args.hold is not None:
             body["hold"] = True
             if args.hold:
                 body["holdReason"] = args.hold
@@ -381,9 +397,18 @@ def main():
         if "ready" in body:
             if result.get("draftReady") is not args.ready:
                 fail("The service did not confirm this review change. Check its version and the Desk.")
-            print(f"Task {args.task} marked {'Ready for review' if args.ready else 'Working'}.")
+            print(f"Task {task_id} marked {'Ready for review' if args.ready else 'Working'}.")
+        elif args.waiting or args.hold is not None:
+            if "held" in result and result.get("held") is not True:
+                fail("The service did not confirm moving this task to Waiting / On hold.")
+            label = "Waiting for response" if (args.waiting or args.hold == "response") else "On hold"
+            print(f"Task {task_id} moved to {label}.")
+        elif args.resume:
+            if "held" in result and result.get("held") is not False:
+                fail("The service did not confirm resuming this task.")
+            print(f"Task {task_id} resumed.")
         else:
-            print(f"Updated task {args.task}.")
+            print(f"Updated task {task_id}.")
     elif args.command == "suggest-done":
         body = {"action": "suggestDone", "id": args.task, "reason": args.reason}
         if agent_id:

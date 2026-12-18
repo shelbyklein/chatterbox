@@ -1647,6 +1647,32 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
         try check(waitingForResponse(), "manual Waiting keeps the link and clears the badge")
         try desk.resume(task)
         try check(card()?.draftTitle == nil && !waitingForResponse(), "resume does not show the sent draft again")
+        // A running linked thread can move its own open Desk card to Waiting (with or without explicit task ID) and resume it,
+        // while staying blocked from touching other cards or editing arbitrary fields.
+        chat.isRunning = true
+        let (otherWaitCode, _, _) = try await runDeskCLI(["update", task.uuidString, "--waiting"], chat: dogear.id)
+        try check(otherWaitCode != 0 && !waitingForResponse(), "a different thread cannot move another card to Waiting")
+        let (titleWaitCode, _, _) = try await runDeskCLI(["update", task.uuidString, "--waiting", "--title", "Changed"], chat: chat.id)
+        try check(titleWaitCode != 0 && !waitingForResponse(), "linked Waiting cannot rewrite task title")
+        let (waitCode, waitOut, waitErr) = try await runDeskCLI(["update", "--waiting"], chat: chat.id)
+        try check(waitCode == 0 && waitOut.contains("Waiting for response") && waitingForResponse(),
+                  "linked thread moves its own card to Waiting via CLI (code=\(waitCode), err=\(waitErr))")
+        chat.isRunning = false
+        try check(waitingForResponse(), "linked thread card stays in Waiting after turn finishes")
+        chat.isRunning = true
+        let (resumeCode, resumeOut, resumeErr) = try await runDeskCLI(["update", "--resume"], chat: chat.id)
+        try check(resumeCode == 0 && resumeOut.contains("resumed") && !waitingForResponse(),
+                  "linked thread resumes its own card from Waiting via CLI (code=\(resumeCode), err=\(resumeErr))")
+        chat.isRunning = false
+        // Forwarded MacBook requests enforce requireChatID on Studio so a thread can only touch its own card.
+        var wrongChatRejected = false
+        do { try desk.updateTask(task, .init(hold: true, holdReason: "response"), requireChatID: dogear.id) }
+        catch { wrongChatRejected = true }
+        try check(wrongChatRejected && !waitingForResponse(), "requireChatID blocks updating another thread's card")
+        try desk.updateTask(task, .init(hold: true, holdReason: "response"), requireChatID: chat.id)
+        try check(waitingForResponse(), "requireChatID allows moving the thread's own card to Waiting")
+        try desk.updateTask(task, .init(resume: true), requireChatID: chat.id)
+        try check(!waitingForResponse(), "requireChatID allows resuming the thread's own card")
         try freshDraft()
         chat.record.items.append(DisplayItem(kind: .user, text: "I sent it."))
         chat.isRunning = true

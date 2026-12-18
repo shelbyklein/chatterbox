@@ -349,6 +349,21 @@ import CoreFoundation
                                   Set(fields.keys).isSubset(of: allowed) else {
                                 throw RuntimeFailure("permission_denied")
                             }
+                            if var obj = forwarded.object {
+                                obj["requireChatID"] = .string(s.id.uuidString)
+                                forwarded = .object(obj)
+                            }
+                        } else if action == "updateTask", (r.body["hold"]?.bool == true) != (r.body["resume"]?.bool == true) {
+                            let allowed: Set<String> = ["action", "id", "chatID", "hold", "holdReason", "resume", "agentNote"]
+                            guard let s = try? chat(r.body), s.isRunning, !s.isSidequest, s.record.automationID == nil,
+                                  let fields = r.body.object,
+                                  Set(fields.keys).isSubset(of: allowed) else {
+                                throw RuntimeFailure("permission_denied")
+                            }
+                            if var obj = forwarded.object {
+                                obj["requireChatID"] = .string(s.id.uuidString)
+                                forwarded = .object(obj)
+                            }
                         } else if !allowedReadOrAdd.contains(action) {
                             throw RuntimeFailure("permission_denied")
                         }
@@ -419,6 +434,23 @@ import CoreFoundation
                         let allowed: Set<String> = ["action", "id", "chatID", "ready", "agentNote"]
                         agentCanTrack = s.isRunning && !s.isSidequest && s.record.automationID == nil
                             && DeskStore.shared.openTask(for: s.id)?.id == tid && Set(fields.keys).isSubset(of: allowed)
+                        deskAgentCanAct = false
+                    }
+                } else if !isDeskUI, action == "updateTask",
+                          (r.body["hold"]?.bool == true) != (r.body["resume"]?.bool == true),
+                          r.body["agentID"] == nil, r.body["assistantID"] == nil {
+                    // A running linked thread may move its own open Desk card to Waiting/On hold or resume it.
+                    let allowed: Set<String> = ["action", "id", "chatID", "hold", "holdReason", "resume", "agentNote"]
+                    if let s = try? chat(r.body), s.record.agentID == nil,
+                       s.isRunning, !s.isSidequest, s.record.automationID == nil,
+                       let tid = r.body["id"]?.string.flatMap(UUID.init(uuidString:)),
+                       let fields = r.body.object,
+                       DeskStore.shared.openTask(for: s.id)?.id == tid,
+                       Set(fields.keys).isSubset(of: allowed) {
+                        agentCanTrack = true
+                        deskAgentCanAct = false
+                    } else {
+                        agentCanTrack = false
                         deskAgentCanAct = false
                     }
                 } else if !isDeskUI, ["updateTask", "suggestDone"].contains(action),
