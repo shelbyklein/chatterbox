@@ -1748,8 +1748,39 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
                   && remoteSnap.linked?.contains { $0.id == remoteTask && $0.chatID == remoteChat && $0.chatHost == "MacBook" } == true
                   && remoteSnap.ready?.contains { $0.id == remoteChat && $0.subtitle == "On MacBook" } == true,
                   "forwarded MacBook makeTask stays linked on Studio Desk without reverting to To do")
+        try check(desk.silence(.init(chatID: remoteChat, id: remoteChat, text: "Tracked from MacBook")),
+                  "remote peer-hosted Ready card can be silenced")
+        try check(desk.snapshot().ready?.contains { $0.id == remoteChat } != true,
+                  "silenced remote peer-hosted Ready card leaves Ready")
+        try check(desk.unsilence(.init(chatID: remoteChat, id: remoteChat, text: "Tracked from MacBook")),
+                  "remote peer-hosted Ready card can be unsilenced")
+        try desk.suggestDone(remoteTask, reason: "Holiday card sent", agentID: nil)
+        try desk.complete(remoteChat)
+        let remoteDone = desk.snapshot()
+        try check(remoteDone.ready?.contains { $0.id == remoteChat } != true
+                  && remoteDone.done?.contains { $0.id == remoteChat && $0.task == remoteTask && $0.subtitle == "On MacBook" } == true,
+                  "completing a remote peer-hosted task moves it from Ready to Done without a local session")
+        try desk.complete(remoteChat)
+        try desk.reopen(remoteChat)
+        let remoteReopened = desk.snapshot()
+        try check(remoteReopened.done?.contains { $0.id == remoteChat } != true
+                  && remoteReopened.ready?.contains { $0.id == remoteChat && $0.suggestedDoneReason == nil } == true,
+                  "reopening a remote peer-hosted task returns it to Ready and clears suggestedDoneReason")
+        try desk.hold(remoteTask, reason: "response")
+        try desk.complete(remoteChat)
+        try check(desk.snapshot().onHold?.contains { $0.id == remoteTask } != true
+                  && desk.snapshot().done?.contains { $0.id == remoteChat } == true,
+                  "completing a held remote peer-hosted task moves it to Done")
+        try desk.reopen(remoteChat)
         try desk.unlink(remoteTask)
-        try desk.ignore(remoteTask)
+        try check(desk.tasks.first(where: { $0.id == remoteTask })?.chatHost == nil,
+                  "unlinking a remote task clears chatHost")
+        try desk.hold(remoteTask)
+        try desk.markDone(remoteTask)
+        try check(desk.snapshot().onHold?.contains { $0.id == remoteTask } != true
+                  && desk.snapshot().done?.contains { $0.id == remoteTask } == true,
+                  "marking an unlinked held task Done moves it straight to Done")
+        try desk.dismissDone(remoteTask)
         try desk.applyMailHandoff(.init(agentID:agent.id,watcherID:mail.id,studio:false,watcher:nil),studio:false)
         try check(desk.agent(id:agent.id)?.watchers?.map(\.id) == [assigned.id], "source keeps Assigned Threads with no duplicate email watcher")
         guard let sender = runtime.session(agent.sessionID) else { throw RuntimeFailure("No agent") }
