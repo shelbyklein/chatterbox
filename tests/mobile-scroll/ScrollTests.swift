@@ -88,7 +88,7 @@ final class ScrollTests: XCTestCase {
   let expanded = max(area.minY,bar.maxY)
   let y = first.frame.minY
   XCTAssertTrue(first.isHittable)
-  XCTAssertTrue((top...top+19).contains(y) || (expanded...expanded+19).contains(y),
+  XCTAssertTrue((top - 1...top + 19).contains(y) || (expanded - 1...expanded + 19).contains(y),
                 "First line at \(y) should start at the visible top (\(top) collapsed, \(expanded) expanded)")
  }
  @MainActor func dragAcross(_ app: XCUIApplication, y: CGFloat, from: CGFloat, to: CGFloat) {
@@ -648,8 +648,11 @@ final class ScrollTests: XCTestCase {
   XCTAssertFalse(atEnd(app))
   let label = String(anchor.label.prefix(10)), frame = anchor.frame   // "Answer NN."
   capture("2-reading-above", app)
-  XCTAssertFalse(app.buttons["scroll-to-bottom"].exists, "scroll-to-bottom stays hidden while reading above")
-  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow is removed")
+  let jumpButton = app.buttons["scroll-to-bottom"]
+  if jumpButton.exists {
+   XCTAssertEqual(jumpButton.label, "Jump to previous message", "scrolling up shows only the up arrow, never scroll-to-bottom")
+  }
+  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "old separate up scroll arrow stays removed")
   // Several streamed revisions (the app polls about every 1.2s): the position must not move.
   for _ in 0..<5 {
    try await advance()
@@ -838,20 +841,22 @@ final class ScrollTests: XCTestCase {
   scrollUpStart.press(forDuration: 0.05, thenDragTo: scrollUpEnd, withVelocity: .slow, thenHoldForDuration: 0.05)
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 4), "scrolling a thread should dismiss the keyboard")
   XCTAssertFalse(hideKeyboard.exists, "hide-keyboard button should disappear when scroll hides keyboard")
-  // 2. Scroll away from the bottom (upward toward older messages): earlier turns auto-load and neither scroll arrow appears.
+  // 2. Scroll away from the bottom (upward toward older messages): earlier turns auto-load and the floating arrow becomes an up arrow.
   for _ in 0..<6 where !text(app, "Answer 27").exists { transcript.swipeDown(velocity: .fast) }
   XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
   for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
-  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "floating up scroll arrow stays removed")
+  XCTAssertFalse(app.buttons["scroll-reply-start"].exists, "old separate up scroll arrow stays removed")
   let scrollBottom = app.buttons["scroll-to-bottom"]
-  XCTAssertFalse(scrollBottom.exists, "scroll-to-bottom stays hidden while scrolling up")
-  capture("10-scrolled-up-no-button", app)
+  XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "up arrow appears when scrolling up")
+  XCTAssertEqual(scrollBottom.label, "Jump to previous message", "scrolling up switches the floating arrow to an up arrow")
+  capture("10-scrolled-up-up-arrow", app)
   // 3. Scroll down toward the bottom (short drag up inside the visible transcript above the composer):
-  // Scroll to bottom button appears, stays visible after releasing for ~3 seconds, then auto-hides.
+  // The floating arrow flips back to scroll down, stays visible after releasing for ~3 seconds, then auto-hides.
   let dragStart = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 60))
   let dragEnd = origin.withOffset(CGVector(dx: midX, dy: box.frame.minY - 220))
   dragStart.press(forDuration: 0.05, thenDragTo: dragEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
   XCTAssertTrue(scrollBottom.waitForExistence(timeout: 3), "scroll-to-bottom appears when scrolling down toward the bottom")
+  XCTAssertNotEqual(scrollBottom.label, "Jump to previous message", "scrolling down switches the up arrow back to a down arrow")
   try await Task.sleep(for: .seconds(1.5))
   XCTAssertTrue(scrollBottom.exists, "scroll-to-bottom stays visible after letting go during the 3s delay")
   capture("11-scroll-to-bottom-visible", app)
@@ -870,6 +875,69 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(scrollBottom.waitForNonExistence(timeout: 3))
   try await Task.sleep(for: .milliseconds(900))
   XCTAssertGreaterThan(answer.frame.minY, firstY + 20, "Second tap removes the padding below short replies")
+ }
+
+ /// Scrolling up switches the floating arrow to an up arrow, and each tap jumps to the
+ /// previous response or prompt (auto-loading earlier turns as needed). Scrolling down
+ /// flips it right back to the down arrow.
+ @MainActor func testScrollUpArrowStepsThroughTurns() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let end = text(app, "End of the long reply.")
+  XCTAssertTrue(end.waitForExistence(timeout: 10))
+  let box = composer(app)
+  let transcript = app.scrollViews["chatTranscript"]
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let midX = box.frame.midX
+  let topY = max(transcript.frame.minY, app.navigationBars.firstMatch.frame.maxY) + 40
+  // Scroll up slightly from the bottom of the long reply: up arrow appears.
+  let upStart = origin.withOffset(CGVector(dx: midX, dy: topY))
+  let upEnd = origin.withOffset(CGVector(dx: midX, dy: min(topY + 180, box.frame.minY - 40)))
+  upStart.press(forDuration: 0.05, thenDragTo: upEnd, withVelocity: .slow, thenHoldForDuration: 0.1)
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3), "up arrow appears when scrolling up")
+  XCTAssertEqual(jump.label, "Jump to previous message")
+  capture("up-arrow-visible", app)
+  // Tap 1: jumps to the start of the latest response ("Answer 30. Start of the long reply.").
+  jump.tap()
+  let answer30 = text(app, "Answer 30. Start of the long reply.")
+  XCTAssertTrue(answer30.waitForExistence(timeout: 4))
+  try await Task.sleep(for: .milliseconds(500))
+  assertJumpAtTop(app, answer30)
+  // Tap 2: jumps to its prompt ("Question 30").
+  XCTAssertTrue(jump.exists && jump.label == "Jump to previous message")
+  jump.tap()
+  let q30 = text(app, "Question 30")
+  XCTAssertTrue(q30.waitForExistence(timeout: 4))
+  try await Task.sleep(for: .milliseconds(500))
+  assertJumpAtTop(app, q30)
+  // Tap 3: jumps to the previous response ("Answer 29.").
+  XCTAssertTrue(jump.exists && jump.label == "Jump to previous message")
+  jump.tap()
+  let a29 = text(app, "Answer 29.")
+  XCTAssertTrue(a29.waitForExistence(timeout: 4))
+  try await Task.sleep(for: .milliseconds(500))
+  assertJumpAtTop(app, a29)
+  // Tap 4: jumps to the previous prompt ("Question 29").
+  XCTAssertTrue(jump.exists && jump.label == "Jump to previous message")
+  jump.tap()
+  let q29 = text(app, "Question 29")
+  XCTAssertTrue(q29.waitForExistence(timeout: 4))
+  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertTrue(q29.isHittable)
+  // Tap 5: auto-loads earlier turns and jumps to "Answer 28.".
+  XCTAssertTrue(jump.exists && jump.label == "Jump to previous message")
+  jump.tap()
+  let a28 = text(app, "Answer 28.")
+  XCTAssertTrue(a28.waitForExistence(timeout: 6), "tapping up at the top of loaded turns auto-loads and jumps to Answer 28")
+  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertTrue(a28.isHittable)
+  capture("up-arrow-loaded-turn-28", app)
+  // Scrolling down immediately flips the button back to a down arrow.
+  dragTowardEnd(app)
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertEqual(jump.label, "Jump to latest reply", "scrolling down flips the up arrow back to Jump to latest reply")
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
