@@ -8,21 +8,33 @@
 #                                   finish (scripts/restart-service.sh --dev), reopen Dev's app
 #   scripts/install-dev.sh --now    restart Dev's service right away
 #   scripts/install-dev.sh --no-open   leave Dev's app closed
+#   scripts/install-dev.sh --studio [--also-studio] [--now] [--no-open]
+#                                      build on Mac Studio, stream verified bundle back to MacBook
+#                                      (and optionally update Studio Dev in the same build)
 #   scripts/install-dev.sh --studio-pilot   first install from an already signed
 #       Dev build on a second Mac without Xcode. No scheduled or external jobs.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-now=0 reopen=1 pilot=0
+now=0 reopen=1 pilot=0 studio=0 also_studio=0
 studio_update=""
 for arg in "$@"; do
   case "$arg" in
     --now) now=1 ;;
     --no-open) reopen=0 ;;
+    --studio) studio=1 ;;
+    --also-studio|--both-macs) studio=1; also_studio=1 ;;
     --studio-pilot) pilot=1 ;;
     --studio-update=*) studio_update="${arg#*=}"; [[ "$studio_update" =~ ^[0-9a-f]{64}$ && $# -eq 1 ]] || exit 2 ;;
     *) echo "Unknown option $arg" >&2; exit 2 ;;
   esac
 done
+if (( studio )); then
+  cmd=(/usr/bin/python3 -I scripts/lib/studio_run.py install-dev)
+  (( also_studio )) && cmd+=(--also-studio)
+  (( now )) && cmd+=(--now)
+  (( !reopen )) && cmd+=(--no-open)
+  exec "${cmd[@]}"
+fi
 
 NAME="Chatterbox Dev"
 APP_ID=com.shelbyklein.Chatterbox.dev
@@ -52,6 +64,9 @@ elif (( pilot )); then
     echo "Studio pilot requires an unused Dev service and app." >&2
     exit 1
   fi
+elif [[ "${CHATTERBOX_USE_EXISTING_BUILD:-0}" == 1 ]]; then
+  # Pre-verified bundle already staged into build/DerivedData-Dev by studio_run.py.
+  :
 else
   source scripts/lib/build-lock.sh
   extra=()

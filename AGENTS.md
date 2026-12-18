@@ -88,6 +88,29 @@ Studios (`~/Chatterbox Dev/Studios`), ports (phone 47421, Bonjour `_chatterbox-d
   start plus cache; a module whose sources differ still recompiles). `CHATTERBOX_COMPILE_CACHE=0`
   builds without it. Run `xcodebuild` by hand only after `source scripts/lib/build-lock.sh`,
   or you miss the cache as well as the lock.
+- **Offloading heavy builds, simulator suites, and releases to Mac Studio (`--studio`).**
+  Shelby's M5 Max Mac Studio (`mac-studio`, 18 cores, 36 GB RAM) is set up as a remote builder
+  in `~/Vibes/Chatterbox-builder` with its own dedicated build signing keychain
+  (`chatterbox-build.keychain-db`, provisioned once via `scripts/studio-setup-signing.sh`) and
+  ASC API keys. Check readiness anytime with `scripts/studio-run.sh --doctor`.
+  - **Prefer `--studio` when on home LAN for heavy work:** full or multi-suite simulator runs
+    (`scripts/tests-for.sh --studio --run --fail-fast`, or detached with
+    `scripts/tests-for.sh --studio --detach NAME --run --all`), TestFlight builds/uploads
+    (`scripts/testflight.sh --studio`, detached by default with live tail and automatic receipt +
+    `MOBILE_REF` sync), Duo installs (`scripts/install-phone.sh --studio [--dev] "Shelby's Duo"`
+    — installs directly if paired on Studio, else streams the signed `.app` back to MacBook),
+    WMO/clean Mac builds (`scripts/install.sh --studio` / `scripts/install-dev.sh --studio`),
+    and **dual-Mac single-compile ships** (`scripts/install.sh --studio --also-studio` or
+    `scripts/install-dev.sh --studio --also-studio`, which compiles once on M5 Max, updates
+    Studio atomically, and streams the exact same verified bundle back to MacBook).
+  - **Stay local** for quick single-file incremental Mac builds or whenever away from home LAN
+    (all `--studio` commands fast-fail in 3 s with exit 69 when `mac-studio` is unreachable).
+  - **36 GB RAM & safety rules:** `scripts/studio-run.sh` defaults to `CHATTERBOX_SIM_SLOTS=1`
+    on Studio, strips `CHATTERBOX_*` daemon env vars, serializes concurrent worktrees via
+    `~/Library/Caches/Chatterbox/remote-builder.lock`, respects Studio's `pressure.json`, and
+    re-verifies `codesign --verify --deep --strict`, Team `9F3MKVW9C5`, `ChatterboxFlavor`,
+    `mac_check_no_overwrite`, and `check-release.py` before installing copied-back bundles
+    (keeping rollback zips in `build/previous/` on both Macs).
 - **C and C++ builds go through ccache**, in any project on this Mac: every zsh (so every agent
   shell) gets `CMAKE_C_COMPILER_LAUNCHER`/`CMAKE_CXX_COMPILER_LAUNCHER=ccache` and
   `CCACHE_DIR=~/Library/Caches/ccache` (20 GB) from `~/.zshenv` (`scripts/setup-ccache.sh`).

@@ -82,10 +82,18 @@ cat > "$remote_tools/ccache" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
-cat > "$remote_tools/zstd" <<'EOF'
+real_zstd=$(command -v zstd 2>/dev/null || true)
+if [[ -n "$real_zstd" ]]; then
+  cat > "$remote_tools/zstd" <<EOF
+#!/bin/bash
+exec "$real_zstd" "\$@"
+EOF
+else
+  cat > "$remote_tools/zstd" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
+fi
 cat > "$remote_tools/xcodebuild" <<'EOF'
 #!/bin/bash
 if [[ "${FAKE_XCODE_LICENSE:-ok}" != ok ]]; then
@@ -461,5 +469,281 @@ grep -q "STUDIO_TESTFLIGHT_RUNNING remote=1" <<< "$out" \
 out=$("$local_repo/scripts/testflight.sh" --studio --no-detach 2>&1)
 grep -q "Uploaded build 202612180800." <<< "$out" || fail "testflight --no-detach failed: $out"
 pass "testflight.sh --studio enforces clean git sync, guards failures, runs detached with live tail, and syncs receipts + MOBILE_REF"
+
+# 12. Phase 3: scripts/install-phone.sh --studio (direct Studio install vs MacBook copy-back fallback)
+cp "$root/scripts/install-phone.sh" "$local_repo/scripts/install-phone.sh"
+chmod +x "$local_repo/scripts/install-phone.sh"
+mkdir -p "$local_repo/scripts/lib"
+cat > "$local_repo/scripts/lib/build-lock.sh" <<'EOF'
+#!/bin/bash
+with_derived_data_lock() { shift; "$@"; }
+EOF
+cat > "$local_repo/scripts/lib/check-embedded.sh" <<'EOF'
+#!/bin/bash
+check_embedded() { [[ -d "$1" ]]; }
+EOF
+chmod +x "$local_repo/scripts/lib/build-lock.sh" "$local_repo/scripts/lib/check-embedded.sh"
+
+# Upgrade stubbed xcrun + xcodebuild to support devicectl --json-output and iOS/Mac bundle synthesis.
+cat > "$remote_tools/xcrun" <<EOF
+#!/bin/bash
+if [[ "\${FAKE_XCODE_LICENSE:-ok}" != ok ]]; then
+  echo "You have not agreed to the Xcode license agreements." >&2
+  exit 69
+fi
+if [[ "\${1:-}" == simctl ]]; then
+  echo "== Runtimes =="
+  echo "iOS 27.2 (27.2 - 24B8117) - com.apple.CoreSimulator.SimRuntime.iOS-27-2"
+elif [[ "\${1:-}" == devicectl ]]; then
+  shift
+  if [[ "\${1:-}" == list && "\${2:-}" == devices ]]; then
+    out_json=""
+    while [[ \$# -gt 0 ]]; do
+      if [[ "\$1" == --json-output ]]; then out_json="\$2"; shift 2; else shift; fi
+    done
+    if [[ -n "\$out_json" ]]; then
+      if [[ "\${FAKE_REMOTE_DUO_PAIRED:-0}" == 1 ]]; then
+        cat > "\$out_json" <<'JSON'
+{"result":{"devices":[{"deviceProperties":{"name":"Shelby's Duo","developerModeStatus":"enabled"},"hardwareProperties":{"reality":"physical","platform":"iOS","udid":"STUDIO-DUO-UDID"},"connectionProperties":{"pairingState":"paired"}}]}}
+JSON
+      else
+        echo '{"result":{"devices":[]}}' > "\$out_json"
+      fi
+    elif [[ "\${FAKE_DUO_PAIRED:-0}" == 1 ]]; then
+      echo "Shelby's Duo   00008160-000C11243440000A   available (paired)   iPhone   physical"
+    else
+      echo "No devices"
+    fi
+  elif [[ "\${1:-}" == device && "\${2:-}" == install ]]; then
+    echo "REMOTE_DEVICECTL_INSTALL \$*" >> "$fixture/devicectl.log"
+    echo "App installed."
+  elif [[ "\${1:-}" == device && "\${2:-}" == process ]]; then
+    echo "REMOTE_DEVICECTL_LAUNCH \$*" >> "$fixture/devicectl.log"
+  fi
+fi
+EOF
+cat > "$fake_bin/local-xcrun" <<EOF
+#!/bin/bash
+if [[ "\${1:-}" == devicectl ]]; then
+  shift
+  if [[ "\${1:-}" == list && "\${2:-}" == devices ]]; then
+    out_json=""
+    while [[ \$# -gt 0 ]]; do
+      if [[ "\$1" == --json-output ]]; then out_json="\$2"; shift 2; else shift; fi
+    done
+    if [[ -n "\$out_json" ]]; then
+      if [[ "\${FAKE_LOCAL_DUO_PAIRED:-1}" == 1 ]]; then
+        cat > "\$out_json" <<'JSON'
+{"result":{"devices":[{"deviceProperties":{"name":"Shelby's Duo","developerModeStatus":"enabled"},"hardwareProperties":{"reality":"physical","platform":"iOS","udid":"LOCAL-DUO-UDID"},"connectionProperties":{"pairingState":"paired"}}]}}
+JSON
+      else
+        echo '{"result":{"devices":[]}}' > "\$out_json"
+      fi
+    fi
+  elif [[ "\${1:-}" == device && "\${2:-}" == install ]]; then
+    echo "LOCAL_DEVICECTL_INSTALL \$*" >> "$fixture/devicectl.log"
+    echo "App installed locally."
+  elif [[ "\${1:-}" == device && "\${2:-}" == process ]]; then
+    echo "LOCAL_DEVICECTL_LAUNCH \$*" >> "$fixture/devicectl.log"
+  fi
+fi
+EOF
+cat > "$fake_bin/local-codesign" <<'EOF'
+#!/bin/bash
+[[ "${FAKE_LOCAL_CODESIGN_FAIL:-0}" == 0 ]]
+EOF
+cat > "$remote_tools/xcodebuild" <<'EOF'
+#!/bin/bash
+if [[ "${FAKE_XCODE_LICENSE:-ok}" != ok ]]; then
+  echo "You have not agreed to the Xcode license agreements." >&2
+  exit 69
+fi
+if [[ "${1:-}" == -version ]]; then
+  echo "Xcode 27.2"
+  echo "Build version 27B52"
+  exit 0
+fi
+scheme="" config="" derived=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -scheme) scheme="$2"; shift 2 ;;
+    -configuration) config="$2"; shift 2 ;;
+    -derivedDataPath) derived="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [[ "$scheme" == ChatterboxMobile ]]; then
+  flavor=$([[ "$config" == Dev ]] && echo dev || echo real)
+  [[ -n "${FAKE_BUILT_FLAVOR:-}" ]] && flavor="$FAKE_BUILT_FLAVOR"
+  app="$derived/Build/Products/$config-iphoneos/ChatterboxMobile.app"
+  mkdir -p "$app"
+  /usr/libexec/PlistBuddy -c "Add :ChatterboxFlavor string $flavor" "$app/Info.plist" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Set :ChatterboxFlavor $flavor" "$app/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.shelbyklein.Chatterbox.mobile.$flavor" "$app/Info.plist" >/dev/null 2>&1 || true
+elif [[ "$scheme" == Chatterbox ]]; then
+  flavor=$([[ "$config" == Dev ]] && echo dev || echo real)
+  [[ -n "${FAKE_BUILT_FLAVOR:-}" ]] && flavor="$FAKE_BUILT_FLAVOR"
+  app_name=$([[ "$config" == Dev ]] && echo "Chatterbox Dev.app" || echo "Chatterbox.app")
+  daemon_name=$([[ "$config" == Dev ]] && echo "chatterboxd-dev" || echo "chatterboxd")
+  app="$derived/Build/Products/$config/$app_name"
+  mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers/ChatterboxHost.app/Contents"
+  printf '#!/bin/sh\necho daemon\n' > "$app/Contents/MacOS/$daemon_name"
+  chmod +x "$app/Contents/MacOS/$daemon_name"
+  /usr/libexec/PlistBuddy -c "Add :ChatterboxFlavor string $flavor" "$app/Contents/Info.plist" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Set :ChatterboxFlavor $flavor" "$app/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Add :ChatterboxFlavor string $flavor" "$app/Contents/Helpers/ChatterboxHost.app/Contents/Info.plist" >/dev/null 2>&1 || /usr/libexec/PlistBuddy -c "Set :ChatterboxFlavor $flavor" "$app/Contents/Helpers/ChatterboxHost.app/Contents/Info.plist"
+fi
+EOF
+chmod +x "$remote_tools/xcrun" "$remote_tools/xcodebuild" "$fake_bin/local-xcrun" "$fake_bin/local-codesign"
+export CHATTERBOX_STUDIO_XCRUN_BIN="$fake_bin/local-xcrun"
+export CHATTERBOX_STUDIO_CODESIGN_BIN="$fake_bin/local-codesign"
+
+# 12a. Direct install on Studio when Duo is paired there (never invokes local devicectl install)
+rm -f "$fixture/devicectl.log"
+rc=0
+out=$(FAKE_REMOTE_DUO_PAIRED=1 CHATTERBOX_LOCAL_ONLY=1 "$local_repo/scripts/install-phone.sh" --studio --dev "Shelby's Duo" 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q "paired directly on fake-studio" <<< "$out" \
+  && grep -q "REMOTE_DEVICECTL_INSTALL" "$fixture/devicectl.log" \
+  && ! grep -q "LOCAL_DEVICECTL_INSTALL" "$fixture/devicectl.log" \
+  || fail "direct Studio phone install failed (rc=$rc): $out | log: $(cat "$fixture/devicectl.log" 2>/dev/null || true)"
+
+# 12b. Copy-back fallback when Duo is paired only on MacBook
+rm -f "$fixture/devicectl.log"
+rc=0
+out=$(FAKE_REMOTE_DUO_PAIRED=0 FAKE_LOCAL_DUO_PAIRED=1 CHATTERBOX_LOCAL_ONLY=1 "$local_repo/scripts/install-phone.sh" --studio --dev "Shelby's Duo" 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q "installing via copy-back" <<< "$out" \
+  && grep -q "LOCAL_DEVICECTL_INSTALL" "$fixture/devicectl.log" \
+  && ! grep -q "REMOTE_DEVICECTL_INSTALL" "$fixture/devicectl.log" \
+  && [[ -d "$local_repo/build/DerivedDataMobile-Dev/Build/Products/Dev-iphoneos/ChatterboxMobile.app" ]] \
+  || fail "copy-back phone install fallback failed (rc=$rc): $out | log: $(cat "$fixture/devicectl.log" 2>/dev/null || true)"
+pass "install-phone.sh --studio installs directly when paired on Studio and falls back cleanly to copy-back on MacBook"
+
+# 13. Phase 3: install.sh --studio --also-studio (dual-Mac single build) + signature/flavor rejection + install-dev.sh --studio
+cp "$root/scripts/install.sh" "$local_repo/scripts/install.sh"
+cat > "$local_repo/scripts/check-release.py" <<'EOF'
+#!/usr/bin/python3 -I
+import pathlib, subprocess, sys
+root = pathlib.Path(__file__).resolve().parents[1]
+platform, action = sys.argv[1], sys.argv[2]
+tree = subprocess.check_output(["git", "-C", str(root), "write-tree"], text=True).strip()
+if action == "prepare":
+    common = pathlib.Path(subprocess.check_output(["git", "-C", str(root), "rev-parse", "--git-common-dir"], text=True).strip())
+    rc = (root / common).resolve() / "release-checks"
+    rc.mkdir(parents=True, exist_ok=True)
+    (rc / "seen-sync.passed").write_text("fake-seen-digest\n")
+    print(tree)
+elif action == "verify":
+    if sys.argv[3] != tree:
+        sys.exit("Release inputs changed during the build.")
+EOF
+chmod +x "$local_repo/scripts/check-release.py"
+cat > "$local_repo/scripts/lib/install-studio-host.sh" <<EOF
+#!/bin/bash
+echo "STUDIO_HOST_UPDATE \$*" >> "$fixture/mac-install.log"
+EOF
+cat > "$local_repo/scripts/restart-service.sh" <<EOF
+#!/bin/bash
+echo "STUDIO_RESTART \$*" >> "$fixture/mac-install.log"
+EOF
+cat > "$local_repo/scripts/lib/mac-install.sh" <<EOF
+#!/bin/bash
+MAC_DERIVED_DATA=build/DerivedData
+MAC_CONFIGURATION="\${MAC_CONFIGURATION:-Release}"
+BUILD="\$MAC_DERIVED_DATA/Build/Products/\$MAC_CONFIGURATION/Chatterbox.app"
+mac_check_no_overwrite() {
+  if [[ "\${FAKE_NO_OVERWRITE_FAIL:-0}" == 1 ]]; then
+    echo "Refusing to overwrite /Applications/Chatterbox.app: simulated newer install" >&2
+    return 1
+  fi
+}
+mac_install_bundle() {
+  echo "MACBOOK_INSTALL_BUNDLE commit=\${MAC_INSTALL_COMMIT:-} build=\$BUILD args=\$*" >> "$fixture/mac-install.log"
+  [[ -d "\$BUILD" ]]
+}
+EOF
+cat > "$local_repo/scripts/install-dev.sh" <<EOF
+#!/bin/bash
+set -euo pipefail
+cd "\$(dirname "\$0")/.."
+studio=0 also_studio=0 now=0 reopen=1 studio_update=""
+for arg in "\$@"; do
+  case "\$arg" in
+    --studio) studio=1 ;;
+    --also-studio|--both-macs) studio=1; also_studio=1 ;;
+    --now) now=1 ;;
+    --no-open) reopen=0 ;;
+    --studio-update=*) studio_update="\${arg#*=}" ;;
+  esac
+done
+if (( studio )); then
+  cmd=(/usr/bin/python3 -I scripts/lib/studio_run.py install-dev)
+  (( also_studio )) && cmd+=(--also-studio)
+  (( now )) && cmd+=(--now)
+  (( !reopen )) && cmd+=(--no-open)
+  exec "\${cmd[@]}"
+fi
+if [[ -n "\$studio_update" ]]; then
+  echo "STUDIO_DEV_UPDATE \$studio_update" >> "$fixture/mac-install.log"
+  exit 0
+fi
+echo "MACBOOK_DEV_INSTALL existing=\${CHATTERBOX_USE_EXISTING_BUILD:-0} now=\$now reopen=\$reopen" >> "$fixture/mac-install.log"
+[[ -d build/DerivedData-Dev/Build/Products/Dev/"Chatterbox Dev.app" ]]
+EOF
+chmod +x "$local_repo/scripts/install.sh" "$local_repo/scripts/lib/install-studio-host.sh" \
+         "$local_repo/scripts/restart-service.sh" "$local_repo/scripts/lib/mac-install.sh" "$local_repo/scripts/install-dev.sh"
+
+# Commit & push all Phase 3 scripts into fake origin for clean --sync=git Release tests
+git -C "$local_repo" add scripts/
+git -C "$local_repo" commit --quiet -m "add phase 3 scripts"
+git -C "$local_repo" push --quiet origin HEAD:main
+mac_head=$(git -C "$local_repo" rev-parse --short HEAD)
+
+# Fake existing Studio apps for --also-studio digest check
+fake_studio_apps="$fixture/studio-apps"
+mkdir -p "$fake_studio_apps/Chatterbox.app/Contents/MacOS" "$fake_studio_apps/Chatterbox Dev.app/Contents/MacOS"
+printf 'old-real-daemon' > "$fake_studio_apps/Chatterbox.app/Contents/MacOS/chatterboxd"
+printf 'old-dev-daemon' > "$fake_studio_apps/Chatterbox Dev.app/Contents/MacOS/chatterboxd-dev"
+want_real_sha=$(shasum -a 256 "$fake_studio_apps/Chatterbox.app/Contents/MacOS/chatterboxd" | awk '{print $1}')
+want_dev_sha=$(shasum -a 256 "$fake_studio_apps/Chatterbox Dev.app/Contents/MacOS/chatterboxd-dev" | awk '{print $1}')
+export CHATTERBOX_STUDIO_APP_DIR="$fake_studio_apps"
+
+# 13a. Rejection: mac_check_no_overwrite blocks before touching Studio
+rm -f "$fixture/mac-install.log"
+rc=0
+out=$(FAKE_NO_OVERWRITE_FAIL=1 "$local_repo/scripts/install.sh" --studio 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] && grep -q "Refusing to overwrite" <<< "$out" && [[ ! -f "$fixture/mac-install.log" ]] \
+  || fail "mac_check_no_overwrite did not block install.sh --studio (rc=$rc): $out"
+
+# 13b. Rejection: local codesign failure aborts BEFORE installing on MacBook or Studio
+rm -f "$fixture/mac-install.log"
+rc=0
+out=$(FAKE_LOCAL_CODESIGN_FAIL=1 "$local_repo/scripts/install.sh" --studio --also-studio 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] && grep -q "failed deep signature verification" <<< "$out" && [[ ! -f "$fixture/mac-install.log" ]] \
+  || fail "failed signature did not abort install.sh --studio (rc=$rc): $out"
+
+# 13c. Rejection: mismatched flavor aborts BEFORE installing
+rm -f "$fixture/mac-install.log"
+rc=0
+out=$(FAKE_BUILT_FLAVOR=dev "$local_repo/scripts/install.sh" --studio 2>&1) || rc=$?
+[[ "$rc" -ne 0 ]] && grep -q "Flavor mismatch" <<< "$out" && [[ ! -f "$fixture/mac-install.log" ]] \
+  || fail "mismatched flavor did not abort install.sh --studio (rc=$rc): $out"
+
+# 13d. Dual-Mac single build: install.sh --studio --also-studio updates Studio AND installs on MacBook
+rm -f "$fixture/mac-install.log"
+rc=0
+out=$("$local_repo/scripts/install.sh" --studio --also-studio 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q "STUDIO_HOST_UPDATE --update $want_real_sha" "$fixture/mac-install.log" \
+  && grep -q "STUDIO_RESTART" "$fixture/mac-install.log" \
+  && grep -q "MACBOOK_INSTALL_BUNDLE commit=$mac_head" "$fixture/mac-install.log" \
+  && grep -q "Dual-Mac install: Mac Studio updated" <<< "$out" \
+  || fail "install.sh --studio --also-studio failed (rc=$rc): $out | log: $(cat "$fixture/mac-install.log" 2>/dev/null || true)"
+
+# 13e. install-dev.sh --studio --also-studio --no-open works with working-tree edits and skips local xcodebuild
+echo '// dirty dev edit' >> "$local_repo/Chatterbox/Main.swift"
+rm -f "$fixture/mac-install.log"
+rc=0
+out=$("$local_repo/scripts/install-dev.sh" --studio --also-studio --no-open 2>&1) || rc=$?
+[[ "$rc" -eq 0 ]] && grep -q "STUDIO_DEV_UPDATE $want_dev_sha" "$fixture/mac-install.log" \
+  && grep -q "MACBOOK_DEV_INSTALL existing=1 now=0 reopen=0" "$fixture/mac-install.log" \
+  || fail "install-dev.sh --studio --also-studio failed (rc=$rc): $out | log: $(cat "$fixture/mac-install.log" 2>/dev/null || true)"
+pass "install.sh --studio and install-dev.sh --studio verify signatures/flavor/overwrite, support --also-studio dual-Mac builds, and hand off cleanly"
 
 echo "All studio-run.sh hermetic tests passed."

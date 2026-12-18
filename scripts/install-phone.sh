@@ -7,15 +7,33 @@
 #   scripts/install-phone.sh "Shelby's Duo"  a phone by name (or its UDID)
 #   scripts/install-phone.sh --dev [PHONE]   Chatterbox Dev (com.shelbyklein.Chatterbox.mobile.dev),
 #                                            beside the real app; it finds only Chatterbox Dev
+#   scripts/install-phone.sh --studio [--dev] [PHONE]
+#                                            Build on Mac Studio (install directly if paired there,
+#                                            else stream signed .app back and install from MacBook)
 #
 # One-time on the phone: trust this Mac, then Settings → Privacy & Security → Developer Mode.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+studio=0 dev_flag=0 phone_arg=""
+for arg in "$@"; do
+  case "$arg" in
+    --studio) studio=1 ;;
+    --dev) dev_flag=1 ;;
+    *) phone_arg="$arg" ;;
+  esac
+done
+if (( studio )); then
+  cmd=(/usr/bin/python3 -I scripts/lib/studio_run.py install-phone)
+  (( dev_flag )) && cmd+=(--dev)
+  [[ -n "$phone_arg" ]] && cmd+=(--phone "$phone_arg")
+  exec "${cmd[@]}"
+fi
 source scripts/lib/build-lock.sh
 # Chatterbox Dev: the Dev configuration (Debug-based, so Mac Screen is slower there), in its own
 # build folder. The real app keeps Release in build/DerivedDataMobile.
 build_config=Release derived=build/DerivedDataMobile
-if [[ "${1:-}" == --dev ]]; then build_config=Dev derived=build/DerivedDataMobile-Dev; shift; fi
+if (( dev_flag )); then build_config=Dev derived=build/DerivedDataMobile-Dev; fi
+set -- ${phone_arg:+"$phone_arg"}
 if [[ "$build_config" == Release ]]; then
   release_tree=$(scripts/check-release.py mobile prepare)
 fi

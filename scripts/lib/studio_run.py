@@ -100,6 +100,9 @@ class StudioConfig:
         self.timeout = timeout if timeout is not None else int(os.environ.get("CHATTERBOX_STUDIO_SSH_TIMEOUT", str(DEFAULT_SSH_TIMEOUT)))
         self.ssh_bin = os.environ.get("CHATTERBOX_STUDIO_SSH_BIN", "ssh")
         self.rsync_bin = os.environ.get("CHATTERBOX_STUDIO_RSYNC_BIN", "rsync")
+        self.codesign_bin = os.environ.get("CHATTERBOX_STUDIO_CODESIGN_BIN", "codesign")
+        self.xcrun_bin = os.environ.get("CHATTERBOX_STUDIO_XCRUN_BIN", "xcrun")
+        self.studio_app_dir = os.environ.get("CHATTERBOX_STUDIO_APP_DIR", "/Applications")
         env_root = os.environ.get("CHATTERBOX_STUDIO_LOCAL_ROOT")
         if local_root is not None:
             self.local_root = local_root.resolve()
@@ -1138,6 +1141,564 @@ def record_local_mobile_release(cfg: StudioConfig, expected_tree: str) -> None:
     print("Updated local refs/chatterbox/deployed/mobile to match Studio upload.", file=sys.stderr)
 
 
+def push_release_receipts(cfg: StudioConfig) -> None:
+    """Best-effort sync of local release-checks/*.passed to Studio so unchanged checks skip instantly."""
+    local_common = git_out(cfg.local_root, "rev-parse", "--git-common-dir")
+    if not local_common:
+        return
+    src_dir = (cfg.local_root / local_common).resolve() / "release-checks"
+    if not src_dir.is_dir():
+        return
+    files = sorted(p.name for p in src_dir.glob("*.passed") if p.is_file())
+    if not files:
+        return
+    pack = subprocess.run(["tar", "-cf", "-", "-C", str(src_dir), *files], capture_output=True)
+    if pack.returncode != 0 or not pack.stdout:
+        return
+    remote_expr = cfg.remote_path_expr(cfg.remote_dir)
+    script = (
+        f'set -euo pipefail; dir={remote_expr}; cd "$dir"; '
+        'common=$(git rev-parse --git-common-dir 2>/dev/null || exit 0); '
+        'mkdir -p "$common/release-checks"; tar -xf - -C "$common/release-checks"'
+    )
+    subprocess.run(cfg.ssh_base() + ["/bin/bash", "-c", script], input=pack.stdout, capture_output=True)
+
+
+def stream_remote_bundle(cfg: StudioConfig, remote_parent_rel: str, app_name: str, local_stage_dir: Path) -> Path:
+    """Stream an .app bundle from Studio's builder directory into local_stage_dir over SSH."""
+    import shutil
+    local_stage_dir.mkdir(parents=True, exist_ok=True)
+    remote_expr = cfg.remote_path_expr(cfg.remote_dir)
+    has_local_zstd = shutil.which("zstd") is not None
+    # Probe remote zstd once if local zstd exists.
+    use_zstd = False
+    if has_local_zstd:
+        probe = run_ssh(cfg, 'export PATH="${CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}:$PATH"; command -v zstd >/dev/null 2>&1 && echo YES || echo NO', check=False)
+        use_zstd = probe.returncode == 0 and probe.stdout.strip() == "YES"
+
+    parent_q = shlex.quote(remote_parent_rel)
+    app_q = shlex.quote(app_name)
+    if use_zstd:
+        remote_cmd = (
+            f'set -euo pipefail; export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"; '
+            f'dir={remote_expr}; tar -cf - -C "$dir"/{parent_q} {app_q} | zstd -1 -T0 -q'
+        )
+    else:
+        remote_cmd = f'set -euo pipefail; dir={remote_expr}; tar -cf - -C "$dir"/{parent_q} {app_q}'
+
+    ssh_proc = subprocess.Popen(cfg.ssh_base() + ["/bin/bash", "-c", remote_cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert ssh_proc.stdout is not None
+    if use_zstd:
+        zstd_proc = subprocess.Popen(["zstd", "-d", "-q"], stdin=ssh_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        ssh_proc.stdout.close()
+        assert zstd_proc.stdout is not None
+        tar_proc = subprocess.Popen(["tar", "-xf", "-", "-C", str(local_stage_dir)], stdin=zstd_proc.stdout, stderr=subprocess.PIPE)
+        zstd_proc.stdout.close()
+        _, tar_err = tar_proc.communicate()
+        _, zstd_err = zstd_proc.communicate()
+        _, ssh_err = ssh_proc.communicate()
+        if ssh_proc.returncode != 0 or zstd_proc.returncode != 0 or tar_proc.returncode != 0:
+            detail = (ssh_err or zstd_err or tar_err or b"").decode(errors="replace").strip()
+            raise StudioError(f"Failed to stream {app_name} from Mac Studio: {detail}")
+    else:
+        tar_proc = subprocess.Popen(["tar", "-xf", "-", "-C", str(local_stage_dir)], stdin=ssh_proc.stdout, stderr=subprocess.PIPE)
+        ssh_proc.stdout.close()
+        _, tar_err = tar_proc.communicate()
+        _, ssh_err = ssh_proc.communicate()
+        if ssh_proc.returncode != 0 or tar_proc.returncode != 0:
+            detail = (ssh_err or tar_err or b"").decode(errors="replace").strip()
+            raise StudioError(f"Failed to stream {app_name} from Mac Studio: {detail}")
+
+    staged = local_stage_dir / app_name
+    if not staged.is_dir():
+        raise StudioError(f"Streamed bundle missing expected app at {staged}")
+    return staged
+
+
+def read_plist_key(plist_path: Path, key: str) -> str:
+    r = subprocess.run(["/usr/libexec/PlistBuddy", "-c", f"Print {key}", str(plist_path)], text=True, capture_output=True)
+    if r.returncode != 0:
+        return ""
+    return r.stdout.strip()
+
+
+def verify_local_bundle(cfg: StudioConfig, app_path: Path, expected_flavor: str, *, is_ios: bool = False) -> None:
+    """Verify signature, Team OU, and ChatterboxFlavor on a copied-back bundle before installing."""
+    if not app_path.is_dir():
+        raise StudioError(f"Bundle not found for verification: {app_path}")
+    r_deep = subprocess.run([cfg.codesign_bin, "--verify", "--deep", "--strict", str(app_path)], text=True, capture_output=True)
+    if r_deep.returncode != 0:
+        raise StudioError(f"Copied-back bundle failed deep signature verification: {(r_deep.stderr or r_deep.stdout).strip()}")
+    req = f'anchor apple generic and certificate leaf[subject.OU] = "{TEAM_OU}"'
+    r_ou = subprocess.run([cfg.codesign_bin, "--verify", "--strict", f"-R={req}", str(app_path)], text=True, capture_output=True)
+    if r_ou.returncode != 0:
+        raise StudioError(f"Copied-back bundle failed Team {TEAM_OU} signature check: {(r_ou.stderr or r_ou.stdout).strip()}")
+
+    info_plist = app_path / ("Info.plist" if is_ios else "Contents/Info.plist")
+    flavor = read_plist_key(info_plist, "ChatterboxFlavor")
+    if flavor != expected_flavor:
+        raise StudioError(f"Copied-back bundle flavor mismatch: got '{flavor}', expected '{expected_flavor}'. Nothing installed.")
+
+    if is_ios:
+        if expected_flavor == "dev" and (app_path / "PlugIns/ChatterboxWidget.appex").exists():
+            raise StudioError("Copied-back iOS Dev bundle unexpectedly contains ChatterboxWidget.appex. Nothing installed.")
+    else:
+        host_plist = app_path / "Contents/Helpers/ChatterboxHost.app/Contents/Info.plist"
+        host_flavor = read_plist_key(host_plist, "ChatterboxFlavor")
+        if host_flavor != expected_flavor:
+            raise StudioError(f"Copied-back ChatterboxHost flavor mismatch: got '{host_flavor}', expected '{expected_flavor}'. Nothing installed.")
+        expected_daemon = "chatterboxd-dev" if expected_flavor == "dev" else "chatterboxd"
+        if not (app_path / "Contents/MacOS" / expected_daemon).exists():
+            raise StudioError(f"Copied-back Mac bundle missing Contents/MacOS/{expected_daemon}. Nothing installed.")
+
+
+def parse_paired_ios_device(json_path: Path, want: str) -> tuple[str, str] | str:
+    """Return (udid, name) for matching paired physical iOS device with Developer Mode on, or an error string."""
+    try:
+        devices = json.loads(json_path.read_text())["result"]["devices"]
+    except Exception as exc:
+        return f"Could not parse devicectl output: {exc}"
+    for d in devices:
+        p = d.get("deviceProperties", {})
+        h = d.get("hardwareProperties", {})
+        c = d.get("connectionProperties", {})
+        if h.get("reality") != "physical" or h.get("platform") != "iOS" or c.get("pairingState") != "paired":
+            continue
+        if want and want not in (p.get("name"), h.get("udid")):
+            continue
+        if p.get("developerModeStatus") != "enabled":
+            return f"{p.get('name', '?')} has Developer Mode off (Settings → Privacy & Security → Developer Mode)"
+        return (h["udid"], p.get("name", h["udid"]))
+    return "no paired phone" + (f" named {want}" if want else "")
+
+
+def detect_local_phone(cfg: StudioConfig, want: str) -> tuple[str, str]:
+    with tempfile.NamedTemporaryFile(prefix="chatterbox-devices-", suffix=".json", delete=False) as tf:
+        tmp = Path(tf.name)
+    try:
+        r = subprocess.run([cfg.xcrun_bin, "devicectl", "list", "devices", "--json-output", str(tmp)],
+                           text=True, capture_output=True)
+        if r.returncode != 0:
+            raise StudioError(f"Local devicectl failed: {(r.stderr or r.stdout).strip()}", code=r.returncode)
+        found = parse_paired_ios_device(tmp, want)
+        if isinstance(found, str):
+            raise StudioError(found)
+        return found
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def detect_remote_phone(cfg: StudioConfig, want: str) -> tuple[str, str] | None:
+    """Check if the target phone is paired & Developer Mode enabled directly on Mac Studio."""
+    script = f"""set -euo pipefail
+export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+tmp=$(mktemp /tmp/chatterbox-studio-devices.XXXXXX)
+trap 'rm -f "$tmp"' EXIT
+xcrun devicectl list devices --json-output "$tmp" >/dev/null
+cat "$tmp"
+"""
+    res = run_ssh(cfg, script, check=False)
+    if res.returncode != 0 or not res.stdout.strip():
+        return None
+    with tempfile.NamedTemporaryFile(mode="w", prefix="chatterbox-remote-devices-", suffix=".json", delete=False) as tf:
+        tf.write(res.stdout)
+        tmp = Path(tf.name)
+    try:
+        found = parse_paired_ios_device(tmp, want)
+        return found if isinstance(found, tuple) else None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def cmd_install_phone(cfg: StudioConfig, args: argparse.Namespace) -> int:
+    """Offload scripts/install-phone.sh to Mac Studio (direct install if paired on Studio, else copy-back to MacBook)."""
+    import shutil
+    build_config = "Dev" if args.dev else "Release"
+    expected_flavor = "dev" if args.dev else "real"
+    derived_rel = "build/DerivedDataMobile-Dev" if args.dev else "build/DerivedDataMobile"
+    want_phone = args.phone or ""
+
+    check_ssh_reachable(cfg)
+
+    # Release builds require clean committed git state (matching check-release.py).
+    root_sha = ""
+    local_tree = ""
+    if not args.dev:
+        root_sha, _ = verify_clean_git(cfg.local_root)
+        local_tree = git_out(cfg.local_root, "write-tree")
+        if local_tree != git_out(cfg.local_root, "rev-parse", "HEAD^{tree}"):
+            raise StudioError("Release stopped. Commit the mobile release before installing it.")
+
+    # Decide path before building: if Studio sees the phone paired directly, install straight from Studio;
+    # otherwise verify the phone is paired on MacBook before spending Studio build time.
+    remote_phone = detect_remote_phone(cfg, want_phone)
+    local_phone: tuple[str, str] | None = None
+    if remote_phone is None:
+        local_phone = detect_local_phone(cfg, want_phone)
+        print(f"Phone '{local_phone[1]}' is paired on MacBook (not Studio) — building on {cfg.host} and installing via copy-back.", file=sys.stderr)
+        # Register local device with ASC if configured so Studio's provisioning profile includes it.
+        reg_script = cfg.local_root / "scripts/register-device.py"
+        if os.environ.get("CHATTERBOX_LOCAL_ONLY") != "1" and (Path.home() / ".appstoreconnect/config").is_file() and reg_script.is_file():
+            subprocess.run(["/usr/bin/python3", "-I", str(reg_script), local_phone[0], local_phone[1]],
+                           cwd=str(cfg.local_root), check=False)
+    else:
+        print(f"Phone '{remote_phone[1]}' is paired directly on {cfg.host} — building and installing straight from M5 Max.", file=sys.stderr)
+
+    lock = RemoteBuilderLock(cfg, mode="working" if args.dev else "git", job=f"install-phone-{expected_flavor}")
+    lock.acquire()
+    try:
+        if args.dev:
+            sync_working(cfg, xcodegen_mode="auto")
+        else:
+            sync_git(cfg, xcodegen_mode="never")
+            push_release_receipts(cfg)
+
+        if remote_phone is not None:
+            cmd = ["scripts/install-phone.sh"]
+            if args.dev:
+                cmd.append("--dev")
+            if want_phone:
+                cmd.append(want_phone)
+            rc = run_foreground(cfg, cmd, should_pull=False)
+            if rc == 0 and not args.dev:
+                pull_release_receipts(cfg)
+                if git_out(cfg.local_root, "rev-parse", "HEAD") == root_sha:
+                    record_local_mobile_release(cfg, local_tree)
+            return rc
+
+        # Fallback path: build signed .app on Studio, stream back, verify, and install via local devicectl.
+        assert local_phone is not None
+        udid, phone_name = local_phone
+        env_exports = build_remote_env_exports()
+        remote_expr = cfg.remote_path_expr(cfg.remote_dir)
+        build_script = f"""set -euo pipefail
+{env_exports}
+dir={remote_expr}
+cd "$dir"
+source scripts/lib/build-lock.sh
+build_config={shlex.quote(build_config)}
+derived={shlex.quote(derived_rel)}
+if [[ "$build_config" == Release ]]; then
+  release_tree=$(scripts/check-release.py mobile prepare)
+fi
+config="$HOME/.appstoreconnect/config"
+auth=(-allowProvisioningUpdates)
+if [[ "${{CHATTERBOX_LOCAL_ONLY:-0}}" == 1 ]]; then
+  auth=(-disableAutomaticPackageResolution -skipPackageUpdates)
+elif [[ -f "$config" ]]; then
+  source "$config"
+  auth+=(-authenticationKeyPath "$HOME/.appstoreconnect/private_keys/AuthKey_${{KEY_ID}}.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID")
+fi
+extra=()
+if [[ "$build_config" == Release && "${{CHATTERBOX_WMO:-0}}" != 1 ]]; then
+  extra+=(SWIFT_COMPILATION_MODE=singlefile DEBUG_INFORMATION_FORMAT=dwarf)
+fi
+echo "Building $build_config iOS app on Mac Studio for" {shlex.quote(phone_name)} >&2
+xcodebuild -project Chatterbox.xcodeproj -scheme ChatterboxMobile -configuration "$build_config" \
+  -destination "generic/platform=iOS" -derivedDataPath "$derived" "${{auth[@]}}" \
+  ${{extra[@]+"${{extra[@]}}"}} \
+  APNS_ENVIRONMENT=development -quiet build
+app=$(ls -d "$derived/Build/Products/$build_config-iphoneos/"*.app | head -1)
+[[ -d "$app" ]] || {{ echo "No built iOS .app found under $derived" >&2; exit 1; }}
+if [[ "$build_config" == Dev ]]; then
+  flavor=$(/usr/libexec/PlistBuddy -c 'Print ChatterboxFlavor' "$app/Info.plist")
+  [[ "$flavor" == dev && ! -e "$app/PlugIns/ChatterboxWidget.appex" ]] || {{ echo "Not a Chatterbox Dev build: $app" >&2; exit 1; }}
+fi
+source scripts/lib/check-embedded.sh
+check_embedded "$app"
+codesign --verify --deep --strict "$app"
+if [[ "$build_config" == Release ]]; then
+  scripts/check-release.py mobile verify "$release_tree"
+fi
+printf 'APP_NAME=%s\\n' "$(basename "$app")"
+"""
+        proc = subprocess.run(cfg.ssh_base() + ["/bin/bash", "-s"], input=build_script, text=True, capture_output=True)
+        if proc.stderr:
+            sys.stderr.write(proc.stderr)
+        if proc.returncode != 0:
+            if proc.stdout:
+                sys.stdout.write(proc.stdout)
+            return proc.returncode
+        app_name = ""
+        for line in proc.stdout.splitlines():
+            if line.startswith("APP_NAME="):
+                app_name = line.split("=", 1)[1].strip()
+        if not app_name:
+            raise StudioError("Studio iOS build finished without reporting built .app name.")
+
+        if not args.dev:
+            pull_release_receipts(cfg)
+
+        remote_products = f"{derived_rel}/Build/Products/{build_config}-iphoneos"
+        local_products = cfg.local_root / derived_rel / "Build/Products" / f"{build_config}-iphoneos"
+        local_products.mkdir(parents=True, exist_ok=True)
+        stage_dir = Path(tempfile.mkdtemp(prefix=".studio-ios-stage-", dir=str(local_products)))
+        try:
+            staged_app = stream_remote_bundle(cfg, remote_products, app_name, stage_dir)
+            verify_local_bundle(cfg, staged_app, expected_flavor, is_ios=True)
+            check_emb = cfg.local_root / "scripts/lib/check-embedded.sh"
+            if check_emb.is_file():
+                r_emb = subprocess.run(
+                    ["/bin/bash", "-c", f'source {shlex.quote(str(check_emb))} && check_embedded {shlex.quote(str(staged_app))}'],
+                    cwd=str(cfg.local_root), text=True, capture_output=True,
+                )
+                if r_emb.returncode != 0:
+                    raise StudioError(f"Copied-back iOS bundle failed embedded check: {(r_emb.stderr or r_emb.stdout).strip()}")
+            if not args.dev:
+                check_rel = cfg.local_root / "scripts/check-release.py"
+                if check_rel.is_file():
+                    env = os.environ.copy()
+                    env["CHATTERBOX_SKIP_FETCH"] = "1"
+                    r_ver = subprocess.run(["/usr/bin/python3", "-I", str(check_rel), "mobile", "verify", local_tree],
+                                           cwd=str(cfg.local_root), env=env, text=True, capture_output=True)
+                    if r_ver.returncode != 0:
+                        raise StudioError(f"Local release verify failed: {(r_ver.stderr or r_ver.stdout).strip()}")
+
+            final_app = local_products / app_name
+            if final_app.exists():
+                shutil.rmtree(final_app)
+            staged_app.rename(final_app)
+        finally:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+    finally:
+        lock.release()
+
+    # Install onto local paired phone via devicectl.
+    r_inst = subprocess.run([cfg.xcrun_bin, "devicectl", "device", "install", "app", "--device", udid, str(final_app)],
+                            text=True, capture_output=True)
+    lines = (r_inst.stdout or "").splitlines()
+    if lines:
+        print("\n".join(lines[-3:]))
+    if r_inst.returncode != 0:
+        if r_inst.stderr:
+            sys.stderr.write(r_inst.stderr)
+        return r_inst.returncode
+
+    if not args.dev:
+        record_local_mobile_release(cfg, local_tree)
+
+    bundle_id = read_plist_key(final_app / "Info.plist", "CFBundleIdentifier")
+    r_launch = subprocess.run([cfg.xcrun_bin, "devicectl", "device", "process", "launch", "--device", udid, bundle_id],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if r_launch.returncode == 0:
+        print(f"Installed and opened on {phone_name} (built on {cfg.host}).")
+    else:
+        print(f"Installed on {phone_name} (built on {cfg.host}; open it there).")
+    return 0
+
+
+def cmd_install_mac(cfg: StudioConfig, args: argparse.Namespace) -> int:
+    """Build signed Mac app (Real or Dev) on Mac Studio, stream back, verify, and install on MacBook (+ optional --also-studio)."""
+    import shutil
+    is_dev = args.sub_install_dev
+    also_studio = args.also_studio
+    expected_flavor = "dev" if is_dev else "real"
+    mac_config = "Dev" if is_dev else os.environ.get("MAC_CONFIGURATION", "Release")
+    derived_rel = "build/DerivedData-Dev" if is_dev else "build/DerivedData"
+    app_name = "Chatterbox Dev.app" if is_dev else "Chatterbox.app"
+    daemon_name = "chatterboxd-dev" if is_dev else "chatterboxd"
+    studio_app_path = f"{cfg.studio_app_dir.rstrip('/')}/{app_name}"
+
+    check_ssh_reachable(cfg)
+
+    # Local pre-flight guards BEFORE burning Studio compile time.
+    root_sha = ""
+    core_sha = ""
+    local_tree = ""
+    recorded_commit = ""
+    if not is_dev:
+        # Enforce local mac_check_no_overwrite right away.
+        r_guard = subprocess.run(
+            ["/bin/bash", "-c", "source scripts/lib/mac-install.sh && mac_check_no_overwrite"],
+            cwd=str(cfg.local_root), text=True, capture_output=True,
+        )
+        if r_guard.returncode != 0:
+            raise StudioError((r_guard.stderr or r_guard.stdout or "mac_check_no_overwrite failed").strip(), code=r_guard.returncode)
+        root_sha, core_sha = verify_clean_git(cfg.local_root)
+        local_tree = git_out(cfg.local_root, "write-tree")
+        recorded_commit = f"{root_sha[:7]} (Core {core_sha[:7]})" if core_sha else root_sha[:7]
+
+    lock = RemoteBuilderLock(cfg, mode="working" if is_dev else "git", job=f"install-mac-{expected_flavor}")
+    lock.acquire()
+    studio_updated = False
+    try:
+        if is_dev:
+            sync_working(cfg, xcodegen_mode="auto")
+        else:
+            sync_git(cfg, xcodegen_mode="never")
+            push_release_receipts(cfg)
+
+        old_studio_sha = ""
+        if also_studio:
+            r_sha = run_ssh(
+                cfg,
+                f'shasum -a 256 {shlex.quote(studio_app_path)}/Contents/MacOS/{daemon_name} | awk \'{{print $1}}\'',
+                check=False,
+            )
+            old_studio_sha = r_sha.stdout.strip()
+            if r_sha.returncode != 0 or not re.match(r"^[0-9a-f]{64}$", old_studio_sha):
+                raise StudioError(f"Cannot read existing Studio daemon digest at {studio_app_path}/Contents/MacOS/{daemon_name}.")
+
+        # Build & verify on Mac Studio.
+        env_exports = build_remote_env_exports()
+        remote_expr = cfg.remote_path_expr(cfg.remote_dir)
+        build_script = f"""set -euo pipefail
+{env_exports}
+dir={remote_expr}
+cd "$dir"
+source scripts/lib/build-lock.sh
+is_dev={1 if is_dev else 0}
+mac_config={shlex.quote(mac_config)}
+derived={shlex.quote(derived_rel)}
+app_name={shlex.quote(app_name)}
+build_path="$derived/Build/Products/$mac_config/$app_name"
+if (( ! is_dev )); then
+  release_tree=$(scripts/check-release.py mac prepare)
+fi
+extra=()
+if [[ "$mac_config" == Release && "${{CHATTERBOX_WMO:-0}}" != 1 ]]; then
+  extra+=(SWIFT_COMPILATION_MODE=singlefile DEBUG_INFORMATION_FORMAT=dwarf)
+fi
+if [[ "${{CHATTERBOX_LOCAL_ONLY:-0}}" == 1 ]]; then
+  extra+=(-disableAutomaticPackageResolution -skipPackageUpdates)
+fi
+echo "Building $app_name ($mac_config) on Mac Studio…" >&2
+xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration "$mac_config" \
+  -derivedDataPath "$derived" ${{extra[@]+"${{extra[@]}}"}} build -quiet
+[[ -d "$build_path" ]] || {{ echo "No build at $build_path." >&2; exit 1; }}
+codesign --verify --deep --strict "$build_path"
+codesign --verify --strict -R='anchor apple generic and certificate leaf[subject.OU] = "{TEAM_OU}"' "$build_path"
+flavor=$(/usr/libexec/PlistBuddy -c 'Print ChatterboxFlavor' "$build_path/Contents/Info.plist")
+[[ "$flavor" == {shlex.quote(expected_flavor)} ]] || {{ echo "Flavor mismatch on Studio: $flavor" >&2; exit 1; }}
+if (( ! is_dev )); then
+  scripts/check-release.py mac verify "$release_tree"
+fi
+cat > "$derived/Build/Products/$mac_config/.studio-build-manifest.json" <<MANIFEST_EOF
+{{
+  "flavor": "{expected_flavor}",
+  "configuration": "$mac_config",
+  "root_head": "$(git rev-parse HEAD 2>/dev/null || true)",
+  "core_head": "$(git -C Core rev-parse HEAD 2>/dev/null || true)",
+  "built_at": $(date +%s)
+}}
+MANIFEST_EOF
+"""
+        proc = subprocess.run(cfg.ssh_base() + ["/bin/bash", "-s"], input=build_script, text=True)
+        if proc.returncode != 0:
+            return proc.returncode
+
+        if not is_dev:
+            pull_release_receipts(cfg)
+
+        # Read remote build manifest to confirm synced commit identity.
+        remote_products = f"{derived_rel}/Build/Products/{mac_config}"
+        r_man = run_ssh(cfg, f'cat {remote_expr}/{shlex.quote(remote_products)}/.studio-build-manifest.json', check=True)
+        manifest = json.loads(r_man.stdout)
+        if manifest.get("flavor") != expected_flavor:
+            raise StudioError(f"Remote build manifest flavor mismatch: {manifest.get('flavor')} != {expected_flavor}")
+        if not is_dev:
+            if manifest.get("root_head") != root_sha or (core_sha and manifest.get("core_head") != core_sha):
+                raise StudioError(
+                    f"Remote build manifest commit mismatch: built {manifest.get('root_head', '')[:7]} "
+                    f"(Core {manifest.get('core_head', '')[:7]}), expected {root_sha[:7]} (Core {core_sha[:7]})."
+                )
+
+        # Stream bundle back to MacBook BEFORE --also-studio swaps Studio's bundle out of DerivedData.
+        local_products = cfg.local_root / derived_rel / "Build/Products" / mac_config
+        local_products.mkdir(parents=True, exist_ok=True)
+        stage_dir = Path(tempfile.mkdtemp(prefix=".studio-mac-stage-", dir=str(local_products)))
+        try:
+            staged_app = stream_remote_bundle(cfg, remote_products, app_name, stage_dir)
+            verify_local_bundle(cfg, staged_app, expected_flavor, is_ios=False)
+            if not is_dev:
+                if git_out(cfg.local_root, "write-tree") != local_tree:
+                    raise StudioError("Local workspace tree changed during Studio build. Re-run install.")
+                check_rel = cfg.local_root / "scripts/check-release.py"
+                if check_rel.is_file():
+                    env = os.environ.copy()
+                    env["CHATTERBOX_SKIP_FETCH"] = "1"
+                    r_ver = subprocess.run(["/usr/bin/python3", "-I", str(check_rel), "mac", "verify", local_tree],
+                                           cwd=str(cfg.local_root), env=env, text=True, capture_output=True)
+                    if r_ver.returncode != 0:
+                        raise StudioError(f"Local Mac release verify failed: {(r_ver.stderr or r_ver.stdout).strip()}")
+
+            # Swap staged bundle into local DerivedData under the local DerivedData lock.
+            swap_script = f"""set -euo pipefail
+source scripts/lib/build-lock.sh
+swap_in() {{
+  rm -rf {shlex.quote(str(local_products / app_name))}
+  mv {shlex.quote(str(staged_app))} {shlex.quote(str(local_products / app_name))}
+}}
+with_derived_data_lock {shlex.quote(derived_rel)} swap_in
+"""
+            r_swap = subprocess.run(["/bin/bash", "-c", swap_script], cwd=str(cfg.local_root), text=True, capture_output=True)
+            if r_swap.returncode != 0:
+                raise StudioError(f"Failed to stage verified bundle into {derived_rel}: {(r_swap.stderr or r_swap.stdout).strip()}")
+        finally:
+            shutil.rmtree(stage_dir, ignore_errors=True)
+
+        # Optional dual-Mac single build: apply the exact same signed bundle on Mac Studio too.
+        if also_studio:
+            if is_dev:
+                studio_cmd = f"""set -euo pipefail
+export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+dir={remote_expr}
+cd "$dir"
+scripts/install-dev.sh --studio-update={shlex.quote(old_studio_sha)}
+"""
+            else:
+                studio_cmd = f"""set -euo pipefail
+export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+dir={remote_expr}
+cd "$dir"
+scripts/install.sh --studio-host --update {shlex.quote(old_studio_sha)}
+scripts/restart-service.sh
+"""
+            r_studio = run_ssh(cfg, studio_cmd, check=False)
+            if r_studio.stdout:
+                sys.stdout.write(r_studio.stdout)
+            if r_studio.stderr:
+                sys.stderr.write(r_studio.stderr)
+            if r_studio.returncode != 0:
+                raise StudioError(
+                    f"MacBook bundle is staged, but --also-studio update failed on {cfg.host} (exit {r_studio.returncode}).",
+                    code=r_studio.returncode,
+                )
+            studio_updated = True
+    finally:
+        lock.release()
+
+    # Run MacBook's native install routine (preserves rollback zips, symlinks, LaunchAgent, clean reopen).
+    if is_dev:
+        env = os.environ.copy()
+        env["CHATTERBOX_USE_EXISTING_BUILD"] = "1"
+        dev_cmd = [str(cfg.local_root / "scripts/install-dev.sh")]
+        if args.now:
+            dev_cmd.append("--now")
+        if args.no_open:
+            dev_cmd.append("--no-open")
+        r_inst = subprocess.run(dev_cmd, cwd=str(cfg.local_root), env=env)
+        rc = r_inst.returncode
+    else:
+        app_args = " ".join(shlex.quote(a) for a in args.command)
+        inst_script = f"""set -euo pipefail
+source scripts/lib/build-lock.sh
+source scripts/lib/mac-install.sh
+export MAC_CONFIGURATION={shlex.quote(mac_config)}
+export MAC_INSTALL_COMMIT={shlex.quote(recorded_commit)}
+do_install() {{
+  mac_install_bundle {app_args}
+}}
+with_derived_data_lock "$MAC_DERIVED_DATA" do_install
+"""
+        r_inst = subprocess.run(["/bin/bash", "-c", inst_script], cwd=str(cfg.local_root))
+        rc = r_inst.returncode
+
+    if studio_updated:
+        print(f"Dual-Mac install: Mac Studio updated and service restart queued ({app_name}).")
+    return rc
+
+
 def cmd_testflight(cfg: StudioConfig, args: argparse.Namespace) -> int:
     """Offload scripts/testflight.sh to Mac Studio with clean git sync, detached default, and receipt sync."""
     if args.attach:
@@ -1187,14 +1748,26 @@ def cmd_testflight(cfg: StudioConfig, args: argparse.Namespace) -> int:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    # Support `studio-run.sh test ...` and `studio-run.sh testflight ...` subcommands.
+    # Support subcommands: test, testflight, install-phone, install-mac, install-dev.
     sub_test = False
     sub_testflight = False
+    sub_install_phone = False
+    sub_install_mac = False
+    sub_install_dev = False
     if argv and argv[0] == "test":
         sub_test = True
         argv = argv[1:]
     elif argv and argv[0] == "testflight":
         sub_testflight = True
+        argv = argv[1:]
+    elif argv and argv[0] == "install-phone":
+        sub_install_phone = True
+        argv = argv[1:]
+    elif argv and argv[0] == "install-mac":
+        sub_install_mac = True
+        argv = argv[1:]
+    elif argv and argv[0] == "install-dev":
+        sub_install_dev = True
         argv = argv[1:]
 
     parser = argparse.ArgumentParser(
@@ -1217,10 +1790,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--pull-logs", action="store_true", default=sub_test or sub_testflight,
                         help="Pull new build/test-logs and failure screenshots back to MacBook")
     parser.add_argument("--no-pull-logs", action="store_true", help="Skip pulling logs/screenshots back")
+    parser.add_argument("--dev", action="store_true", help="Build Chatterbox Dev (for install-phone)")
+    parser.add_argument("--phone", default="", help="Target phone name or UDID (for install-phone)")
+    parser.add_argument("--also-studio", "--both-macs", dest="also_studio", action="store_true",
+                        help="Also install the built bundle on Mac Studio in the same run (for install-mac / install-dev)")
+    parser.add_argument("--now", action="store_true", help="Restart Dev service immediately (for install-dev)")
+    parser.add_argument("--no-open", action="store_true", help="Leave Dev app closed (for install-dev)")
     parser.add_argument("command", nargs=argparse.REMAINDER, help="Command to execute on Mac Studio")
 
     args = parser.parse_args(argv)
     args.sub_testflight = sub_testflight
+    args.sub_install_phone = sub_install_phone
+    args.sub_install_mac = sub_install_mac
+    args.sub_install_dev = sub_install_dev
     if args.command and args.command[0] == "--":
         args.command = args.command[1:]
     if args.no_pull_logs:
@@ -1235,6 +1817,10 @@ def main(argv: list[str]) -> int:
     try:
         if args.sub_testflight:
             return cmd_testflight(cfg, args)
+        if args.sub_install_phone:
+            return cmd_install_phone(cfg, args)
+        if args.sub_install_mac or args.sub_install_dev:
+            return cmd_install_mac(cfg, args)
         if args.doctor:
             return cmd_doctor(cfg)
         if args.lock_status:
