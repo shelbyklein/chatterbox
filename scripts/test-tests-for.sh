@@ -29,8 +29,8 @@ expect() {
 # A type a test uses, given as Core/… or the checkout's own path.
 expect Core/Chatterbox/Engine/DeskStore.swift -- test-desk.sh test-work-threads.sh ! test-pdf-flip.sh test-chat-find.sh
 expect Chatterbox/Engine/DeskStore.swift -- test-desk.sh
-# A file of extensions: the functions it adds.
-expect Core/Chatterbox/Engine/ChatSession+Work.swift -- test-work-threads.sh ! test-desk.sh
+# A file of extensions: the functions it adds (not unrelated tests that only compile it).
+expect Core/Chatterbox/Engine/ChatSession+Work.swift -- test-work-threads.sh test-desk.sh ! test-pdf-flip.sh test-chat-find.sh
 expect Core/ChatterboxRuntime/SimulatorSweep.swift -- test-simulator-sweeper.sh ! test-desk.sh
 # Named by the script; the test itself; its own folder.
 expect scripts/lib/safe-stop.sh -- test-host-handoff.sh ! test-desk.sh
