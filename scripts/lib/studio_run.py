@@ -1644,19 +1644,22 @@ with_derived_data_lock {shlex.quote(derived_rel)} swap_in
 
         # Optional dual-Mac single build: apply the exact same signed bundle on Mac Studio too.
         if also_studio:
+            swapped_out = shlex.quote(f"{derived_rel}/Build/Products/{mac_config}/{app_name}")
             if is_dev:
                 studio_cmd = f"""set -euo pipefail
-export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 dir={remote_expr}
 cd "$dir"
 scripts/install-dev.sh --studio-update={shlex.quote(old_studio_sha)}
+rm -rf {swapped_out}
 """
             else:
                 studio_cmd = f"""set -euo pipefail
-export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="$HOME/.local/share/chatterbox-tools/bin:${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 dir={remote_expr}
 cd "$dir"
 scripts/install.sh --studio-host --update {shlex.quote(old_studio_sha)}
+rm -rf {swapped_out}
 scripts/restart-service.sh
 """
             r_studio = run_ssh(cfg, studio_cmd, check=False)
