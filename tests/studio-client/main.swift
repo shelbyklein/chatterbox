@@ -203,6 +203,26 @@ private actor Pilot: StudioTransport {
               "openRemoteThread selects Studio thread directly")
         deskClient.leave()
 
+        // Production chatterboxd signs with its bare executable identifier ("chatterboxd"),
+        // whereas Dev signs with "com.shelbyklein.Chatterbox.dev.Daemon".
+        check(RuntimePeerIdentity.isTrustedIdentifier("chatterboxd", allowDaemon: true, flavor: .real)
+              && !RuntimePeerIdentity.isTrustedIdentifier("chatterboxd", allowDaemon: false, flavor: .real)
+              && !RuntimePeerIdentity.isTrustedIdentifier("chatterboxd", allowDaemon: true, flavor: .dev)
+              && RuntimePeerIdentity.isTrustedIdentifier("com.shelbyklein.Chatterbox.dev.Daemon", allowDaemon: true, flavor: .dev)
+              && RuntimePeerIdentity.isTrustedIdentifier("com.shelbyklein.Chatterbox", allowDaemon: false, flavor: .real),
+              "PeerIdentity trusts production chatterboxd identifier for daemon peers without weakening Dev isolation")
+
+        // Unified Mac machine filter defaults to All machines and toggles cleanly.
+        let filter = MacMachineFilter.shared
+        filter.selected = ""
+        check(filter.isAll && filter.displayLabel == "All machines" && filter.showsLocal,
+              "MacMachineFilter defaults to All machines")
+        filter.selected = "MacBook"
+        check(!filter.isAll && filter.selected == "MacBook", "MacMachineFilter selects MacBook")
+        filter.selected = "Mac Studio"
+        check(!filter.isAll && filter.selected == "Mac Studio", "MacMachineFilter selects Mac Studio")
+        filter.selected = ""
+
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let panel = NSPanel(contentRect:NSRect(x:0,y:0,width:1250,height:740),styleMask:[.titled,.closable],backing:.buffered,defer:false)
