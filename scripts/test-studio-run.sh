@@ -79,6 +79,10 @@ echo "xcodegen_ran" >> "$fixture/xcodegen.log"
 mkdir -p Chatterbox.xcodeproj
 touch Chatterbox.xcodeproj/project.pbxproj
 EOF
+cat > "$remote_tools/go" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
 cat > "$remote_tools/ccache" <<'EOF'
 #!/bin/bash
 exit 0

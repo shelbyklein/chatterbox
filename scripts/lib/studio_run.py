@@ -878,7 +878,7 @@ if printf '%s' "$rt" | grep -qi "license"; then
 else
   echo "IOS_RUNTIMES=$(printf '%s\\n' "$rt" | grep -E '^iOS ' | sed -E 's/ \\(.*//; s/ - .*//' | awk '!seen[$0]++' | paste -sd ';' -)"
 fi
-for b in git rsync xcodegen ccache zstd; do
+for b in git rsync go xcodegen ccache zstd; do
   echo "TOOL_$b=$(command -v "$b" 2>/dev/null || echo missing)"
 done
 _cb_kc="$HOME/Library/Keychains/chatterbox-build.keychain-db"
@@ -1018,7 +1018,7 @@ fi
         else:
             report("PASS", "iOS Runtimes", ", ".join(studio_ios))
 
-    for tool, required in (("git", True), ("rsync", True), ("xcodegen", False), ("ccache", False), ("zstd", False)):
+    for tool, required in (("git", True), ("rsync", True), ("go", True), ("xcodegen", False), ("ccache", False), ("zstd", False)):
         path = info.get(f"TOOL_{tool}", "missing")
         if path != "missing":
             report("PASS", f"Tool {tool}", path)
