@@ -64,6 +64,11 @@ RSYNC_ROOT_EXCLUDES = (
     "/Core/",
     "/build/",
     "/.build/",
+    "/.claude/",
+    "/node_modules/",
+    "/backup/",
+    "/design/",
+    "/graft/",
     "/DerivedData*",
     "/output/",
     "/.swiftpm/",
@@ -388,7 +393,7 @@ fi"""
 def build_remote_env_exports() -> str:
     """Build bash snippet that scrubs all CHATTERBOX_* vars and re-exports only safe selectors."""
     lines = [
-        'export PATH="${CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}:$PATH"',
+        'export PATH="${CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}:$PATH"',
         'for _cb_var in $(compgen -e CHATTERBOX_ || true); do unset "$_cb_var"; done',
         "export CHATTERBOX_STUDIO_REMOTE=1",
     ]
@@ -470,7 +475,7 @@ fi
     run_xcodegen_flag = "1" if need_xcodegen else "0"
     auto_missing_flag = "1" if xcodegen_mode == "auto" else "0"
     post = f"""set -euo pipefail
-export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 dir={shlex.quote(remote_abs)}
 cd "$dir"
 cat > "$dir/.studio-sync-manifest.json" <<'MANIFEST_EOF'
@@ -492,7 +497,7 @@ def sync_git(cfg: StudioConfig, xcodegen_mode: str) -> None:
     remote_expr = cfg.remote_path_expr(cfg.remote_dir)
     xcodegen_flag = "1" if xcodegen_mode == "always" else "0"
     script = f"""set -euo pipefail
-export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 dir={remote_expr}
 if [[ ! -d "$dir/.git" ]]; then
   echo "Remote builder repo missing at $dir. Initialize it first (Phase 0)." >&2
@@ -853,7 +858,7 @@ def cmd_doctor(cfg: StudioConfig) -> int:
     remote_expr = cfg.remote_path_expr(cfg.remote_dir)
     lock_expr = cfg.remote_path_expr(cfg.lock_dir)
     probe = f"""set -u
-export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 echo "HOSTNAME=$(scutil --get LocalHostName 2>/dev/null || hostname)"
 echo "MACOS=$(sw_vers -productVersion 2>/dev/null || echo unknown)"
 echo "CORES=$(sysctl -n hw.ncpu 2>/dev/null || echo 0)"
@@ -1180,7 +1185,7 @@ def stream_remote_bundle(cfg: StudioConfig, remote_parent_rel: str, app_name: st
     app_q = shlex.quote(app_name)
     if use_zstd:
         remote_cmd = (
-            f'set -euo pipefail; export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"; '
+            f'set -euo pipefail; export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"; '
             f'dir={remote_expr}; tar -cf - -C "$dir"/{parent_q} {app_q} | zstd -1 -T0 -q'
         )
     else:
@@ -1291,7 +1296,7 @@ def detect_local_phone(cfg: StudioConfig, want: str) -> tuple[str, str]:
 def detect_remote_phone(cfg: StudioConfig, want: str) -> tuple[str, str] | None:
     """Check if the target phone is paired & Developer Mode enabled directly on Mac Studio."""
     script = f"""set -euo pipefail
-export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin}}:$PATH"
+export PATH="${{CHATTERBOX_STUDIO_PATH_PREFIX:-/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin}}:$PATH"
 tmp=$(mktemp /tmp/chatterbox-studio-devices.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 xcrun devicectl list devices --json-output "$tmp" >/dev/null
