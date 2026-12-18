@@ -46,7 +46,8 @@ done
 export HOME="$FAKE_REMOTE_HOME"
 export CHATTERBOX_STUDIO_PATH_PREFIX="$FAKE_REMOTE_BIN"
 export PATH="$FAKE_REMOTE_BIN:/usr/bin:/bin:/usr/sbin:/sbin"
-exec "$@"
+# Mirror real OpenSSH behavior: join remote args with spaces and execute via remote login shell.
+exec /bin/zsh -c "$*"
 EOF
 chmod +x "$fake_bin/fake-ssh"
 

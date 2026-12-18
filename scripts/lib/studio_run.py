@@ -308,7 +308,7 @@ while IFS= read -r line; do
   esac
 done
 """
-        cmd = self.cfg.ssh_base() + ["/bin/bash", "-c", script]
+        cmd = self.cfg.ssh_base() + [f"/bin/bash -c {shlex.quote(script)}"]
         self.proc = subprocess.Popen(
             cmd,
             stdin=subprocess.PIPE,
@@ -1161,7 +1161,7 @@ def push_release_receipts(cfg: StudioConfig) -> None:
         'common=$(git rev-parse --git-common-dir 2>/dev/null || exit 0); '
         'mkdir -p "$common/release-checks"; tar -xf - -C "$common/release-checks"'
     )
-    subprocess.run(cfg.ssh_base() + ["/bin/bash", "-c", script], input=pack.stdout, capture_output=True)
+    subprocess.run(cfg.ssh_base() + [f"/bin/bash -c {shlex.quote(script)}"], input=pack.stdout, capture_output=True)
 
 
 def stream_remote_bundle(cfg: StudioConfig, remote_parent_rel: str, app_name: str, local_stage_dir: Path) -> Path:
@@ -1186,7 +1186,7 @@ def stream_remote_bundle(cfg: StudioConfig, remote_parent_rel: str, app_name: st
     else:
         remote_cmd = f'set -euo pipefail; dir={remote_expr}; tar -cf - -C "$dir"/{parent_q} {app_q}'
 
-    ssh_proc = subprocess.Popen(cfg.ssh_base() + ["/bin/bash", "-c", remote_cmd], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    ssh_proc = subprocess.Popen(cfg.ssh_base() + [f"/bin/bash -c {shlex.quote(remote_cmd)}"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     assert ssh_proc.stdout is not None
     if use_zstd:
         zstd_proc = subprocess.Popen(["zstd", "-d", "-q"], stdin=ssh_proc.stdout, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
