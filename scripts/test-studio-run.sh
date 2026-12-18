@@ -112,16 +112,21 @@ elif [[ "${1:-}" == devicectl ]]; then
   fi
 fi
 EOF
-cat > "$remote_tools/security" <<'EOF'
+cat > "$remote_tools/security" <<EOF
 #!/bin/bash
-if [[ "${1:-}" == show-keychain-info ]]; then
-  if [[ "${FAKE_KEYCHAIN:-unlocked}" != unlocked ]]; then
+if [[ "\${1:-}" == show-keychain-info ]]; then
+  if [[ "\${FAKE_KEYCHAIN:-unlocked}" != unlocked ]]; then
     echo "security: SecKeychainCopySettings: User interaction is not allowed." >&2
     exit 36
   fi
   echo "Keychain info ok"
-elif [[ "${1:-}" == find-identity ]]; then
-  if [[ "${FAKE_CERTS:-ok}" == ok ]]; then
+elif [[ "\${1:-}" == unlock-keychain ]]; then
+  echo "unlocked:\$*" >> "$fixture/kc-unlock.log"
+  [[ "\${FAKE_BUILD_KEYCHAIN_UNLOCK:-ok}" == ok ]]
+elif [[ "\${1:-}" == list-keychains ]]; then
+  exit 0
+elif [[ "\${1:-}" == find-identity ]]; then
+  if [[ "\${FAKE_CERTS:-ok}" == ok ]]; then
     echo '  1) AAAA "Apple Development: Shelby Klein (NS69RTAD2P)"'
     echo '  2) BBBB "Developer ID Application: Shelby Klein (9F3MKVW9C5)"'
     echo '     2 valid identities found'
@@ -129,6 +134,10 @@ elif [[ "${1:-}" == find-identity ]]; then
     echo '     0 valid identities found'
   fi
 fi
+EOF
+cat > "$remote_tools/codesign" <<'EOF'
+#!/bin/bash
+[[ "${FAKE_CODESIGN_SMOKE:-ok}" == ok ]]
 EOF
 chmod +x "$remote_tools"/*
 
@@ -190,24 +199,30 @@ pass "--doctor fails fast (exit 69) with clear fallback message when Studio is u
 rc=0
 out=$(FAKE_XCODE_LICENSE=unsigned FAKE_KEYCHAIN=locked FAKE_CERTS=none run_studio --doctor 2>&1) || rc=$?
 [[ "$rc" -eq 1 ]] && grep -q "\[FAIL\] Xcode license" <<< "$out" \
-  && grep -q "\[FAIL\] Login keychain" <<< "$out" \
+  && grep -q "\[FAIL\] Signing keychain" <<< "$out" \
   && grep -q "\[FAIL\] ASC API key" <<< "$out" \
   || fail "blocked --doctor (rc=$rc): $out"
 pass "--doctor detects unsigned Xcode license, locked keychain, missing certs, and missing ASC key"
 
-# 3. --doctor passes cleanly when provisioned
+# 3. --doctor passes cleanly when provisioned (including dedicated build signing keychain)
 mkdir -p "$fake_home/.appstoreconnect/private_keys" "$fake_home/Library/Caches/Chatterbox/CompilationCache"
 cat > "$fake_home/.appstoreconnect/config" <<'EOF'
 KEY_ID=TESTKEY123
 ISSUER_ID=00000000-0000-0000-0000-000000000000
 EOF
 touch "$fake_home/.appstoreconnect/private_keys/AuthKey_TESTKEY123.p8"
+mkdir -p "$fake_home/Library/Keychains" "$fake_home/.config/chatterbox"
+touch "$fake_home/Library/Keychains/chatterbox-build.keychain-db"
+printf 'fake-build-pass' > "$fake_home/.config/chatterbox/build-keychain.pass"
+rm -f "$fixture/kc-unlock.log"
 rc=0
-out=$(FAKE_XCODE_LICENSE=ok FAKE_KEYCHAIN=unlocked FAKE_CERTS=ok FAKE_DUO_PAIRED=1 run_studio --doctor 2>&1) || rc=$?
+out=$(FAKE_XCODE_LICENSE=ok FAKE_KEYCHAIN=locked FAKE_CERTS=ok FAKE_DUO_PAIRED=1 run_studio --doctor 2>&1) || rc=$?
 [[ "$rc" -eq 0 ]] && grep -q "Doctor summary: 0 failure(s)" <<< "$out" \
+  && grep -q "\[PASS\] Build keychain: chatterbox-build.keychain-db unlocked over SSH (codesign verified)" <<< "$out" \
   && grep -q "\[PASS\] Shelby's Duo" <<< "$out" \
-  || fail "healthy --doctor (rc=$rc): $out"
-pass "--doctor passes cleanly when Studio toolchain, keychain, certs, ASC, and Duo are ready"
+  && grep -q "chatterbox-build.keychain-db" "$fixture/kc-unlock.log" \
+  || fail "healthy --doctor with build keychain (rc=$rc): $out"
+pass "--doctor passes cleanly with dedicated build signing keychain even when login keychain is locked"
 
 # 4. --sync=working mirrors dirty root + Core edits, preserves warm DerivedData, smart xcodegen
 echo 'let dirtyRoot = true' > "$local_repo/Chatterbox/Main.swift"

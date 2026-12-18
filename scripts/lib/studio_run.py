@@ -370,6 +370,18 @@ done
         self.proc = None
 
 
+def build_keychain_unlock_snippet() -> str:
+    """Unlock dedicated chatterbox-build.keychain-db over non-interactive SSH when configured."""
+    return """_cb_kc="$HOME/Library/Keychains/chatterbox-build.keychain-db"
+_cb_kp="$HOME/.config/chatterbox/build-keychain.pass"
+if [[ -f "$_cb_kc" && -f "$_cb_kp" ]]; then
+  _cb_pw=$(<"$_cb_kp")
+  security unlock-keychain -p "$_cb_pw" "$_cb_kc" 2>/dev/null || true
+  security list-keychains -d user -s "$_cb_kc" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
+  unset _cb_pw
+fi"""
+
+
 def build_remote_env_exports() -> str:
     """Build bash snippet that scrubs all CHATTERBOX_* vars and re-exports only safe selectors."""
     lines = [
@@ -385,6 +397,7 @@ def build_remote_env_exports() -> str:
         val = os.environ.get(key)
         if val is not None:
             lines.append(f"export {key}={shlex.quote(val)}")
+    lines.append(build_keychain_unlock_snippet())
     return "\n".join(lines)
 
 
@@ -820,9 +833,14 @@ def local_xcode_info() -> tuple[str, list[str]]:
     runtimes: list[str] = []
     r2 = subprocess.run(["xcrun", "simctl", "list", "runtimes"], text=True, capture_output=True)
     if r2.returncode == 0:
+        seen: set[str] = set()
         for line in r2.stdout.splitlines():
-            if line.strip().startswith("iOS "):
-                runtimes.append(line.strip().split(" - ")[0])
+            s = line.strip()
+            if s.startswith("iOS "):
+                label = s.split(" (")[0].split(" - ")[0].strip()
+                if label and label not in seen:
+                    seen.add(label)
+                    runtimes.append(label)
     return ver, runtimes
 
 
@@ -850,18 +868,46 @@ rt=$(xcrun simctl list runtimes 2>&1 || true)
 if printf '%s' "$rt" | grep -qi "license"; then
   echo "IOS_RUNTIMES=LICENSE_BLOCKED"
 else
-  echo "IOS_RUNTIMES=$(printf '%s\\n' "$rt" | grep -E '^iOS ' | sed 's/ - .*//' | paste -sd ';' -)"
+  echo "IOS_RUNTIMES=$(printf '%s\\n' "$rt" | grep -E '^iOS ' | sed -E 's/ \\(.*//; s/ - .*//' | awk '!seen[$0]++' | paste -sd ';' -)"
 fi
 for b in git rsync xcodegen ccache zstd; do
   echo "TOOL_$b=$(command -v "$b" 2>/dev/null || echo missing)"
 done
-kc_out=$(security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" 2>&1 || true)
-if printf '%s' "$kc_out" | grep -qi "not allowed\\|locked"; then
-  echo "KEYCHAIN=locked"
+_cb_kc="$HOME/Library/Keychains/chatterbox-build.keychain-db"
+_cb_kp="$HOME/.config/chatterbox/build-keychain.pass"
+if [[ -f "$_cb_kc" && -f "$_cb_kp" ]]; then
+  _cb_pw=$(<"$_cb_kp")
+  if security unlock-keychain -p "$_cb_pw" "$_cb_kc" 2>/dev/null; then
+    security list-keychains -d user -s "$_cb_kc" "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null || true
+    echo "KEYCHAIN=build_unlocked"
+  else
+    echo "KEYCHAIN=build_locked"
+  fi
+  unset _cb_pw
+  ids=$(security find-identity -v -p codesigning "$_cb_kc" 2>&1 || true)
+  _smoke_hash=$(printf '%s\\n' "$ids" | awk '/Apple Development:/ {{print $2; exit}}')
+  if [[ -n "$_smoke_hash" && -x /usr/bin/true ]]; then
+    _smoke_bin=$(mktemp "${{TMPDIR:-/tmp}}/cb-sign-smoke.XXXXXX")
+    cp /usr/bin/true "$_smoke_bin" 2>/dev/null || true
+    if codesign --force --sign "$_smoke_hash" "$_smoke_bin" >/dev/null 2>&1; then
+      echo "CODESIGN_SMOKE=ok"
+    else
+      echo "CODESIGN_SMOKE=fail"
+    fi
+    rm -f "$_smoke_bin"
+  else
+    echo "CODESIGN_SMOKE=skip"
+  fi
 else
-  echo "KEYCHAIN=unlocked"
+  kc_out=$(security show-keychain-info "$HOME/Library/Keychains/login.keychain-db" 2>&1 || true)
+  if printf '%s' "$kc_out" | grep -qi "not allowed\\|locked"; then
+    echo "KEYCHAIN=locked"
+  else
+    echo "KEYCHAIN=unlocked"
+  fi
+  ids=$(security find-identity -v -p codesigning 2>&1 || true)
+  echo "CODESIGN_SMOKE=skip"
 fi
-ids=$(security find-identity -v -p codesigning 2>&1 || true)
 echo "CERT_DEV=$(printf '%s\\n' "$ids" | grep -c 'Apple Development:' || true)"
 echo "CERT_TEAM=$(printf '%s\\n' "$ids" | grep -c '{TEAM_OU}' || true)"
 if [[ -f "$HOME/.appstoreconnect/config" ]]; then
@@ -974,12 +1020,22 @@ fi
             report("WARN", f"Tool {tool}", "missing (install via Homebrew on Mac Studio)")
 
     kc = info.get("KEYCHAIN", "locked")
+    smoke = info.get("CODESIGN_SMOKE", "skip")
     cert_dev = int(info.get("CERT_DEV", "0") or 0)
     cert_team = int(info.get("CERT_TEAM", "0") or 0)
-    if kc != "unlocked":
-        report("FAIL", "Login keychain", "Locked over non-interactive SSH — unlock on Mac Studio before signed builds")
-    else:
+    if kc == "build_unlocked":
+        if smoke == "fail":
+            report("FAIL", "Build keychain", "chatterbox-build.keychain-db unlocked, but headless codesign failed — re-run scripts/studio-setup-signing.sh on Mac Studio")
+        elif smoke == "ok":
+            report("PASS", "Build keychain", "chatterbox-build.keychain-db unlocked over SSH (codesign verified)")
+        else:
+            report("PASS", "Build keychain", "chatterbox-build.keychain-db unlocked over SSH")
+    elif kc == "build_locked":
+        report("FAIL", "Build keychain", "Failed to unlock chatterbox-build.keychain-db — re-run scripts/studio-setup-signing.sh on Mac Studio")
+    elif kc == "unlocked":
         report("PASS", "Login keychain", "unlocked")
+    else:
+        report("FAIL", "Signing keychain", "Locked over non-interactive SSH — run ~/Vibes/Chatterbox-builder/scripts/studio-setup-signing.sh in Mac Studio Terminal")
     if cert_team > 0 and cert_dev > 0:
         report("PASS", "Signing certs", f"Apple Development ({cert_dev}) + Team {TEAM_OU} ({cert_team})")
     elif cert_team > 0 or cert_dev > 0:
