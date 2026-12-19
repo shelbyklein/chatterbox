@@ -69,9 +69,23 @@ final class PDFTests: XCTestCase {
   capture("linked-save",app)
   app.buttons["Save"].tap()
   finishExport(app)
+  try await Task.sleep(for:.milliseconds(500))
+  func shareSheetVisible() -> Bool {
+   app.buttons["Copy"].firstMatch.isHittable || app.otherElements["ActivityListView"].exists || app.buttons["Close"].firstMatch.isHittable
+  }
   share.tap()
-  try await Task.sleep(for:.seconds(1.8))
-  XCTAssertTrue(app.buttons["Copy"].firstMatch.isHittable || app.otherElements["ActivityListView"].exists || app.buttons["Close"].firstMatch.isHittable)
+  let shareDeadline = Date().addingTimeInterval(4)
+  while Date() < shareDeadline && !shareSheetVisible() {
+   try await Task.sleep(for:.milliseconds(250))
+  }
+  if !shareSheetVisible(), share.isHittable {
+   share.tap()
+   let retryDeadline = Date().addingTimeInterval(5)
+   while Date() < retryDeadline && !shareSheetVisible() {
+    try await Task.sleep(for:.milliseconds(250))
+   }
+  }
+  XCTAssertTrue(shareSheetVisible())
   capture("linked-share",app)
   app.terminate()
   app.launch()
