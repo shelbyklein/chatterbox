@@ -72,6 +72,17 @@ final class ScrollTests: XCTestCase {
   }
   dragTowardEnd(app)
  }
+ // Scroll upward until `first` (the start of the latest reply) sits well below the viewport,
+ // then drag slightly downward so ↓ ("Jump to latest reply") appears with `first` still offscreen.
+ @MainActor func revealJumpAbove(_ app: XCUIApplication, above first: XCUIElement) {
+  let transcript = app.scrollViews["chatTranscript"]
+  let cutoff = composer(app).frame.minY + 180
+  for _ in 0..<12 {
+   if first.exists && first.frame.minY > cutoff { break }
+   transcript.swipeDown(velocity: .fast)
+  }
+  dragTowardEnd(app)
+ }
  @MainActor func dragTowardEnd(_ app: XCUIApplication) {
   let area = app.scrollViews["chatTranscript"].frame
   let origin = app.coordinate(withNormalizedOffset: .zero)
@@ -189,9 +200,10 @@ final class ScrollTests: XCTestCase {
   XCTAssertTrue(text(app,"End of this answer").isHittable)
   XCTAssertFalse(app.staticTexts["latest-response"].exists)
   capture("whole-answer",app)
-  revealJump(app)
+  revealJumpAbove(app, above: first)
   let jump = app.buttons["scroll-to-bottom"]
   XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertEqual(jump.label, "Jump to latest reply")
   jump.tap()
   try await Task.sleep(for: .milliseconds(400))
   assertJumpAtTop(app,first)
@@ -367,7 +379,7 @@ final class ScrollTests: XCTestCase {
   let first=text(app,"Start of the long reply")
   XCTAssertTrue(first.waitForExistence(timeout:8))
   let jump=app.buttons["scroll-to-bottom"]
-  revealJump(app)
+  revealJumpAbove(app, above: first)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
   XCTAssertEqual(jump.label,"Jump to latest reply")
   XCTAssertFalse(first.isHittable)
@@ -386,8 +398,9 @@ final class ScrollTests: XCTestCase {
   let app=openChat()
   let first=text(app,"Start of the long reply")
   let jump=app.buttons["scroll-to-bottom"]
-  revealJump(app)
+  revealJumpAbove(app, above: first)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
+  XCTAssertEqual(jump.label,"Jump to latest reply")
   // Keep the two taps together. Inspecting the whole accessibility tree can
   // take longer than the three-second timeout on a busy simulator.
   jump.tap()
@@ -403,16 +416,125 @@ final class ScrollTests: XCTestCase {
   try await control("reset")
   try await control("long")
   let app=openChat()
+  let first=text(app,"Start of the long reply")
   let transcript=app.scrollViews["chatTranscript"]
   let jump=app.buttons["scroll-to-bottom"]
-  revealJump(app)
+  revealJumpAbove(app, above: first)
   XCTAssertTrue(jump.waitForExistence(timeout:3))
+  XCTAssertEqual(jump.label,"Jump to latest reply")
   jump.tap()
   XCTAssertEqual(jump.label,"Scroll to bottom")
+  // Dragging further down into the long reply keeps the down arrow targeting the bottom
+  // (never jumping back up to the start of the reply).
   transcript.swipeUp()
+  XCTAssertEqual(jump.label,"Scroll to bottom")
+  try await Task.sleep(for:.milliseconds(600))
+  XCTAssertFalse(first.isHittable)
+  // Scrolling back above the latest reply resets the down arrow to Jump to latest reply.
+  revealJumpAbove(app, above: first)
+  XCTAssertTrue(jump.waitForExistence(timeout:3))
   XCTAssertEqual(jump.label,"Jump to latest reply")
-  try await Task.sleep(for:.seconds(1.2))
-  XCTAssertFalse(text(app,"Start of the long reply").isHittable)
+ }
+
+ /// Inside a long reply (already past its first line), scrolling down shows ⤓ (Scroll to bottom)
+ /// and a single tap jumps straight to the end rather than jumping upward to the reply's start.
+ @MainActor func testDownArrowInsideLongReplyJumpsStraightToBottom() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let first = text(app, "Start of the long reply")
+  let end = text(app, "End of the long reply")
+  XCTAssertTrue(end.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.2))
+  // Scroll up ~2 screens while staying inside the long reply (below its start).
+  revealJump(app)
+  XCTAssertFalse(first.isHittable, "Still inside the long reply, below its first line")
+  XCTAssertFalse(end.isHittable, "Scrolled away from the bottom")
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertEqual(jump.label, "Scroll to bottom", "Inside a long reply, down arrow goes straight to bottom")
+  capture("inside-long-reply-scroll-to-bottom", app)
+  jump.tap()
+  XCTAssertTrue(jump.waitForNonExistence(timeout: 3))
+  try await Task.sleep(for: .milliseconds(900))
+  XCTAssertTrue(end.isHittable, "Single tap reached the very bottom of the long reply")
+  XCTAssertFalse(first.isHittable)
+  capture("inside-long-reply-at-bottom", app)
+ }
+
+ /// Tapping ↓ once on a short reply adds tail padding so it sits at the top, and that spacer
+ /// clears cleanly when the button auto-hides after 3s or when the user drags instead of tapping ⤓.
+ @MainActor func testShortReplyJumpClearsSpacerAfterAutoHideAndDrag() async throws {
+  try await control("reset")
+  let app = openChat()
+  let answer = text(app, "Answer 30")
+  XCTAssertTrue(answer.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.2))
+  let transcript = app.scrollViews["chatTranscript"]
+  for _ in 0..<6 where !text(app, "Answer 27").exists { transcript.swipeDown(velocity: .fast) }
+  XCTAssertTrue(text(app, "Answer 27").waitForExistence(timeout: 6))
+  for _ in 0..<3 { transcript.swipeDown(velocity: .fast) }
+  dragTowardEnd(app)
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  XCTAssertEqual(jump.label, "Jump to latest reply")
+  jump.tap()
+  XCTAssertEqual(jump.label, "Scroll to bottom")
+  try await Task.sleep(for: .milliseconds(400))
+  assertJumpAtTop(app, answer)
+  capture("short-reply-top-with-spacer", app)
+  // Wait for 3s auto-hide without tapping ⤓: spacer must clear so no blank void remains.
+  XCTAssertTrue(jump.waitForNonExistence(timeout: 4.5))
+  try await Task.sleep(for: .milliseconds(500))
+  assertAtBottom(app, answer)
+  capture("short-reply-spacer-cleared-after-autohide", app)
+  // Repeat and drag manually right after Tap 1: spacer must also clear on drag.
+  for _ in 0..<4 { transcript.swipeDown(velocity: .fast) }
+  dragTowardEnd(app)
+  XCTAssertTrue(jump.waitForExistence(timeout: 3))
+  jump.tap()
+  try await Task.sleep(for: .milliseconds(400))
+  assertJumpAtTop(app, answer)
+  dragTowardEnd(app)
+  try await Task.sleep(for: .milliseconds(700))
+  assertAtBottom(app, answer)
+  capture("short-reply-spacer-cleared-after-drag", app)
+ }
+
+ /// Flinging downward and tapping ⤓ while still decelerating must reach the bottom and stay
+ /// hidden (never re-shown by a stale idle callback), even with a queued-draft tray present.
+ @MainActor func testTapDownArrowWhileDeceleratingStaysHiddenAtBottom() async throws {
+  try await control("reset")
+  try await control("long")
+  let app = openChat()
+  let first = text(app, "Start of the long reply")
+  let end = text(app, "End of the long reply")
+  XCTAssertTrue(end.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .seconds(1.2))
+  let transcript = app.scrollViews["chatTranscript"]
+  // Scroll up near the top of the long reply so a fast flick down still coasts above the bottom.
+  for _ in 0..<6 where !first.isHittable { transcript.swipeDown(velocity: .fast) }
+  // Fast flick downward, then immediately tap the scroll button while still decelerating.
+  let area = transcript.frame
+  let origin = app.coordinate(withNormalizedOffset: .zero)
+  let start = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + 340))
+  let dest = origin.withOffset(CGVector(dx: area.midX, dy: area.minY + 140))
+  start.press(forDuration: 0.02, thenDragTo: dest, withVelocity: .fast, thenHoldForDuration: 0)
+  let jump = app.buttons["scroll-to-bottom"]
+  XCTAssertTrue(jump.waitForExistence(timeout: 2))
+  jump.tap()
+  if jump.exists && jump.label == "Scroll to bottom" {
+   jump.tap()
+  }
+  XCTAssertTrue(jump.waitForNonExistence(timeout: 3))
+  try await Task.sleep(for: .seconds(1.2))
+  XCTAssertTrue(end.isHittable, "Reached the bottom after tapping during deceleration")
+  XCTAssertFalse(jump.exists, "Down arrow stayed hidden after landing at bottom")
+  // Rubber-banding downward while already at the exact bottom must not falsely show the down arrow.
+  dragTowardEnd(app)
+  try await Task.sleep(for: .milliseconds(500))
+  XCTAssertFalse(jump.exists, "At exact bottom with queued draft, down arrow stays hidden")
+  capture("decelerating-tap-stayed-hidden", app)
  }
 
  @MainActor func testArrowInsideLongStream() async throws {
