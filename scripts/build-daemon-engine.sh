@@ -25,7 +25,7 @@ manifest="$work_dir/files.txt"
 printf '%s\n' ChatterboxRuntime/RuntimeClient.swift >> "$manifest"
 printf '%s\n' \
   Chatterbox/Engine/CompanionServer.swift Chatterbox/Engine/BrowserHousekeeping.swift Chatterbox/Engine/ConnectorServer.swift Chatterbox/Engine/ConnectorTools.swift \
-  Chatterbox/Engine/DeskStore.swift Chatterbox/Engine/ProjectIssues.swift Chatterbox/Engine/CompanionDocuments.swift \
+  Chatterbox/Engine/ProjectIssues.swift Chatterbox/Engine/CompanionDocuments.swift \
   Chatterbox/Engine/CompanionMutationLedger.swift Chatterbox/Engine/NextSteps.swift \
   Chatterbox/Engine/MobilePush.swift Chatterbox/Engine/Pins.swift \
   Chatterbox/Support/HTTPFileTransfer.swift Shared/CompanionRetry.swift Shared/PlaceSuggestion.swift >> "$manifest"

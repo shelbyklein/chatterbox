@@ -96,7 +96,7 @@ mv -n "$imp/Library/Application Support/Chatterbox Studio Sync/Production" "$syn
 mkdir -p "$data/Host"
 mkdir -m 700 "$tools/bin"
 ln -s ../runtime/bin/python3.14 "$tools/bin/python3"
-for tool in desk issue work tell sidequest pc-errand snippet sidechat-tools; do
+for tool in agent issue work tell sidequest pc-errand snippet sidechat-tools; do
   [[ -x "$app/Contents/Resources/bin/$tool" ]]
   printf '%s\n' '#!/bin/sh' 'exec "$HOME/.local/share/chatterbox-tools/bin/python3" -I -B "/Applications/Chatterbox.app/Contents/Resources/bin/'"$tool"'" "$@"' > "$tools/bin/$tool"
   chmod 700 "$tools/bin/$tool"

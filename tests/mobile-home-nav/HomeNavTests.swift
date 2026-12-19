@@ -201,15 +201,12 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(box.value as? String, "Keep my draft")
  }
 
- @MainActor func testSwitchTabsFromHubAndDesk() async throws {
+ @MainActor func testSwitchTabsFromHub() async throws {
   try await fixture("reset")
   try await fixture("hub-spaces")
   let app = deskApp(directToDesk:false)
   app.launch()
-  let agents = app.buttons["agents-open-desk"]
-  XCTAssertTrue(agents.waitForExistence(timeout:18))
-  agents.tap()
-  XCTAssertTrue(app.buttons["desk-back-to-agents"].waitForExistence(timeout:8))
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:18))
   tab("Hubs",app).tap()
   let hub = app.buttons["hub-card-PlayCase"]
   XCTAssertTrue(hub.waitForExistence(timeout:8))
@@ -224,7 +221,7 @@ final class HomeNavTests: XCTestCase {
   let box = field("messageComposer",app)
   XCTAssertTrue(box.waitForExistence(timeout:8))
   deskTab(app).tap()
-  XCTAssertTrue(agents.waitForExistence(timeout:6), "Returning to Agents shows the list, not the Desk")
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:6), "Returning to Agents shows the list")
   tab("Hubs",app).tap()
   XCTAssertTrue(box.waitForNonExistence(timeout:4))
   XCTAssertTrue(app.staticTexts["Product Threads"].waitForExistence(timeout:6), "Stay in the current Hub and Space")
@@ -235,7 +232,7 @@ final class HomeNavTests: XCTestCase {
   try await fixture("reset")
   let app = deskApp(directToDesk:false)
   app.launch()
-  XCTAssertTrue(app.buttons["agents-open-desk"].waitForExistence(timeout:18))
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:18))
   tab("Chats",app).tap()
   let all = app.segmentedControls.buttons["All"].firstMatch
   XCTAssertTrue(all.waitForExistence(timeout:6))
@@ -319,11 +316,10 @@ final class HomeNavTests: XCTestCase {
   let app=chatterboxHome()
   // Keep the same selection so selection tint and neighboring badges stay fixed.
   app.buttons["Agents"].tap()
-  let desk=app.buttons["agents-open-desk"]
-  XCTAssertTrue(desk.waitForExistence(timeout:8))
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:8))
   try await Task.sleep(for:.seconds(1))
   // Duo exposes labels, not symbol names. Compare the rendered buttons directly.
-  let buttons=["Agents","Activity","Hubs","Chats"].map { app.buttons[$0] } + [desk]
+  let buttons=["Agents","Activity","Hubs","Chats"].map { app.buttons[$0] }
   // Compare the center of each glyph in grayscale. Animated glass and the
   // unread badge at the edge can change individual pixels on an idle bar.
   func glyph(_ button: XCUIElement) -> [UInt8] {
@@ -342,7 +338,7 @@ final class HomeNavTests: XCTestCase {
    return Double(delta)/1024
   }
   capture("mac-icons-default",app)
-  try await fixture("view-icons",body:["activity":"bolt","hubs":"square.grid.2x2","chats":"star","agents":"brain","desk":"checklist"])
+  try await fixture("view-icons",body:["activity":"bolt","hubs":"square.grid.2x2","chats":"star","agents":"brain"])
   for _ in 0..<16 {
    if difference(2) > 5 { break }
    try await Task.sleep(for:.milliseconds(400))
@@ -361,7 +357,6 @@ final class HomeNavTests: XCTestCase {
   for (i,button) in buttons.enumerated() {
    XCTAssertLessThan(difference(i),3,"Reset or unsupported icon: \(button.label)")
   }
-  XCTAssertTrue(desk.isHittable)
   capture("mac-icons-restored",app)
  }
  @MainActor func testGlobalThreadSearchHeaders() async throws {
@@ -392,8 +387,6 @@ final class HomeNavTests: XCTestCase {
    app.buttons["global-search-done"].tap()
    XCTAssertTrue(field.waitForNonExistence(timeout:5))
   }
-  app.buttons["agents-open-desk"].tap()
-  XCTAssertTrue(app.buttons["desk-back-to-agents"].waitForExistence(timeout:6))
   search.tap()
   XCTAssertTrue(field.waitForExistence(timeout:5))
   field.typeText("loose chat")
@@ -1616,151 +1609,26 @@ final class HomeNavTests: XCTestCase {
  }
  // MARK: The Desk (plans/front-desk.md, plans/desk-board.md)
 
- /// A fresh install opens on the Desk, the first tab: a board. On a phone, column tabs with
- /// counts (To do, Working, Review, Done; no Needs you column since 2026-12-08), opening on Working when
- /// something there waits on you; each tab shows its
- /// column's cards. Tapping a card opens its session.
- @MainActor func testDeskDraftReady() async throws {
-  try await fixture("reset")
-  try await fixture("draft-review")
-  let app=deskApp()
-  app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  deskColumn("ready",app)
-  let draft=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@ AND label CONTAINS %@", "desk-ready-", "Review jersey reply")).firstMatch
-  if deskPhone(app) { XCTAssertEqual(app.buttons["desk-tab-ready"].label, "Ready, 1") }
-  XCTAssertTrue(draft.waitForExistence(timeout:6))
-  XCTAssertTrue(draft.label.contains("Draft ready to review"),draft.label)
-  XCTAssertTrue(draft.label.contains("Re: Pan Am and Parapan Am Jerseys"),draft.label)
-  capture("desk-draft-review",app)
- }
 
- @MainActor func testDeskFirstTab() async throws {
-  try await fixture("reset")
-  let app=deskApp(directToDesk: false); app.launch()
-  let assistants=deskTab(app)
-  XCTAssertTrue(assistants.waitForExistence(timeout:20))
-  for name in ["Activity","Projects","Studios","Chats"] {
-   XCTAssertTrue(tab(name,app).exists, "\(name) is still a tab")
-   // Across the bar, or down it (a closed iPhone Duo's bar runs down the side).
-   let other=tab(name,app).frame
-   XCTAssertTrue(assistants.frame.minX < other.minX || (abs(assistants.frame.minX-other.minX) < 1 && assistants.frame.minY < other.minY), "Assistants comes before \(name)")
-  }
-  // No More tab: five tabs fit the bar; Desk opens from Assistants.
-  XCTAssertFalse(app.tabBars.buttons["More"].exists, "every tab fits the bar")
-  XCTAssertFalse(app.tabBars.buttons["All"].exists)
-  XCTAssertFalse(app.tabBars.buttons["Desk"].exists, "Desk opens from Assistants so all 5 tabs fit without More")
-  if app.tabBars.buttons["Assistants"].exists { XCTAssertTrue(assistants.isSelected, "a fresh install opens on Assistants") }
-  // Open the full Desk from the Assistants title bar's Desk button (no redundant Desk banner card).
-  XCTAssertFalse(app.buttons["assistants-desk-banner"].exists, "redundant Desk summary card removed from Assistants")
-  let openDesk=app.buttons["assistants-open-desk"]
-  XCTAssertTrue(openDesk.waitForExistence(timeout:10), "Assistants title bar has the Desk button")
-  openDesk.tap()
-  // Desk toolbar has Back to Assistants (Agent Browser, Automations, and old Assistants icon are not there).
-  XCTAssertTrue(app.buttons["desk-back-to-assistants"].waitForExistence(timeout:8), "Desk has Back to Assistants button")
-  XCTAssertFalse(app.buttons["desk-assistants"].exists, "old Desk Assistants button replaced by Back to Assistants")
-  XCTAssertFalse(app.buttons["desk-browser"].exists, "Agent Browser removed from Desk toolbar")
-  XCTAssertFalse(app.buttons["desk-automations"].exists, "Automations removed from Desk toolbar")
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:10), "what needs you shows first, leading Working")
-  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "every column, with its count, left to right; Working counts what needs you")
-  XCTAssertTrue(app.buttons[approve].exists && app.buttons["desk-allow-session-"+deskID("approval")].exists && app.buttons["desk-deny-"+deskID("approval")].exists, "an approval: Allow, Allow for Session and Deny in place")
-  XCTAssertTrue(app.buttons["desk-open-"+deskID("questions")].exists, "questions: Open")
-  XCTAssertFalse(app.buttons["desk-allow-"+deskID("questions")].exists)
-  XCTAssertTrue(app.staticTexts["Run wrangler deploy to publish the new cache rules?"].exists, "what it asks")
-  // The one approval card: where (place › session), then the exact command, before its buttons.
-  let command=app.buttons["desk-command-"+deskID("approval")]
-  XCTAssertTrue(command.exists && command.label.contains("wrangler deploy --env production"), "the exact command, on the Desk too: \(command.label)")
-  // Its scope as a colored tag above it (Shelby, 2026-12-08), then the session.
-  let sdhqTag=app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","In SDHQ")).firstMatch
-  XCTAssertTrue(sdhqTag.exists && app.staticTexts["Cache rules"].exists, "scope tag, then the session")
-  XCTAssertLessThanOrEqual(sdhqTag.frame.maxY, app.staticTexts["Cache rules"].frame.minY + 1, "the tag above the title")
-  XCTAssertLessThan(command.frame.maxY, app.buttons[approve].frame.minY, "the command above Allow")
-  XCTAssertLessThanOrEqual(app.buttons[approve].frame.minX, app.buttons["desk-allow-session-"+deskID("approval")].frame.minX, "Allow first")
-  capture("desk", app)
-  guard deskPhone(app) else { return }
-  XCTAssertTrue(app.buttons["desk-tab-working"].isSelected, "opens on Working, where something needs you")
-  XCTAssertFalse(app.buttons["desk-place-"+deskID("banner")].exists, "one column at a time")
-  // To do: requests with their proposed places.
-  app.buttons["desk-tab-todo"].tap()
-  XCTAssertTrue(app.buttons["desk-place-"+deskID("banner")].waitForExistence(timeout:5) && app.buttons["desk-tab-todo"].isSelected, "To do shows the requests")
-  XCTAssertEqual(app.buttons["desk-place-"+deskID("banner")].label, "Place: USA Archery", "the proposed Studio")
-  XCTAssertTrue(app.staticTexts["Camp graphics belong to USA Archery."].exists, "with its note")
-  XCTAssertEqual(app.buttons["desk-place-"+deskID("printer")].label, "Choose a place", "nothing proposed")
-  XCTAssertFalse(app.buttons[approve].exists, "and not Working's cards")
-  // Working: a card per session, with what it's doing.
-  app.buttons["desk-tab-working"].tap()
-  let galley=app.buttons["desk-working-"+deskID("Galley")]
-  XCTAssertTrue(galley.waitForExistence(timeout:5) && app.buttons["desk-working-"+deskID("Coach Archie")].exists, "Working: a card each")
-  XCTAssertTrue(app.buttons[approve].exists, "and what needs you, above them")
-  XCTAssertLessThan(app.buttons[approve].frame.minY, galley.frame.minY, "what needs you leads the column")
-  XCTAssertTrue(galley.label.contains("Editing Sources/Typography/Engine.swift"), "with what it's doing: \(galley.label)")
-  capture("desk-working", app)
-  // Review, and Done.
-  app.buttons["desk-tab-ready"].tap()
-  XCTAssertTrue(app.buttons["desk-complete-"+uuid("PlayCase Magnets")].waitForExistence(timeout:5) && app.buttons["desk-complete-"+uuid("Chatterbox")].exists, "Ready: Mark Complete on each")
-  // Cards are accordions: the title and buttons, then the rest on a tap of the title.
-  XCTAssertFalse(app.staticTexts["Finished the product photos for the store."].exists, "closed: no details yet")
-  capture("desk-ready-closed", app)
-  let magnetsTitle=app.buttons["desk-ready-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(magnetsTitle.waitForExistence(timeout:5)); magnetsTitle.tap()
-  XCTAssertTrue(app.staticTexts["Finished the product photos for the store."].waitForExistence(timeout:5), "opened: what it last said")
-  capture("desk-ready", app)
-  app.buttons["desk-tab-done"].tap()
-  XCTAssertTrue(app.buttons["desk-reopen-"+uuid("Crystal concept")].waitForExistence(timeout:5), "Done: Reopen")
-  // Tapping a card opens its session in its own tab, as a notification does.
-  app.buttons["desk-tab-working"].tap()
-  // The card's text isn't a button (a touch there is often a scroll starting); Open opens.
-  app.descendants(matching:.any)["desk-waiting-"+deskID("approval")].tap()
-  XCTAssertFalse(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:2), "tapping the text stays on the Desk")
-  app.buttons["desk-open-"+deskID("approval")].tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10), "Open opens the session")
-  capture("desk-opened-session", app)
-  deskTab(app).tap()
-  XCTAssertTrue(app.buttons["desk-tab-working"].waitForExistence(timeout:5) && app.buttons["desk-tab-working"].isSelected, "back on the Desk, the same column")
-  app.buttons["desk-tab-working"].tap()
-  XCTAssertTrue(galley.waitForExistence(timeout:5)); galley.tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is Galley."].waitForExistence(timeout:10), "a working card opens its session")
-  let stop=app.buttons["header-stop-turn"], globe=app.buttons["header-browser"], agent=app.buttons["chat-model-line"]
-  XCTAssertTrue(stop.waitForExistence(timeout:5), "a running session has Stop in its header")
-  if globe.exists, abs(globe.frame.midY - stop.frame.midY) < 20 {
-   XCTAssertGreaterThan(stop.frame.minX, globe.frame.maxX - 1, "Stop after the globe")
-  }
-  XCTAssertGreaterThan(agent.frame.minY,stop.frame.maxY)
-  capture("session-header-stop", app)
- }
  /// Agents is Tab 1 (primary pathway to the Desk), keeping the tab bar at five so Chats
  /// stays visible; Agent sessions never appear in Projects, Studios, or Chats.
  @MainActor func testAgentsTopLevelTab() async throws {
   try await fixture("reset")
   let app=deskApp(directToDesk: false); app.launch()
-  // Fresh launch lands on Agents, showing the scoped Agent card (with Desk button in the title bar).
+  // Fresh launch lands on Agents, showing the scoped Agent card.
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:20), "fresh launch opens Agents tab")
   XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Agent card shows its scope subtitle")
-  XCTAssertFalse(app.buttons["agents-desk-banner"].exists, "redundant Desk card removed from Agents")
-  XCTAssertTrue(app.buttons["agents-open-desk"].exists, "Desk button sits in the Agents title bar")
+  XCTAssertFalse(app.buttons["agents-open-desk"].exists, "Desk button is removed from Agents title bar")
   let searchBar=app.descendants(matching:.any).matching(identifier:"list-search-bar").firstMatch
   let card=app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH %@","agent-card-")).firstMatch
   XCTAssertTrue(searchBar.exists && card.exists, "search bar and agent card exist")
   XCTAssertEqual(searchBar.frame.minX, card.frame.minX, accuracy: 2, "search bar aligns with card left edge")
   XCTAssertEqual(searchBar.frame.maxX, card.frame.maxX, accuracy: 2, "search bar aligns with card right edge")
   capture("agents-tab", app)
-  // Per-Agent Desk button opens the Desk pre-filtered to that Agent's scope (USA Archery).
-  let scopeDeskBtn=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","agent-desk-")).firstMatch
-  XCTAssertTrue(scopeDeskBtn.exists, "Agent card has a Desk button")
-  scopeDeskBtn.tap()
-  let backBtn=app.buttons["desk-back-to-agents"]
-  XCTAssertTrue(backBtn.waitForExistence(timeout:8), "scoped Desk has Back to Agents button")
-  // Pre-filtered to USA Archery: USA Archery's To do card is shown, untagged printer request is filtered out.
-  if deskPhone(app) { app.buttons["desk-tab-todo"].tap() }
-  XCTAssertTrue(app.buttons["desk-place-"+deskID("banner")].waitForExistence(timeout:5), "USA Archery To do card appears in filtered Desk")
-  XCTAssertFalse(app.buttons["desk-place-"+deskID("printer")].exists, "other scopes are filtered out when opened from an Agent card")
-  capture("desk-filtered-from-agent", app)
-  backBtn.tap()
-  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:8), "Back returns to Agents")
-  // Not in Projects or Chats.
-  tab("Projects",app).tap()
+  // Not in Chatterbox or Chats.
+  tab("Chatterbox",app).tap()
   XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout:8))
-  XCTAssertFalse(app.staticTexts["USA Archery Agent"].exists, "Agent does not appear in Projects")
+  XCTAssertFalse(app.staticTexts["USA Archery Agent"].exists, "Agent does not appear in Chatterbox")
   tab("Chats",app).tap()
   XCTAssertTrue(app.staticTexts["Loose chat"].waitForExistence(timeout:8))
   XCTAssertFalse(app.staticTexts["USA Archery Agent"].exists, "Agent does not appear in Chats")
@@ -1783,67 +1651,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:8))
   app.staticTexts["USA Archery Agent"].tap()
   XCTAssertTrue(app.staticTexts["Hi! This is USA Archery Agent."].waitForExistence(timeout:10), "tapping an Agent opens its live chat")
- }
- /// Wide (an iPad, an open iPhone Duo): the columns side by side, a fixed width each, the
- /// board shown at Working when something there needs you; it scrolls sideways to the rest.
- @MainActor func testDeskBoardWide() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  guard !deskPhone(app) else {
-   XCTAssertFalse(app.staticTexts["desk-section-todo"].exists, "a phone: tabs, not columns side by side")
-   return
-  }
-  XCTAssertFalse(app.buttons["desk-tab-todo"].exists, "no tabs when wide")
-  let ids=["todo","working","ready","done"]
-  let headers=ids.map { deskHeader($0,app) }
-  XCTAssertTrue(headers.allSatisfy(\.exists), "four columns (On hold needs a newer service than the fixture's)")
-  XCTAssertFalse(deskHeader("needs-you",app).exists, "no Needs you column")
-  XCTAssertEqual(deskCounts(app), ["To do, 2","Working, 4","Review, 2","Done, 1"], "each with its count")
-  for (a,b) in zip(headers,headers.dropFirst()) {
-   XCTAssertLessThan(a.frame.maxX, b.frame.minX, "side by side, left to right")
-   XCTAssertEqual(a.frame.minY, b.frame.minY, accuracy:2, "in one row")
-  }
-  let width=app.windows.firstMatch.frame.width
-  let needs=deskHeader("working",app).frame
-  XCTAssertTrue(needs.minX >= 0 && needs.maxX <= width, "shown at Working (\(needs), \(width) wide)")
-  let approval=app.descendants(matching:.any)["desk-waiting-"+deskID("approval")], questions=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  XCTAssertEqual(approval.frame.minX, questions.frame.minX, accuracy:2, "what needs you, in Working")
-  XCTAssertGreaterThan(questions.frame.minY, approval.frame.maxY - 1, "one above the other")
-  XCTAssertTrue(approval.frame.minX >= needs.minX - 20 && approval.frame.maxX <= needs.minX + 340, "inside it")
-  capture("desk-board-wide", app)
-  // Sideways to To do, and to Done.
-  deskColumn("todo",app)
-  let banner=app.buttons["desk-place-"+deskID("banner")]
-  XCTAssertTrue(banner.isHittable, "To do's requests, scrolled to")
-  deskColumn("done",app)
-  XCTAssertTrue(app.buttons["desk-reopen-"+uuid("Crystal concept")].isHittable, "Done, scrolled to")
-  XCTAssertTrue(app.buttons["desk-complete-"+uuid("PlayCase Magnets")].exists, "Ready beside it")
-  capture("desk-board-wide-done", app)
-  // Turned sideways, more of the board fits.
-  XCUIDevice.shared.orientation = .landscapeLeft
-  try await Task.sleep(for:.seconds(1.5))
-  deskColumn("todo",app)
-  XCTAssertTrue(deskHeader("ready",app).frame.minX+320 <= app.windows.firstMatch.frame.width,
-                "landscape: To do, Working and Review all on screen")
-  XCUIDevice.shared.orientation = .portrait
- }
- /// Approve in place uses the session's approval call; Open opens a session with questions.
- @MainActor func testDeskApprove() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let button=app.buttons[approve]
-  XCTAssertTrue(button.waitForExistence(timeout:20)); button.tap()
-  XCTAssertTrue(button.waitForNonExistence(timeout:8), "approved, it leaves Working")
-  let calls=try await deskCalls()
-  XCTAssertEqual(calls.last?["action"] as? String, "decide")
-  XCTAssertEqual(calls.last?["decision"] as? String, "approved")
-  XCTAssertEqual(calls.last?["item"] as? String, deskID("approval").lowercased())
-  XCTAssertEqual(calls.last?["chat"] as? String, uuid("SDHQ").lowercased(), "through the session's approval endpoint")
-  XCTAssertEqual(deskCounts(app)[1], "Working, 3")
-  capture("desk-approved", app)
-  app.buttons["desk-open-"+deskID("questions")].tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is Tracker Trapper."].waitForExistence(timeout:10), "Open opens the session")
  }
  /// Scrolled to the end, nothing you'd tap sits under the floating tab bar: the Desk's last
  /// card's buttons and the session list's last row end above it.
@@ -1875,473 +1682,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertNotNil(last)
   if let last { XCTAssertLessThanOrEqual(last.frame.maxY, bar + 1, "the list's last row ends above the tab bar (\(last.identifier): \(last.frame.maxY) vs \(bar))") }
   capture("projects-scrolled-end", app)
- }
- /// Allow for Session on the Desk: the same call the session's card makes, with that decision.
- @MainActor func testDeskAllowForSession() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let button=app.buttons["desk-allow-session-"+deskID("approval")]
-  XCTAssertTrue(button.waitForExistence(timeout:20)); reveal(button, app); button.tap()
-  XCTAssertTrue(button.waitForNonExistence(timeout:8), "allowed for the session, it leaves Working")
-  let calls=try await deskCalls()
-  XCTAssertEqual(calls.last?["action"] as? String, "decide")
-  XCTAssertEqual(calls.last?["decision"] as? String, "approvedForSession", "the decision goes along")
-  XCTAssertEqual(calls.last?["item"] as? String, deskID("approval").lowercased())
- }
- /// Start There: its step shows the place, the model, the sessions already there doing the same
- /// work (a clear match chosen) and New session. The model follows the session chosen. Continue
- /// sends the request to that session; the Desk stays, with a note to open it.
- @MainActor func testDeskStartThere() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("todo",app)
-  let start=app.buttons["desk-start-"+deskID("banner")]
-  XCTAssertTrue(start.waitForExistence(timeout:5)); reveal(start, app); start.tap()
-  XCTAssertTrue(app.navigationBars["Start"].waitForExistence(timeout:5), "Start There opens its step, not a session")
-  let archie=app.buttons["desk-thread-"+deskID("Coach Archie")], other=app.buttons["desk-thread-963CA311-2496-5A83-9807-3AE28F7E5FB5"], fresh=app.buttons["desk-thread-new"]
-  XCTAssertTrue(archie.waitForExistence(timeout:8), "Continue in the session like it")
-  // The model first, under the place: the chosen session's own.
-  let modelRow=app.buttons["model-current"]
-  XCTAssertTrue(modelRow.waitForExistence(timeout:5), "the model shows when continuing too")
-  XCTAssertLessThan(modelRow.frame.maxY, archie.frame.minY, "under the place, above the sessions")
-  let own=expectation(for:NSPredicate(format:"label == %@","Model: Opus 5.5, Best for everyday, complex tasks"),evaluatedWith:modelRow)
-  await fulfillment(of:[own],timeout:5)
-  XCTAssertTrue(app.buttons["desk-start-effort"].exists, "and its effort, in one row")
-  let asked=try await newChatQueries().last
-  XCTAssertEqual(asked?["chat"]?.lowercased(), deskID("Coach Archie").lowercased(), "asked for as that session runs")
-  capture("phone-start-sheet", app)
-  // The sessions below it (the last may sit under the fold).
-  reveal(fresh, app)
-  XCTAssertTrue(other.exists && fresh.exists, "Continue in each session like it, and New session")
-  XCTAssertTrue(app.staticTexts["Continue in Coach Archie"].exists, "named")
-  XCTAssertLessThan(archie.frame.maxY, fresh.frame.minY, "Continue in first")
-  XCTAssertTrue(archie.isSelected && !fresh.isSelected, "the clear match is chosen")
-  let continueNote=app.staticTexts["desk-start-continue-note"]
-  reveal(continueNote, app)
-  XCTAssertTrue(continueNote.waitForExistence(timeout:5) && continueNote.label.contains("on its own model (Opus 5.5 · High)"), continueNote.label)
-  // Choosing another session: the model follows it.
-  other.tap()
-  try await Task.sleep(for:.milliseconds(800))
-  let followed=try await newChatQueries().last
-  XCTAssertEqual(followed?["chat"]?.lowercased(), "963CA311-2496-5A83-9807-3AE28F7E5FB5".lowercased(), "the model follows the session chosen")
-  XCTAssertTrue(continueNote.label.contains("GPT-6.1-Sol"), continueNote.label)
-  archie.tap()
-  let back=expectation(for:NSPredicate(format:"label CONTAINS %@","on its own model (Opus 5.5 · High)"),evaluatedWith:continueNote)
-  await fulfillment(of:[back],timeout:5)
-  revealUp(modelRow, app)
-  XCTAssertTrue(app.staticTexts["USA Archery"].exists && modelRow.label == "Model: Opus 5.5, Best for everyday, complex tasks", "in the place shown, back on its own model")
-  XCTAssertEqual(app.buttons["desk-start-confirm"].label, "Continue")
-  let threads=try await deskCalls().last { ($0["action"] as? String)=="threads" }
-  XCTAssertEqual(threads?["id"] as? String, deskID("banner").lowercased()); XCTAssertEqual((threads?["place"] as? String)?.lowercased(), uuid("studio").lowercased(), "asked in the place shown")
-  app.buttons["desk-start-confirm"].tap()
-  let note=startedNote(app)
-  XCTAssertTrue(note.waitForExistence(timeout:8), "the Desk notes it")
-  XCTAssertTrue(note.label.contains("Continued in Coach Archie"), note.label)
-  XCTAssertFalse(app.staticTexts["Hi! This is Coach Archie."].exists, "and nothing opens")
-  XCTAssertTrue(app.buttons["desk-place-"+deskID("printer")].exists, "the Desk stays")
-  capture("desk-started", app)
-  XCTAssertFalse(app.buttons["desk-start-"+deskID("banner")].exists, "started, it leaves To do")
-  let call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "start"); XCTAssertEqual(call?["id"] as? String, deskID("banner").lowercased())
-  let body=call?["body"] as? [String:Any]
-  XCTAssertEqual((body?["continueChat"] as? String)?.lowercased(), deskID("Coach Archie").lowercased(), "Continue sends the session")
-  XCTAssertNil(body?["place"], "where proposed"); XCTAssertNil(body?["model"], "and no model")
-  // Open, at the note's end, opens that session.
-  XCTAssertTrue(note.exists, "the note is still up")
-  note.coordinate(withNormalizedOffset:CGVector(dx:0.93,dy:0.5)).tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is Coach Archie."].waitForExistence(timeout:10), "Open opens it")
- }
- /// Continuing on another model: picked in the step, it stays when the choice changes, the
- /// footer says the session switches, and Continue sends the model with the session.
- @MainActor func testDeskContinuePicksModel() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("todo",app)
-  let start=app.buttons["desk-start-"+deskID("banner")]
-  XCTAssertTrue(start.waitForExistence(timeout:5)); reveal(start, app); start.tap()
-  let archie=app.buttons["desk-thread-"+deskID("Coach Archie")], fresh=app.buttons["desk-thread-new"]
-  XCTAssertTrue(archie.waitForExistence(timeout:8) && archie.isSelected, "continuing the clear match")
-  let modelRow=app.buttons["model-current"]
-  let own=expectation(for:NSPredicate(format:"label == %@","Model: Opus 5.5, Best for everyday, complex tasks"),evaluatedWith:modelRow)
-  await fulfillment(of:[own],timeout:5)
-  modelRow.tap()
-  XCTAssertTrue(modelItem("Sonnet 5",app).waitForExistence(timeout:5), "the menu lists the models")
-  modelItem("Sonnet 5",app).tap()
-  let picked=expectation(for:NSPredicate(format:"label == %@","Model: Sonnet 5, Efficient for routine tasks"),evaluatedWith:modelRow)
-  await fulfillment(of:[picked],timeout:5)
-  let query=try await newChatQueries().last
-  XCTAssertEqual(query?["chat"]?.lowercased(), deskID("Coach Archie").lowercased()); XCTAssertEqual(query?["model"], "sonnet", "as that session would run on it")
-  try await Task.sleep(for:.milliseconds(500))
-  capture("phone-start-model", app)
-  let continueNote=app.staticTexts["desk-start-continue-note"]
-  reveal(continueNote, app)
-  let switching=expectation(for:NSPredicate(format:"label CONTAINS %@","switching it to Sonnet 5 · High"),evaluatedWith:continueNote)
-  await fulfillment(of:[switching],timeout:5)
-  capture("phone-start-model-footer", app)
-  reveal(fresh, app); fresh.tap()
-  XCTAssertTrue(fresh.isSelected, "New session chosen")
-  try await Task.sleep(for:.milliseconds(800))
-  revealUp(modelRow, app)
-  XCTAssertEqual(modelRow.label, "Model: Sonnet 5, Efficient for routine tasks", "a model picked by hand stays when the choice changes")
-  reveal(archie, app); archie.tap()
-  reveal(continueNote, app)
-  XCTAssertTrue(continueNote.waitForExistence(timeout:5) && continueNote.label.contains("switching it to Sonnet 5"), continueNote.label)
-  app.buttons["desk-start-confirm"].tap()
-  let note=startedNote(app)
-  XCTAssertTrue(note.waitForExistence(timeout:8) && note.label.contains("Continued in Coach Archie"), note.label)
-  let body=(try await deskCalls().last)?["body"] as? [String:Any]
-  XCTAssertEqual((body?["continueChat"] as? String)?.lowercased(), deskID("Coach Archie").lowercased(), "Continue sends the session")
-  XCTAssertEqual(body?["agent"] as? String, "claude"); XCTAssertEqual(body?["model"] as? String, "sonnet", "and the model picked")
-  XCTAssertEqual(body?["effort"] as? String, "high", "at the effort shown")
- }
- /// A new session instead: its model, as compact as Session Settings' (one row, a menu);
- /// Start sends the agent and model picked, and runs it in the background.
- @MainActor func testDeskStartPicksModel() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("todo",app)
-  let start=app.buttons["desk-start-"+deskID("banner")]
-  XCTAssertTrue(start.waitForExistence(timeout:5)); reveal(start, app); start.tap()
-  let fresh=app.buttons["desk-thread-new"]
-  XCTAssertTrue(app.buttons["desk-thread-"+deskID("Coach Archie")].waitForExistence(timeout:8))
-  // New session sits under the model and the sessions like it: below the fold on a phone.
-  reveal(fresh, app)
-  XCTAssertTrue(fresh.exists); fresh.tap()
-  let modelRow=app.buttons["model-current"]
-  revealUp(modelRow, app)
-  XCTAssertTrue(modelRow.waitForExistence(timeout:5), "New session: its model")
-  XCTAssertEqual(modelRow.label, "Model: Opus 5.5, Best for everyday, complex tasks", "as a new session there would start")
-  XCTAssertEqual(app.buttons["desk-start-confirm"].label, "Start")
-  modelRow.tap()
-  XCTAssertTrue(modelItem("Sonnet 5",app).waitForExistence(timeout:5), "the menu lists the models")
-  modelItem("Sonnet 5",app).tap()
-  let picked=expectation(for:NSPredicate(format:"label == %@","Model: Sonnet 5, Efficient for routine tasks"),evaluatedWith:modelRow)
-  await fulfillment(of:[picked],timeout:5)
-  capture("desk-start-model", app)
-  app.buttons["desk-start-confirm"].tap()
-  let note=startedNote(app)
-  XCTAssertTrue(note.waitForExistence(timeout:8) && note.label.contains("Started in USA Archery"), "started in the background: \(note.label)")
-  XCTAssertFalse(app.staticTexts["Hi! This is Coach Archie."].exists, "nothing opens")
-  let body=(try await deskCalls().last)?["body"] as? [String:Any]
-  XCTAssertEqual(body?["agent"] as? String, "claude"); XCTAssertEqual(body?["model"] as? String, "sonnet", "the model picked")
-  XCTAssertNil(body?["continueChat"], "a new session")
- }
- /// The place chip lists every place with its detail line; Start then uses the one picked.
- @MainActor func testDeskChangePlace() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("todo",app)
-  let change=app.buttons["desk-place-"+deskID("banner")]
-  XCTAssertTrue(change.waitForExistence(timeout:5)); reveal(change, app); change.tap()
-  let geekify=app.buttons["desk-place-option-Geekify"]
-  XCTAssertTrue(geekify.waitForExistence(timeout:8), "the places")
-  XCTAssertTrue(app.staticTexts["3D-printed figures and crystal stands."].exists, "with what belongs there")
-  capture("desk-change-place", app)
-  let loose=app.buttons["desk-place-option-A session of its own"]
-  for _ in 0..<3 where !loose.exists { app.collectionViews.firstMatch.swipeUp() }
-  XCTAssertTrue(app.buttons["desk-place-option-Chatterbox"].exists && loose.exists, "projects and a loose session too")
-  capture("desk-change-place-all", app)
-  geekify.tap()
-  let chip=app.buttons["desk-place-"+deskID("banner")]
-  XCTAssertTrue(chip.waitForExistence(timeout:5)); XCTAssertEqual(chip.label, "Place: Geekify, changed")
-  app.buttons["desk-start-"+deskID("banner")].tap()
-  // The step shows the place picked; nothing like it there, so a new session.
-  XCTAssertTrue(app.buttons["desk-start-confirm"].waitForExistence(timeout:5) && app.staticTexts["Geekify"].exists, "the step shows the place picked")
-  XCTAssertTrue(app.buttons["model-current"].waitForExistence(timeout:5) && !app.buttons["desk-thread-new"].exists, "no sessions like it there: just the model")
-  app.buttons["desk-start-confirm"].tap()
-  XCTAssertTrue(startedNote(app).waitForExistence(timeout:8) && startedNote(app).label.contains("Started in Geekify"), "it starts in the place picked, in the background")
-  let call=try await deskCalls().last
-  let place=(call?["body"] as? [String:Any])?["place"] as? [String:Any]
-  XCTAssertEqual(place?["name"] as? String, "Geekify"); XCTAssertEqual(place?["kind"] as? String, "studio")
-  // Nothing proposed: Start asks for a place first, then opens its step there.
-  deskTab(app).tap()
-  let startPrinter=app.buttons["desk-start-"+deskID("printer")]
-  XCTAssertTrue(startPrinter.waitForExistence(timeout:5)); reveal(startPrinter, app)
-  XCTAssertFalse(app.buttons["desk-change-"+deskID("printer")].exists || app.buttons["desk-choose-"+deskID("printer")].exists, "no Change Place button: the chip does it")
-  startPrinter.tap()
-  XCTAssertTrue(app.buttons["desk-place-option-Chatterbox"].waitForExistence(timeout:8), "with no place, Start asks for one"); app.buttons["desk-place-option-Chatterbox"].tap()
-  XCTAssertTrue(app.buttons["desk-start-confirm"].waitForExistence(timeout:8), "then its step opens"); app.buttons["desk-start-confirm"].tap()
-  XCTAssertTrue(startedNote(app).waitForExistence(timeout:8) && startedNote(app).label.contains("Started in Chatterbox"), startedNote(app).label)
-  let second=((try await deskCalls().last)?["body"] as? [String:Any])?["place"] as? [String:Any]
-  XCTAssertEqual(second?["name"] as? String, "Chatterbox"); XCTAssertEqual(second?["kind"] as? String, "project")
- }
- /// Ignore takes a request off the Desk.
- @MainActor func testDeskIgnore() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("todo",app)
-  let ignore=app.buttons["desk-ignore-"+deskID("printer")]
-  XCTAssertTrue(ignore.waitForExistence(timeout:5)); reveal(ignore, app)
-  // The actions stay on one line: no button's word broken across two (Shelby, 2026-11-20).
-  let start=app.buttons["desk-start-"+deskID("printer")]
-  XCTAssertLessThan(start.frame.height, 48, "Start fits on one line")
-  XCTAssertEqual(start.frame.midY, ignore.frame.midY, accuracy: 4, "Start and Remove in one row")
-  capture("desk-card-actions", app)
-  ignore.tap()
-  XCTAssertTrue(app.buttons["desk-place-"+deskID("printer")].waitForNonExistence(timeout:8), "removed, it's gone")
-  XCTAssertTrue(app.buttons["desk-place-"+deskID("banner")].exists, "the other stays")
-  XCTAssertEqual(deskCounts(app)[0], "To do, 1", "the count goes down")
-  let call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "ignore"); XCTAssertEqual(call?["id"] as? String, deskID("printer").lowercased())
-  XCTAssertEqual(app.buttons["desk-ignore-"+deskID("banner")].label, "Remove")
-  // Swiped left, a To do card shows Remove; a tap takes it off too.
-  guard deskPhone(app) else { return }
-  let card=app.buttons["desk-place-"+deskID("banner")]
-  // From the line above the place chip, near the card's right edge, about halfway across.
-  let line=card.coordinate(withNormalizedOffset:CGVector(dx:0,dy:-0.6))
-  line.withOffset(CGVector(dx:290,dy:0))
-   .press(forDuration:0.05,thenDragTo:line.withOffset(CGVector(dx:120,dy:0)),withVelocity:.slow,thenHoldForDuration:0.1)
-  let remove=app.buttons["desk-swipe-remove-"+deskID("banner")]
-  XCTAssertTrue(remove.waitForExistence(timeout:5) && remove.isHittable, "swiping left shows Remove")
-  try await Task.sleep(for:.milliseconds(400))
-  remove.tap()
-  XCTAssertTrue(card.waitForNonExistence(timeout:8), "removed by swipe, it's gone")
-  let removed=try await deskCalls().last
-  XCTAssertEqual(removed?["id"] as? String, deskID("banner").lowercased())
- }
- /// The ask box (above the board) puts a request on the Desk, with the place the Desk proposes;
- /// a phone shows it in To do.
- @MainActor func testDeskAsk() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let ask=field("desk-ask",app)
-  XCTAssertTrue(ask.waitForExistence(timeout:20)); ask.tap(); ask.typeText("Order more magnet blanks")
-  let goalToggle=app.buttons["desk-ask-goal-toggle"]
-  XCTAssertTrue(goalToggle.waitForExistence(timeout:5), "Goal toggle in the Desk ask box")
-  goalToggle.tap()
-  let goalField=field("desk-ask-goal",app)
-  XCTAssertTrue(goalField.waitForExistence(timeout:5), "Combined goal field opens")
-  goalField.tap(); goalField.typeText("Restock 6mm blanks before Friday batch")
-  capture("desk-ask", app)
-  app.buttons["desk-ask-send"].tap()
-  deskColumn("todo",app)
-  let text=app.staticTexts["Order more magnet blanks"]
-  XCTAssertTrue(text.waitForExistence(timeout:8), "the request shows in To do")
-  let call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "add")
-  XCTAssertEqual((call?["body"] as? [String:Any])?["text"] as? String, "Order more magnet blanks")
-  XCTAssertEqual((call?["body"] as? [String:Any])?["goal"] as? String, "Restock 6mm blanks before Friday batch")
-  XCTAssertEqual((call?["body"] as? [String:Any])?["source"] as? String, "you")
-  XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label == %@","Goal: Restock 6mm blanks before Friday batch")).firstMatch.waitForExistence(timeout:5),
-                "the combined goal shows on the To do card")
-  let left=(ask.value as? String) ?? ""
-  XCTAssertTrue(left.isEmpty || left=="What needs doing?", "the box empties: \(left)")
-  let chip=app.buttons.matching(NSPredicate(format:"label == %@","Place: PlayCase Magnets")).firstMatch
-  reveal(chip, app)
-  XCTAssertTrue(chip.exists, "with its proposed place")
-  XCTAssertEqual(deskCounts(app)[0], "To do, 3")
-  capture("desk-asked", app)
- }
- /// Filtering the Desk by a Studio/project tag narrows every column and pre-tags new tasks added while filtered.
- @MainActor func testDeskTagFilter() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let allChip=app.buttons["desk-filter-all"]
-  XCTAssertTrue(allChip.waitForExistence(timeout:20), "tag filter bar shows All")
-  let usaChip=app.buttons["desk-filter-usa archery"]
-  XCTAssertTrue(usaChip.waitForExistence(timeout:5), "Studio tag chip shows")
-  capture("desk-tag-filter-all", app)
-  usaChip.tap()
-  deskColumn("todo", app)
-  XCTAssertEqual(deskCounts(app)[0], "To do, 1", "filtered to USA Archery: only its To do item shows")
-  let askPlace=app.buttons["desk-ask-place"]
-  XCTAssertTrue(askPlace.waitForExistence(timeout:5))
-  XCTAssertEqual(askPlace.label, "Tag: USA Archery", "ask box pre-tags to active filter")
-  capture("desk-tag-filter-usa", app)
-  let ask=field("desk-ask", app)
-  ask.tap(); ask.typeText("Keep Facebook ads review moving")
-  app.buttons["desk-ask-send"].tap()
-  XCTAssertTrue(app.staticTexts["Keep Facebook ads review moving"].waitForExistence(timeout:8))
-  let call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "add")
-  XCTAssertEqual((call?["body"] as? [String:Any])?["place"] as? String, "USA Archery")
-  XCTAssertEqual(deskCounts(app)[0], "To do, 2")
-  allChip.tap()
-  XCTAssertEqual(deskCounts(app)[0], "To do, 3", "clearing filter restores all To do items")
- }
- /// Nothing waiting: each empty column says so in one quiet line; a phone opens on To do.
- @MainActor func testDeskEmptyColumns() async throws {
-  try await fixture("reset"); try await fixture("desk-empty")
-  let app=deskApp(); app.launch()
-  let empty=app.staticTexts["desk-empty-todo"]
-  XCTAssertTrue(empty.waitForExistence(timeout:20)); XCTAssertEqual(empty.label, "Nothing waiting to start.")
-  XCTAssertEqual(deskCounts(app), ["To do, 0","Working, 2","Review, 0","Done, 0"])
-  if deskPhone(app) {
-   XCTAssertTrue(app.buttons["desk-tab-todo"].isSelected, "nothing needs you: opens on To do")
-   XCTAssertFalse(app.buttons["desk-tab-needs-you"].exists, "no Needs you tab")
-   app.buttons["desk-tab-ready"].tap()
-   XCTAssertEqual(app.staticTexts["desk-empty-ready"].label, "Nothing finished to mark complete.")
-   app.buttons["desk-tab-working"].tap()
-   XCTAssertTrue(app.buttons["desk-working-"+deskID("Galley")].waitForExistence(timeout:5) && !app.staticTexts["desk-empty-working"].exists, "Working has its cards")
-  } else {
-   XCTAssertTrue(app.staticTexts["desk-empty-ready"].exists && !app.staticTexts["desk-empty-working"].exists)
-  }
-  capture("desk-calm", app)
- }
- /// Swipe a card that needs you left: Silence shows, and tapping it takes the card off the Desk;
- /// the Mac is asked to silence it (its session still waits). Swiped all the way, it goes at once.
- @MainActor func testDeskSilence() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let card=app.descendants(matching:.any)["desk-waiting-"+deskID("approval")]
-  XCTAssertTrue(card.waitForExistence(timeout:20))
-  guard deskPhone(app) else { return }
-  // Named as the session lists name it: by its project, its own title under that.
-  XCTAssertTrue(app.descendants(matching:.any).matching(NSPredicate(format:"label == %@","In SDHQ")).firstMatch.exists && app.staticTexts["Cache rules"].exists,
-                "its project as the tag above, then the session's own title")
-  XCTAssertFalse(app.buttons["desk-silence-"+deskID("approval")].exists, "Silence stays hidden until swiped")
-  card.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
-   .press(forDuration:0.05,thenDragTo:card.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.5)),withVelocity:.slow,thenHoldForDuration:0.1)
-  let silence=app.buttons["desk-silence-"+deskID("approval")]
-  XCTAssertTrue(silence.waitForExistence(timeout:5) && silence.isHittable, "swiping left shows Silence")
-  XCTAssertTrue(card.exists, "and the card stays until it's tapped")
-  try await Task.sleep(for:.milliseconds(400))
-  capture("desk-silence-revealed", app)
-  silence.tap()
-  XCTAssertTrue(card.waitForNonExistence(timeout:8), "silenced, it leaves Working")
-  var calls=try await deskCalls()
-  XCTAssertEqual(calls.last?["action"] as? String, "silence")
-  let body=calls.last?["body"] as? [String:Any]
-  XCTAssertEqual((body?["id"] as? String)?.uppercased(), deskID("approval"))
-  XCTAssertEqual((body?["chatID"] as? String)?.uppercased(), uuid("SDHQ"))
-  XCTAssertEqual(body?["text"] as? String, "Run wrangler deploy to publish the new cache rules?")
-  XCTAssertEqual(deskCounts(app)[1], "Working, 3", "the count goes down")
-  // A few seconds to take it back, and a quiet "1 silenced" row at the foot of Working.
-  let undo=app.buttons["desk-undo-silence"]
-  XCTAssertTrue(undo.waitForExistence(timeout:5), "Undo after silencing")
-  XCTAssertTrue(app.buttons["desk-silenced-row"].waitForExistence(timeout:5) && app.buttons["desk-silenced-row"].label.contains("1 silenced"), "1 silenced, listed")
-  capture("desk-silenced", app)
-  undo.tap()
-  XCTAssertTrue(card.waitForExistence(timeout:8), "undone, it's back in Working")
-  calls=try await deskCalls()
-  XCTAssertEqual(calls.last?["action"] as? String, "unsilence")
-  XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("approval"))
-  XCTAssertEqual(deskCounts(app)[1], "Working, 4")
-  XCTAssertTrue(app.buttons["desk-silenced-row"].waitForNonExistence(timeout:5), "nothing silenced: no row")
-  // All the way across: it only shows Silence; nothing is silenced without a tap.
-  let questions=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  XCTAssertTrue(questions.waitForExistence(timeout:5))
-  questions.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5))
-   .press(forDuration:0.05,thenDragTo:questions.coordinate(withNormalizedOffset:CGVector(dx:-0.3,dy:0.5)),withVelocity:.default,thenHoldForDuration:0.05)
-  let revealed=app.buttons["desk-silence-"+deskID("questions")]
-  XCTAssertTrue(revealed.waitForExistence(timeout:5), "a full swipe shows Silence")
-  try await Task.sleep(for:.seconds(1.5))
-  XCTAssertTrue(questions.exists, "and the card stays until Silence is tapped")
-  let sentSoFar=try await deskCalls()
-  XCTAssertEqual(sentSoFar.filter { $0["action"] as? String == "silence" }.count, 1, "no silence was sent")
-  revealed.tap()
-  XCTAssertTrue(questions.waitForNonExistence(timeout:8), "tapped, it's silenced")
-  XCTAssertTrue(app.buttons["desk-tab-working"].isSelected, "the column stays where it was")
-  calls=try await deskCalls()
-  XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("questions"))
-  // The silenced list: Unsilence puts it back. (After the Undo notice goes: it floats over the
-  // foot of the column, where the row is.)
-  _ = app.buttons["desk-undo-silence"].waitForNonExistence(timeout:10)
-  let row=app.buttons["desk-silenced-row"]
-  XCTAssertTrue(row.waitForExistence(timeout:5)); reveal(row, app); row.tap()
-  let unsilence=app.buttons["desk-unsilence-"+deskID("questions")]
-  XCTAssertTrue(unsilence.waitForExistence(timeout:5), "the silenced list, each with Unsilence")
-  capture("desk-silenced-list", app)
-  unsilence.tap()
-  XCTAssertTrue(questions.waitForExistence(timeout:8), "unsilenced, it's back")
-  let lastCall=try await deskCalls().last
-  XCTAssertEqual(lastCall?["action"] as? String, "unsilence")
- }
- /// Long-press a card that needs you: Silence is in its menu too.
- @MainActor func testDeskSilenceMenu() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let card=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  XCTAssertTrue(card.waitForExistence(timeout:20)); card.press(forDuration:1.2)
-  let item=app.buttons["Silence"]
-  XCTAssertTrue(item.waitForExistence(timeout:5), "Silence in the card's menu")
-  item.tap()
-  XCTAssertTrue(card.waitForNonExistence(timeout:8), "silenced from the menu")
-  let calls=try await deskCalls()
-  XCTAssertEqual(calls.last?["action"] as? String, "silence")
-  XCTAssertEqual(((calls.last?["body"] as? [String:Any])?["id"] as? String)?.uppercased(), deskID("questions"))
-  XCTAssertTrue(app.descendants(matching:.any)["desk-waiting-"+deskID("approval")].exists, "the other stays")
- }
- /// Review: Mark Complete archives a session into Done (the Mac is asked);
- /// on a phone a card swiped left shows Complete, and swiped all the way completes at once.
- /// Reopen, in Done, brings one back.
- @MainActor func testDeskMarkComplete() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("ready",app)
-  let magnets=uuid("PlayCase Magnets"), chatterbox=uuid("Chatterbox"), crystal=uuid("Crystal concept")
-  let complete=app.buttons["desk-complete-"+magnets]
-  let readyOpen=app.buttons["desk-ready-open-"+magnets]
-  if complete.waitForExistence(timeout:8), readyOpen.exists {
-   // The session's own card replaced Open (Shelby, 2026-12-08): Complete sits below it, at the right.
-   XCTAssertGreaterThan(complete.frame.maxX, readyOpen.frame.maxX - 40, "Complete is a check at the right end of the card")
-   XCTAssertGreaterThan(complete.frame.minY, readyOpen.frame.maxY - 1, "below the session's card")
-   XCTAssertLessThan(complete.frame.width, 60, "just a check icon")
-  }
-  XCTAssertTrue(complete.waitForExistence(timeout:5)); complete.tap()
-  XCTAssertTrue(app.descendants(matching:.any)["desk-ready-"+magnets].waitForNonExistence(timeout:8), "completed, it leaves Ready")
-  var call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "complete"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), magnets)
-  XCTAssertEqual(deskCounts(app)[2], "Review, 1"); XCTAssertEqual(deskCounts(app)[3], "Done, 2", "and goes to Done")
-  let card=app.descendants(matching:.any)["desk-ready-"+chatterbox]
-  if deskPhone(app) {
-   // A partial swipe shows Complete; a full one completes.
-   card.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
-    .press(forDuration:0.05,thenDragTo:card.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.5)),withVelocity:.slow,thenHoldForDuration:0.1)
-   let swiped=app.buttons["desk-swipe-complete-"+chatterbox]
-   XCTAssertTrue(swiped.waitForExistence(timeout:5) && swiped.isHittable, "swiping left shows Complete")
-   try await Task.sleep(for:.milliseconds(400))
-   capture("desk-complete-revealed", app)
-   card.tap()
-   XCTAssertTrue(swiped.waitForNonExistence(timeout:5), "a tap closes it again")
-   card.coordinate(withNormalizedOffset:CGVector(dx:0.9,dy:0.5))
-    .press(forDuration:0.05,thenDragTo:card.coordinate(withNormalizedOffset:CGVector(dx:-0.3,dy:0.5)),withVelocity:.default,thenHoldForDuration:0.05)
-   XCTAssertTrue(card.waitForNonExistence(timeout:8), "a full swipe marks it complete")
-   XCTAssertTrue(app.staticTexts["desk-empty-ready"].waitForExistence(timeout:5), "nothing left in Ready, and it says so")
-   call=try await deskCalls().last
-   XCTAssertEqual(call?["action"] as? String, "complete"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), chatterbox)
-   XCTAssertEqual(deskCounts(app)[3], "Done, 3")
-  }
-  // Reopen, from Done.
-  deskColumn("done",app)
-  let reopen=app.buttons["desk-reopen-"+crystal]
-  XCTAssertTrue(reopen.waitForExistence(timeout:5) && app.buttons["desk-reopen-"+magnets].exists, "Done lists what was completed")
-  capture("desk-done", app)
-  reopen.tap()
-  XCTAssertTrue(reopen.waitForNonExistence(timeout:8), "reopened, it leaves Done")
-  call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "reopen"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), crystal)
-  // Dismiss a single Done card, then clear the rest.
-  let dismissBtn=app.buttons["desk-dismiss-"+magnets]
-  XCTAssertTrue(dismissBtn.waitForExistence(timeout:5), "Done card has a Dismiss button")
-  dismissBtn.tap()
-  XCTAssertTrue(dismissBtn.waitForNonExistence(timeout:8), "dismissed, it leaves Done")
-  call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "dismiss-done"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), magnets)
-  let clearDone=app.buttons["desk-clear-done"]
-  if clearDone.waitForExistence(timeout:3) {
-   clearDone.tap()
-   XCTAssertTrue(app.staticTexts["desk-empty-done"].waitForExistence(timeout:8), "Clear Done empties the Done column")
-   call=try await deskCalls().last
-   XCTAssertEqual(call?["action"] as? String, "clear-done")
-  }
- }
- /// Long-press a ready card: Open, Mark Complete and Silence (off the board, not archived).
- @MainActor func testDeskReadySilence() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); deskColumn("ready",app)
-  let card=app.descendants(matching:.any)["desk-ready-"+uuid("Chatterbox")]
-  XCTAssertTrue(card.waitForExistence(timeout:5)); card.press(forDuration:1.2)
-  XCTAssertTrue(app.buttons["Mark Complete"].waitForExistence(timeout:5) && app.buttons["Open"].exists, "the card's menu")
-  app.buttons["Silence"].tap()
-  XCTAssertTrue(card.waitForNonExistence(timeout:8), "silenced, it leaves Ready")
-  let call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "silence")
-  let body=call?["body"] as? [String:Any]
-  XCTAssertEqual((body?["id"] as? String)?.uppercased(), uuid("Chatterbox")); XCTAssertEqual((body?["chatID"] as? String)?.uppercased(), uuid("Chatterbox"))
-  XCTAssertEqual(body?["text"] as? String, "Shipped the Next Steps plugin and the new message box.")
-  XCTAssertEqual(deskCounts(app)[3], "Done, 1", "not completed")
  }
  // MARK: Automations (MobileAutomations.swift)
 
@@ -2398,53 +1738,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(allCalls.last?["action"] as? String, "prepare", "opening a session does not start a review")
   capture("general-reporting-session", app)
  }
- /// From the Desk: a routine's editor; changed instructions saved (only what changed), a day
- /// switched off, then Save and Run Now: the run's session opens.
- @MainActor func testAutomationEditAndRunFromDesk() async throws {
-  try await fixture("reset")
-  let app=deskApp(); app.launch()
-  let open=app.buttons["desk-automations"]
-  XCTAssertTrue(open.waitForExistence(timeout:20), "Automations on the Desk"); open.tap()
-  let morning=app.buttons["automation-"+automationID("morning")]
-  XCTAssertTrue(morning.waitForExistence(timeout:8)); morning.tap()
-  let run=app.buttons["automation-run"]
-  XCTAssertTrue(run.waitForExistence(timeout:5), "the editor, with Run Now")
-  XCTAssertEqual(run.label, "Run Now")
-  XCTAssertEqual(field("automation-title",app).value as? String, "Morning priorities")
-  let instructions=field("automation-instructions",app)
-  XCTAssertEqual(instructions.value as? String, "Read ClickUp and Outlook, then list today's priorities.")
-  XCTAssertFalse(app.buttons["automation-save"].isEnabled, "nothing to save yet")
-  XCTAssertTrue(app.buttons["automation-report-session"].exists, "general routine exposes its own reporting session")
-  capture("automation-detail", app)
-  // Instructions: Save sends only them.
-  instructions.tap(); instructions.typeText(" Include Slack.")
-  // The General destination section makes the form taller; dismiss the keyboard and reveal the run control.
-  revealUp(run, app)
-  XCTAssertEqual(run.label, "Save and Run Now")
-  app.buttons["automation-save"].tap()
-  var calls = try await automationCalls(atLeast:1)
-  let body = calls.first?["body"] as? [String:Any]
-  XCTAssertEqual(calls.first?["action"] as? String, "edit")
-  XCTAssertEqual(body.map { Array($0.keys) }, ["instructions"], "only what changed")
-  XCTAssertTrue((body?["instructions"] as? String)?.contains("Include Slack.") == true, "the new instructions")
-  await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"label == %@","Run Now"), object:run)], timeout:5)
-  XCTAssertFalse(app.buttons["automation-save"].isEnabled, "saved: nothing left to save")
-  capture("automation-saved", app)
-  // Sunday off, then Save and Run Now: the run's session opens.
-  let sunday=app.buttons["automation-day-1"]
-  for _ in 0..<6 where !(sunday.exists && sunday.isHittable) { app.swipeUp() }
-  XCTAssertEqual(sunday.value as? String, "On"); sunday.tap()
-  XCTAssertEqual(sunday.value as? String, "Off")
-  XCTAssertTrue(activity("Every day but Sunday at 8:30",app).exists, "the schedule says so")
-  capture("automation-days", app)
-  revealUp(run, app)
-  XCTAssertEqual(run.label, "Save and Run Now"); run.tap()
-  XCTAssertTrue(app.staticTexts["Hi! This is Morning run."].waitForExistence(timeout:10), "Run Now opens the run's session")
-  capture("automation-run-session", app)
-  calls = try await automationCalls(atLeast:3)
-  XCTAssertEqual((calls[1]["body"] as? [String:Any])?["days"] as? [Int], [2,3,4,5,6,7], "saved first: Sunday off")
-  XCTAssertEqual(calls[2]["action"] as? String, "run", "then run")
- }
  /// Scrolls a form back up until the element is on screen (one scrolled away has no frame to test).
  @MainActor func revealUp(_ element:XCUIElement,_ app:XCUIApplication) {
   for _ in 0..<6 {
@@ -2466,181 +1759,6 @@ final class HomeNavTests: XCTestCase {
    try await Task.sleep(for:.milliseconds(200))
   }
   XCTFail("expected \(count) automation calls"); return []
- }
- /// Tasks (plans/work-threads.md): Working, Ready and Done are tasks by their thread; Needs you
- /// marks threads that aren't tasks, with Make this a task; a To do card links a thread (one
- /// carrying a task asks first, then sends replace); a task card's menu unlinks.
- @MainActor func testDeskOnHold() async throws {
-  try await fixture("reset"); try await fixture("desk-hold")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  // Open on a held card takes it off hold and opens its session (Shelby, 2026-11-23): then back to the Desk.
-  func resumeHeld(_ id:String) {
-   app.buttons["desk-resume-"+id].tap()
-   if field("messageComposer",app).waitForExistence(timeout:4) {
-    let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
-    back.tap(); deskTab(app).tap()
-   }
-  }
-  func select(_ id:String) {
-   let button=app.buttons["desk-tab-"+id]
-   for _ in 0..<4 where !button.isHittable {
-    let visible=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","desk-tab-")).allElementsBoundByIndex.first { $0.isHittable }
-    guard let visible else { XCTFail("Desk tabs are missing"); return }
-    let window=app.windows.firstMatch, left=["todo","working","on-hold"].contains(id)
-    let origin=window.coordinate(withNormalizedOffset:.zero)
-    origin.withOffset(CGVector(dx:window.frame.width*(left ? 0.25 : 0.8),dy:visible.frame.midY))
-     .press(forDuration:0.05,thenDragTo:origin.withOffset(CGVector(dx:window.frame.width*(left ? 0.8 : 0.25),dy:visible.frame.midY)),withVelocity:.slow,thenHoldForDuration:0.2)
-   }
-   XCTAssertTrue(button.isHittable); button.tap()
-  }
-  func putOnHold(_ element:XCUIElement) {
-   XCTAssertTrue(element.waitForExistence(timeout:8)); element.press(forDuration:1)
-   let hold=app.buttons["Put on hold"]
-   XCTAssertTrue(hold.waitForExistence(timeout:5)); hold.tap()
-  }
-  func held(_ id:String) -> XCUIElement { app.descendants(matching:.any).matching(identifier:"desk-held-"+id).firstMatch }
-  let reviewTask="F08C3C80-D01C-51C1-9DB6-BF82C0C3FCE9", questionTask="A55713B5-FB36-53B1-8C16-B2EE04F19893"
-  select("ready")
-  let ready=app.descendants(matching:.any)["desk-ready-"+uuid("PlayCase Magnets")]
-  putOnHold(ready)
-  XCTAssertTrue(held(reviewTask).waitForExistence(timeout:8))
-  XCTAssertTrue(app.buttons["desk-tab-on-hold"].isSelected)
-  XCTAssertGreaterThanOrEqual(app.buttons["desk-tab-on-hold"].frame.width,54,"six states stay readable")
-  XCTAssertTrue(app.buttons["desk-tab-todo"].isHittable,"normal text keeps the first state within reach")
-  XCTAssertFalse(ready.exists,"the task is only in On hold")
-  capture("desk-on-hold-review",app)
-  // Open on a held card: off hold, and into its conversation (Shelby, 2026-11-23).
-  XCTAssertFalse(held(reviewTask).buttons["Resume"].exists, "one button, Open, not Resume and Open")
-  // The session's own card is that button now (Shelby, 2026-12-08).
-  let heldSession=app.buttons["desk-resume-"+reviewTask]
-  XCTAssertTrue(heldSession.waitForExistence(timeout:5), "the held task's session as its card")
-  heldSession.tap()
-  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10),"Open opens the prepared conversation")
-  let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
-  XCTAssertTrue(back.waitForExistence(timeout:5)); back.tap(); deskTab(app).tap()
-  select("ready")
-  XCTAssertTrue(ready.waitForExistence(timeout:8),"and takes it off hold, back to Review")
-  putOnHold(ready)
-  XCTAssertTrue(held(reviewTask).waitForExistence(timeout:8))
-  app.terminate(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20)); select("on-hold")
-  XCTAssertTrue(held(reviewTask).waitForExistence(timeout:8),"hold survives reconnect and app relaunch")
-  resumeHeld(reviewTask)
-  XCTAssertTrue(ready.waitForExistence(timeout:8),"Resume restores Review rather than restarting preparation")
-  XCTAssertTrue(app.buttons["desk-tab-ready"].isSelected)
-  // The Review card's own On Hold button (waiting on someone's reply), without the long-press menu.
-  let cardHold=app.buttons["desk-ready-hold-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(cardHold.waitForExistence(timeout:5),"a Review card shows On Hold")
-  capture("desk-review-hold-button",app)
-  cardHold.tap()
-  // It asks why: waiting for someone's response, or just on hold.
-  XCTAssertTrue(app.buttons["Waiting for response"].waitForExistence(timeout:5) && app.buttons["On hold"].exists, "Hold asks why")
-  app.buttons["Waiting for response"].tap()
-  XCTAssertTrue(held(reviewTask).waitForExistence(timeout:8),"its On Hold button moves it to On hold")
-  // The held card is closed (its title, marked as waiting): open it for the label.
-  let heldTitle=app.buttons["desk-held-toggle-"+reviewTask]
-  XCTAssertTrue(heldTitle.waitForExistence(timeout:5) && heldTitle.label.hasPrefix("Waiting for response: "), heldTitle.label)
-  heldTitle.tap()
-  let heldLabel=app.staticTexts["desk-held-label-"+reviewTask].firstMatch
-  XCTAssertTrue(heldLabel.waitForExistence(timeout:5) && heldLabel.label=="Waiting for response", "the card says it's waiting for a response: \(heldLabel.label)")
-  capture("desk-waiting-for-response",app)
-  let waitingCall=try await deskCalls().last { $0["action"] as? String == "hold" }
-  XCTAssertEqual(waitingCall?["reason"] as? String,"response","the Mac is told why")
-  resumeHeld(reviewTask)
-  XCTAssertTrue(ready.waitForExistence(timeout:8))
-  // Errors keep the original task, and do not falsely switch its lane.
-  try await fixture("fail",body:["value":true]); putOnHold(ready)
-  XCTAssertTrue(app.alerts["Couldn't update the Desk"].waitForExistence(timeout:5)); app.alerts.buttons["OK"].tap()
-  XCTAssertTrue(ready.exists); try await fixture("fail",body:["value":false])
-  select("todo")
-  putOnHold(app.staticTexts["Make a banner for the fall archery camp"])
-  XCTAssertTrue(held(deskID("banner")).waitForExistence(timeout:8)); capture("desk-on-hold-todo",app)
-  resumeHeld(deskID("banner"))
-  XCTAssertTrue(app.buttons["desk-start-"+deskID("banner")].waitForExistence(timeout:8),"unstarted task returns to To do")
-  select("working")
-  let question=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  putOnHold(question)
-  XCTAssertTrue(held(questionTask).waitForExistence(timeout:8))
-  resumeHeld(questionTask)
-  XCTAssertTrue(question.waitForExistence(timeout:8),"idle question returns to Working")
-  let calls=try await deskCalls()
-  // Four by long-press, one by the Review card's On Hold button, each resumed (one by Open).
-  XCTAssertEqual(calls.filter { $0["action"] as? String == "hold" }.count,5)
-  XCTAssertEqual(calls.filter { $0["action"] as? String == "resume" }.count,5)
-  XCTAssertFalse(calls.contains { ["start","complete","writeBack"].contains($0["action"] as? String ?? "") })
- }
- /// Show on the Desk: a session without a task gets the switch in its ⋯ menu; on, the Mac is
- /// asked to follow it (its questions then show in Needs you); off again, to unfollow it.
- @MainActor func testShowOnDesk() async throws {
-  try await fixture("reset"); try await fixture("tasks")
-  let app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); tab("Chats",app).tap()
-  let loose=app.buttons["chat-"+uuid("Loose chat")]
-  // Below the fold on a phone (nested sidequests add rows above it).
-  for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable { app.swipeUp() }
-  XCTAssertTrue(loose.waitForExistence(timeout:10)); loose.tap()
-  XCTAssertTrue(app.buttons["Session Menu"].waitForExistence(timeout:5)); app.buttons["Session Menu"].tap()
-  let toggle=app.descendants(matching:.any)["menu-show-on-desk"]
-  XCTAssertTrue(toggle.waitForExistence(timeout:5), "a session without a task: Show on the Desk")
-  capture("phone-show-on-desk-menu",app)
-  toggle.tap()
-  var follows: [[String:Any]] = []
-  for _ in 0..<20 { follows=try await deskCalls().filter { $0["action"] as? String == "follow" }; if !follows.isEmpty { break }; try await Task.sleep(for:.milliseconds(250)) }
-  XCTAssertEqual(((follows.last?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), uuid("Loose chat"), "the Mac is asked to follow it")
-  app.buttons["Session Menu"].tap()
-  XCTAssertTrue(toggle.waitForExistence(timeout:5)); toggle.tap()
-  var unfollows: [[String:Any]] = []
-  for _ in 0..<20 { unfollows=try await deskCalls().filter { $0["action"] as? String == "unfollow" }; if !unfollows.isEmpty { break }; try await Task.sleep(for:.milliseconds(250)) }
-  XCTAssertFalse(unfollows.isEmpty, "switched off: the Mac is asked to unfollow it")
- }
- @MainActor func testDeskTasks() async throws {
-  try await fixture("reset"); try await fixture("tasks")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  let sdhq=app.buttons["desk-make-task-"+uuid("SDHQ")], tracker=app.buttons["desk-make-task-1D6B8917-B3EC-5A50-ADB6-5CE3526C15EA"]
-  XCTAssertTrue(sdhq.waitForExistence(timeout:5) && tracker.exists, "threads that aren't tasks say so, with Make this a task")
-  XCTAssertTrue(app.staticTexts["Not a task"].exists)
-  capture("phone-board-tasks", app)
-  reveal(sdhq, app); sdhq.tap()
-  XCTAssertTrue(sdhq.waitForNonExistence(timeout:8), "made a task, the card carries it")
-  var call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "makeTask"); XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), uuid("SDHQ"))
-  // Working: tasks by their thread, each with its task.
-  deskColumn("working",app)
-  XCTAssertTrue(app.buttons["desk-working-"+deskID("Galley")].waitForExistence(timeout:5), "Working: the task's thread")
-  XCTAssertTrue(app.staticTexts["Finish the typography engine"].exists, "with its task")
-  capture("phone-board-working-tasks", app)
-  // Link a thread, from a To do card: the place's threads; one carrying a task asks first.
-  deskColumn("todo",app)
-  let link=app.buttons["desk-link-"+deskID("banner")]
-  XCTAssertTrue(link.waitForExistence(timeout:5), "a To do card with a place: Link"); reveal(link, app); link.tap()
-  let archie=app.buttons["desk-link-thread-"+deskID("Coach Archie")]
-  XCTAssertTrue(archie.waitForExistence(timeout:8) && app.buttons["desk-link-thread-963CA311-2496-5A83-9807-3AE28F7E5FB5"].exists, "every thread in USA Archery")
-  XCTAssertTrue(app.staticTexts["Best match · Has a task: Coach jacket mockups · Working now"].exists, "Coach Archie says it carries a task")
-  let all=try await deskCalls().last { ($0["action"] as? String)=="threads" }
-  XCTAssertEqual(all?["all"] as? Bool, true, "asked for every thread")
-  capture("phone-link-thread", app)
-  archie.tap()
-  XCTAssertTrue(app.alerts["Link anyway?"].waitForExistence(timeout:5), "a thread carrying a task asks first")
-  let linkedYet=try await deskCalls().contains { ($0["action"] as? String)=="link" }
-  XCTAssertFalse(linkedYet, "nothing sent yet")
-  app.alerts["Link anyway?"].buttons["Link Anyway"].tap()
-  XCTAssertTrue(link.waitForNonExistence(timeout:8), "linked, it leaves To do")
-  call=try await deskCalls().last { ($0["action"] as? String)=="link" }
-  XCTAssertEqual(call?["id"] as? String, deskID("banner").lowercased())
-  XCTAssertEqual(((call?["body"] as? [String:Any])?["chatID"] as? String)?.uppercased(), deskID("Coach Archie"))
-  XCTAssertEqual((call?["body"] as? [String:Any])?["replace"] as? Bool, true, "Link Anyway sends replace")
-  // Unlink, from a Ready card's menu: back to To do.
-  deskColumn("ready",app)
-  let ready=app.descendants(matching:.any)["desk-ready-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(ready.waitForExistence(timeout:5)); ready.press(forDuration:1.2)
-  XCTAssertTrue(app.buttons["Unlink Task"].waitForExistence(timeout:5), "a task card's menu: Unlink Task"); app.buttons["Unlink Task"].tap()
-  XCTAssertTrue(ready.waitForNonExistence(timeout:8), "unlinked, it leaves Ready")
-  call=try await deskCalls().last
-  XCTAssertEqual(call?["action"] as? String, "unlink")
  }
  /// Projects page: a front thread's work threads sit inside its card as rows, three until Show
  /// more (a working one and one that needs you always among them), not as project cards of their
@@ -3099,52 +2217,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual((response as? HTTPURLResponse)?.statusCode,200)
   return try JSONSerialization.jsonObject(with:data)
  }
- /// The always-on Desk's status line (plans/always-on-desk.md): what it watches, when it last
- /// looked, today's changes and the next digest; a source's problem in orange.
- @MainActor func testDeskWatchLine() async throws {
-  try await fixture("reset"); try await fixture("desk-watch", body: ["problem": true])
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
-  app.launchArguments += ["-mobileChatListPage", "desk", "-deskIntroduced", "YES"]
-  app.launch()
-  let line=app.descendants(matching:.any)["desk-watch"]
-  XCTAssertTrue(line.waitForExistence(timeout:15), "the Desk shows what it's watching")
-  XCTAssertTrue(line.label.contains("Watching ClickUp · Outlook") && line.label.contains("3 changes today") && line.label.contains("digest"), line.label)
-  XCTAssertTrue(line.label.contains("Outlook: Add your usarchery.org account to Apple Mail"), "a source's problem shows")
-  XCTAssertGreaterThan(line.frame.minY, field("desk-ask",app).frame.maxY - 1, "under the ask box")
-  capture("desk-watch-line", app)
- }
- @MainActor func testDeskSourceCheck() async throws {
-  try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
-  app.launchArguments += ["-mobileChatListPage", "desk", "-deskIntroduced", "YES"]
-  app.launch()
-  let ask=field("desk-ask",app)
-  let button=app.buttons["desk-check-sources"]
-  XCTAssertTrue(button.waitForExistence(timeout:15) && ask.exists)
-  XCTAssertGreaterThan(button.frame.minX, ask.frame.maxX - 1, "update button sits to the right of the ask box")
-  XCTAssertEqual(button.frame.midY, ask.frame.midY, accuracy: 6, "update button shares a row with the ask box")
-  button.tap()
-  await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"isEnabled == false"), object:button)], timeout:10)
-  XCTAssertFalse(app.buttons["desk-source-check-open"].exists, "checking does not create a report detour")
-  XCTAssertFalse(app.staticTexts["desk-source-check-status"].exists, "no summary line below the ask box")
-  let checks=try await deskCalls().filter { $0["action"] as? String == "checkSources" }
-  XCTAssertEqual(checks.count, 1)
-  capture("desk-source-check",app)
-  try await fixture("desk-source-result")
-  await fulfillment(of:[XCTNSPredicateExpectation(predicate:NSPredicate(format:"isEnabled == true"), object:button)], timeout:10)
-  XCTAssertFalse(app.staticTexts["desk-source-check-status"].exists, "summary stays hidden after check completes")
-  app.buttons["desk-tab-todo"].tap()
-  XCTAssertTrue(app.staticTexts["Prepare the spring camp poster"].waitForExistence(timeout:10), "the individual request is on the Desk")
-  XCTAssertFalse(app.buttons["desk-source-check-open"].exists)
-  capture("desk-check-complete",app)
-  try await fixture("desk-source-result",body:["partial":true])
-  try await Task.sleep(for:.seconds(5))
-  XCTAssertFalse(app.staticTexts["desk-source-check-status"].exists, "partial check summary stays hidden")
-  XCTAssertTrue(button.isEnabled)
-  capture("desk-check-incomplete",app)
- }
  /// Browsing pages never repeat the Activity destination, in either list or card mode.
  @MainActor func testActivityOnlyInItsTab() async throws {
   try await fixture("reset")
@@ -3245,8 +2317,6 @@ final class HomeNavTests: XCTestCase {
    let posters=activity("Working: NTC posters · USA Archery \u{203A} Events",app)
    XCTAssertTrue(guide.waitForExistence(timeout:8))
    XCTAssertTrue(posters.waitForExistence(timeout:8))
-   XCTAssertTrue((guide.value as? String ?? "").contains("Desk: Needs you"))
-   XCTAssertTrue((posters.value as? String ?? "").contains("Desk: Working"))
    XCTAssertFalse(app.descendants(matching:.any)["activity-family-"+uuid("USA Archery Agent")].exists)
    capture(cards ? "space-work-cards" : "space-work-list",app)
   }
@@ -4278,17 +3348,12 @@ final class HomeNavTests: XCTestCase {
   if !done.exists { app.swipeDown() }
   XCTAssertTrue(done.waitForExistence(timeout:4))
   done.tap()
-  let desk = app.buttons["new-chat-desk"]
-  XCTAssertTrue(desk.waitForExistence(timeout:5) && !desk.isSelected)
-  desk.tap()
-  XCTAssertTrue(desk.isSelected)
   let name=app.textFields["new-chat-name"]
   reveal(name,app)
   name.tap()
   name.typeText("Logo ideas\n")
   let start=app.buttons["new-chat-start"]
   for _ in 0..<3 where !start.isHittable { app.swipeDown() }
-  capture("phone-new-chat-desk",app)
   start.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
   let created=try await fixture("created",method:"GET") as! [[String:Any]]
@@ -4297,7 +3362,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual((created.last?["settings"] as? [String:Any])?["mode"] as? String,"fullAccess")
   XCTAssertEqual((created.last?["settings"] as? [String:Any])?["model"] as? String,"gpt-6.1-sol")
   XCTAssertEqual(created.last?["title"] as? String,"Logo ideas")
-  XCTAssertEqual(created.last?["desk"] as? Bool,true)
+  XCTAssertNil(created.last?["desk"])
   XCTAssertEqual((created.last?["studio"] as? String)?.lowercased(),uuid("studio").lowercased())
   XCTAssertNil((created.last?["settings"] as? [String:Any])?["openModel"])
   let sent=try await fixture("sent",method:"GET") as! [String:[String]]
@@ -4907,60 +3972,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(meter.waitForExistence(timeout: 5), "cleared Gemini session keeps the media meter")
   XCTAssertTrue(meter.label.contains("0 / 24 MB"), "clearing media resets usage to 0 / 24 MB in the same thread: \(meter.label)")
   capture("gemini-media-cleared", geminiApp)
- }
-
- /// Long-pressing a thread card with a Desk card in Activity or Projects offers "Go to Desk",
- /// which jumps to the Desk on that thread's column and highlights the matching card.
- @MainActor func testActivityGoToDeskHighlightsCard() async throws {
-  try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
-  app.launchArguments = ["-deskIntroduced", "YES", "-mobileChatListPage", "activity", "-mobileChatListCards", "YES"]
-  app.launch()
-  XCTAssertTrue(tab("Activity", app).waitForExistence(timeout: 15))
-  // 1. Thread without a Desk card (Loose chat) must NOT show "Go to Desk".
-  let loose = app.descendants(matching: .any)["activity-pinned-" + uuid("Loose chat")].firstMatch
-  for _ in 0..<3 where !loose.exists || !loose.isHittable { app.swipeUp() }
-  XCTAssertTrue(loose.waitForExistence(timeout: 8), "Loose chat appears in Activity Pinned")
-  loose.press(forDuration: 1.0)
-  XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 5))
-  XCTAssertFalse(app.buttons["Go to Desk"].exists, "Threads without a Desk card omit Go to Desk")
-  app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.08)).tap()
-
-  // 2. Activity card with a Working Desk card (Galley) shows "Go to Desk" and jumps to Working + highlights it.
-  let galley = activity("Working: Galley", app)
-  for _ in 0..<3 where !galley.exists || !galley.isHittable { app.swipeDown() }
-  XCTAssertTrue(galley.waitForExistence(timeout: 8), "Galley card appears in Activity Working")
-  galley.press(forDuration: 1.0)
-  let goToDesk = app.buttons["Go to Desk"]
-  XCTAssertTrue(goToDesk.waitForExistence(timeout: 5), "Activity card with Desk card shows Go to Desk action")
-  capture("activity-go-to-desk-menu", app)
-  goToDesk.tap()
-  if deskPhone(app) {
-   let workingTab = app.buttons["desk-tab-working"]
-   XCTAssertTrue(workingTab.waitForExistence(timeout: 8), "Go to Desk opens the Desk view")
-   XCTAssertTrue(workingTab.isSelected, "Go to Desk selects the Working column for Galley")
-  }
-  let highlight = app.descendants(matching: .any)["desk-highlighted-card"].firstMatch
-  XCTAssertTrue(highlight.waitForExistence(timeout: 5), "Target Desk card is highlighted after jumping from Activity")
-  capture("desk-card-highlighted-working", app)
-  XCTAssertTrue(app.staticTexts["Galley"].waitForExistence(timeout: 5))
-
-  // 3. Chatterbox tab card with a Ready Desk card jumps straight to Ready + highlights it.
-  tab("Chatterbox", app).tap()
-  let chatterboxCard = app.buttons["chat-" + uuid("Chatterbox")]
-  XCTAssertTrue(chatterboxCard.waitForExistence(timeout: 8), "Chatterbox card appears on the Chatterbox tab")
-  chatterboxCard.press(forDuration: 1.0)
-  XCTAssertTrue(goToDesk.waitForExistence(timeout: 5), "Chatterbox card with Ready Desk card shows Go to Desk")
-  goToDesk.tap()
-  if deskPhone(app) {
-   let readyTab = app.buttons["desk-tab-ready"]
-   XCTAssertTrue(readyTab.waitForExistence(timeout: 8), "Go to Desk opens Desk from Chatterbox tab")
-   XCTAssertTrue(readyTab.isSelected, "Go to Desk switches to the Ready column for Chatterbox")
-  }
-  XCTAssertTrue(highlight.waitForExistence(timeout: 5), "Ready Desk card is highlighted")
-  capture("desk-card-highlighted-ready", app)
-  XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout: 5))
  }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)

@@ -34,7 +34,7 @@ import Foundation
         merged.display(in:defaults)
         precondition(defaults.string(forKey:"readerQueuedColor")=="teal")
         print("PASS color migration, merging, reset, filtering, stale replies and old Macs")
-        let selection = ["hubs":"square.grid.2x2","desk":"checklist"]
+        let selection = ["hubs":"square.grid.2x2","agents":"person.2"]
         let cache = MobileTranscriptCache()
         cache.saveList(.init(revision: 2, groups: [], viewIcons: selection))
         MobileTranscriptCache.flush()

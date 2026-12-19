@@ -1,0 +1,133 @@
+#!/usr/bin/python3 -I
+"""Hub Agent self-service CLI: inspect/request scopes and update this Agent's avatar.
+
+  agent scope list [--json]
+                    list this Agent's current scopes and available Hubs, Studios, and Projects
+  agent scope add PLACE [--reason TEXT]
+                    request adding a Hub, Studio, or Project to this Agent's scopes (shows Shelby an Allow/Deny card)
+  agent scope remove PLACE [--reason TEXT]
+                    request removing a Hub, Studio, or Project from this Agent's scopes (shows Shelby an Allow/Deny card)
+  agent avatar IMAGE | agent avatar --restore
+                    update or undo this Agent's profile picture from its main Agent chat
+"""
+import argparse, base64, json, os, socket, sys, uuid
+
+DATA = os.environ.get("CHATTERBOX_DATA_DIR") or os.path.expanduser("~/Library/Application Support/Chatterbox")
+
+
+def fail(message):
+    print(f"agent: {message}", file=sys.stderr)
+    sys.exit(1)
+
+
+class Service:
+    def __init__(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(30)
+        try:
+            self.sock.connect(os.path.join(DATA, "daemon.sock"))
+        except OSError:
+            fail("Chatterbox's background service isn't running.")
+        self.file = self.sock.makefile("rwb")
+        self.request("hello", {"role": "agent"})
+
+    def request(self, operation, body):
+        rid = str(uuid.uuid4())
+        self.file.write((json.dumps({"version": 1, "id": rid, "operation": operation, "body": body}) + "\n").encode())
+        self.file.flush()
+        while True:
+            line = self.file.readline()
+            if not line:
+                fail("the background service closed the connection.")
+            reply = json.loads(line)
+            if reply.get("id") == rid:
+                if reply.get("error"):
+                    fail(reply["error"])
+                return reply.get("result")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="agent", description="Hub Agent self-service CLI (scopes and avatar).")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    scope_cmd = commands.add_parser("scope", help="inspect this Agent's scopes or request adding/removing one")
+    scope_sub = scope_cmd.add_subparsers(dest="scope_action", required=True)
+    scope_list = scope_sub.add_parser("list", help="list current scopes and available Hubs, Studios, and Projects")
+    scope_list.add_argument("--json", action="store_true", help="output raw JSON")
+    scope_add = scope_sub.add_parser("add", help="request adding a Hub, Studio, or Project (requires Shelby's Allow)")
+    scope_add.add_argument("place", help="Hub, Studio, or Project name")
+    scope_add.add_argument("--reason", help="why this scope should be added")
+    scope_rm = scope_sub.add_parser("remove", help="request removing a Hub, Studio, or Project (requires Shelby's Allow)")
+    scope_rm.add_argument("place", help="Hub, Studio, or Project name")
+    scope_rm.add_argument("--reason", help="why this scope should be removed")
+
+    avatar = commands.add_parser("avatar", help="use a user-selected image as this Agent's own picture")
+    choice = avatar.add_mutually_exclusive_group(required=True)
+    choice.add_argument("image", nargs="?", help="path to image file")
+    choice.add_argument("--restore", action="store_true", help="undo the latest avatar change while the service is running")
+
+    args = parser.parse_args()
+    service = Service()
+    chat_id = os.environ.get("CHATTERBOX_CHAT_ID")
+    agent_id = os.environ.get("CHATTERBOX_AGENT_ID") or os.environ.get("CHATTERBOX_ASSISTANT_ID")
+
+    if args.command == "avatar":
+        key = os.environ.get("CHATTERBOX_AVATAR_KEY")
+        if not (chat_id and agent_id and key):
+            fail("Run this from your main Agent chat. Restart the thread if it predates the avatar update.")
+        body = {
+            "action": "restoreOwnAvatar" if args.restore else "setOwnAvatar",
+            "chatID": chat_id,
+            "agentID": agent_id,
+            "avatarKey": key,
+        }
+        if not args.restore:
+            try:
+                with open(os.path.expanduser(args.image), "rb") as image:
+                    data = image.read(16 * 1024 * 1024 + 1)
+            except OSError as error:
+                fail(str(error))
+            if not data or len(data) > 16 * 1024 * 1024:
+                fail("Choose a nonempty image up to 16 MB.")
+            body["data"] = base64.b64encode(data).decode("ascii")
+        result = service.request("agents", body)
+        if not result or not result.get("ok"):
+            fail("The service did not confirm the profile picture change.")
+        print(result["message"])
+    elif args.command == "scope":
+        if not agent_id:
+            fail("`agent scope` can only be run by a Hub Agent session (CHATTERBOX_AGENT_ID is unset).")
+        if args.scope_action == "list":
+            res = service.request("agents", {"action": "agentScopes", "agentID": agent_id}) or {}
+            if args.json:
+                print(json.dumps(res, indent=2, ensure_ascii=False))
+                return
+            name = res.get("agentName") or "Agent"
+            if res.get("isGeneral"):
+                print(f"{name} scopes: General (all scopes)")
+            else:
+                cur = res.get("scopes") or []
+                print(f"{name} scopes:")
+                for idx, s in enumerate(cur):
+                    tag = " (primary)" if idx == 0 and len(cur) > 1 else ""
+                    print(f"- {s.get('kind')}: {s.get('label')}{tag}")
+            avail = res.get("available") or []
+            if avail:
+                print("\nAvailable Hubs, Studios & Projects:")
+                for a in avail:
+                    print(f"- {a.get('kind')}: {a.get('label')}")
+        else:
+            body = {
+                "action": "requestScopeChange",
+                "agentID": agent_id,
+                "operation": args.scope_action,
+                "place": args.place,
+            }
+            if args.reason and args.reason.strip():
+                body["reason"] = args.reason.strip()
+            res = service.request("agents", body) or {}
+            print(res.get("message") or f"Requested approval from Shelby to {args.scope_action} {args.place}.")
+
+
+if __name__ == "__main__":
+    main()

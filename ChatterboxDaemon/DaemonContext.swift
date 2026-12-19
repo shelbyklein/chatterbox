@@ -158,10 +158,6 @@ typealias AppModel=DaemonContext
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { session.setTitle(name) }
         try runtime.flush()
-        if body["desk"]?.bool == true {
-            do { _ = try DeskStore.shared.makeTask(.init(chatID: session.id, follow: true, goal: body["goal"]?.string)) }
-            catch { RuntimeHooks.note("Studio thread created but Desk task failed: \(error.localizedDescription)") }
-        }
         return session
     }
 
@@ -188,21 +184,15 @@ typealias AppModel=DaemonContext
     func newAutomationRun(_ automation:ProjectAutomation,of project:ChatSession,manual:Bool) throws ->ChatSession {
         // One thread per automation (Shelby, November 24): each run continues the last one's
         // thread, so it keeps what it learned and the chat doesn't fill with run sidequests.
-        let deskAgent=automation.agentID.flatMap(DeskStore.shared.agent(id:))
+        let hubAgent=automation.agentID.flatMap(AgentStore.shared.agent(id:))
         let title="Automation \u{00B7} "+automation.title
         if let last=sessions.filter({$0.record.sidechatOf==project.id && $0.record.automationID != nil && $0.record.title==title})
             .max(by:{$0.record.updatedAt<$1.record.updatedAt}), !last.isRunning, !last.isWaitingOnYou {
-            let fresh=ChatSession.automationRunRecord(automation,of:project,number:1,manual:manual,agent:deskAgent)
-            var task=ProjectAutomations.message(for:automation,manual:manual,agent:deskAgent)
-            if automation.deskSourceCheck == true {
-                task+="\n\nFor this check, submit the manifest with `desk ingest FILE --chat \(last.id.uuidString)`. This is the check's run ID, not a task or source ID."
-                RuntimeHooks.clearSourceCheck(last.id)
-            }
+            let fresh=ChatSession.automationRunRecord(automation,of:project,number:1,manual:manual,agent:hubAgent)
+            let task=ProjectAutomations.message(for:automation,manual:manual,agent:hubAgent)
             last.ensureHistory()
             last.record.automationID=automation.id
             last.record.agentID=fresh.agentID
-            last.record.deskSourceCheck=fresh.deskSourceCheck
-            last.record.deskSourceCheckIncludeNew=fresh.deskSourceCheckIncludeNew
             last.record.sidequestTask=task
             last.record.sidequestReturned=nil
             if last.record.archivedAt != nil {last.setArchived(false)}
@@ -210,7 +200,7 @@ typealias AppModel=DaemonContext
             return last
         }
         let number=sessions.filter{$0.record.sidechatOf==project.id}.count+1
-        let quest=try runtime.insert(ChatSession.automationRunRecord(automation,of:project,number:number,manual:manual,agent:deskAgent))
+        let quest=try runtime.insert(ChatSession.automationRunRecord(automation,of:project,number:number,manual:manual,agent:hubAgent))
         quest.startAutomationRun(automation,from:project)
         return quest
     }

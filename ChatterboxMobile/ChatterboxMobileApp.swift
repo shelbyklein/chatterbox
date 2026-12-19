@@ -313,56 +313,35 @@ private struct SessionWindowSizeProbe: UIViewRepresentable {
     }
 }
 
-/// The home's bottom tabs: Agents first (gateway to the Desk), then Activity, Projects,
-/// Studios and Chats. A phone's bar holds five (iOS puts the rest behind More, inside a second
-/// navigation bar) and an iPad mini's scrolls the sixth out of sight, so the bar keeps to five
-/// everywhere. The Desk opens from the Agents tab (either full Desk or filtered to an Agent).
+/// The home's bottom tabs: Agents first, then Activity, Hubs, Chats, and Chatterbox.
+/// A phone's bar holds five (iOS puts the rest behind More, inside a second navigation bar)
+/// and an iPad mini's scrolls the sixth out of sight, so the bar keeps to five everywhere.
 struct ChatterboxTabs: View {
     typealias Page = ChatListView.Page
-    /// The Agents tab (hosts Agents and the Desk inside Tab 1).
+    /// The Agents tab (Tab 1).
     static let agents = Page.agents.rawValue
-    /// Legacy identifiers kept for migration and `-mobileChatListPage desk` test launches.
-    static let desk = "desk"
+    /// Legacy identifiers kept for migration.
     static let legacyAssistants = "assistants"
     @Environment(MobileStore.self) private var store
-    @Environment(\.horizontalSizeClass) private var sizeClass
     /// A fresh install opens on Agents; afterwards, on the tab last used.
     @AppStorage("mobileChatListPage") private var tab = ChatterboxTabs.agents
     /// Chats or All, on the Chats tab.
     @AppStorage("mobileChatsScope") private var chatsScope = Page.chats.rawValue
-    /// Desk opens from the Agents tab (via the title button or an Agent card).
-    @State private var showingDesk = false
     @State private var screenshotDestination: (id: UUID, ownerKey: String)?
-    /// Optional scope filter when opening the Desk from a specific Agent card.
-    @State private var deskFilter: Companion.DeskTagFilter = .all
     private let pages: [Page] = [.activity, .hubs, .chats, .projects]
     /// Resolve removed or migrated destinations before TabView resets an unknown selection.
     private var selectedTab: String {
         if tab == "pinned" { return Page.activity.rawValue }
         if tab == "studios" { return Page.hubs.rawValue }
-        if tab == Self.desk || tab == Self.legacyAssistants { return Self.agents }
+        if tab == "desk" || tab == Self.legacyAssistants { return Self.agents }
         return tab
     }
 
     var body: some View {
         TabView(selection: Binding(get: { selectedTab }, set: { next in
-            if next == Self.agents, showingDesk { showingDesk = false }
             tab = next
         })) {
-            Group {
-                if showingDesk && sizeClass != .regular {
-                    let deskStore = store.hosts?.deskHost ?? store
-                    MobileDeskView(initialFilter: deskFilter, onBack: { showingDesk = false })
-                        .environment(deskStore)
-                } else {
-                    ChatListView(fixedPage: .agents, isSelected: selectedTab == Self.agents && !(showingDesk && sizeClass != .regular),
-                                 onOpenDesk: { filter in
-                                     deskFilter = filter
-                                     showingDesk = true
-                                 },
-                                 initialDeskFilter: deskFilter)
-                }
-            }
+            ChatListView(fixedPage: .agents, isSelected: selectedTab == Self.agents)
             .environment(\.railTab, Self.agents)
             .tabItem { Label("Agents", systemImage: store.viewIcon(.agents)).environment(\.symbolVariants, .none) }
             .badge(agentsTabBadge)
@@ -420,16 +399,8 @@ struct ChatterboxTabs: View {
             Button("OK", role: .cancel) {}
         } message: { Text(store.feedbackProblem ?? "") }
         .onAppear(perform: settleTab)
-        // "Go to Desk" from a thread card menu: open the Desk unfiltered so MobileDeskView can
-        // jump to the card's column, scroll to it, and highlight it.
-        .onChange(of: store.activeDeskReveal, initial: true) { _, request in
-            guard request != nil else { return }
-            deskFilter = .all
-            tab = Self.agents
-            showingDesk = true
-        }
-        // A tapped notification, or a session opened from the Desk, opens in the tab its chat
-        // lives in; that tab's list opens it (ChatListView). Also at launch, from a notification.
+        // A tapped notification opens in the tab its chat lives in; that tab's list opens it
+        // (ChatListView). Also at launch, from a notification.
         .onChange(of: store.pendingChat, initial: true) { _, id in
             guard let id else { return }
             Task {
@@ -454,10 +425,9 @@ struct ChatterboxTabs: View {
                 let group = targetStore.chatList?.groups.first { $0.chats.contains { $0.id == id } }
                 let isAgent = group?.kind == .agents
                     || group?.chats.first(where: { $0.id == id })?.agentID != nil
-                    || targetStore.latestDesk?.agents?.contains(where: { $0.sessionID == id }) == true
+                    || targetStore.latestAgents?.agents.contains(where: { $0.sessionID == id }) == true
                 if tab == Page.activity.rawValue || ((!isAgent || (store.hosts?.paired.count ?? 0) > 1) && tab == Page.chats.rawValue && ((store.hosts?.paired.count ?? 0) > 1 || chatsScope == Page.all.rawValue)) { return }
                 if isAgent {
-                    showingDesk = false
                     tab = Self.agents
                 } else {
                     let page = Page.home(for: group?.kind)
@@ -468,37 +438,25 @@ struct ChatterboxTabs: View {
         }
     }
 
-    /// Pinned is now Activity. The older All tab is Chats showing All. Agents is Tab 1 and opens the Desk.
+    /// Pinned is now Activity. The older All tab is Chats showing All. Agents is Tab 1.
     private func settleTab() {
         let args = ProcessInfo.processInfo.arguments
-        if let idx = args.firstIndex(of: "-mobileChatListPage"), idx + 1 < args.count, args[idx + 1] == Self.desk {
-            tab = Self.agents
-            deskFilter = .all
-            showingDesk = true
-            return
-        }
         if tab == "pinned" { tab = Page.activity.rawValue }
         else if tab == "studios" { tab = Page.hubs.rawValue }
         else if tab == Page.all.rawValue { chatsScope = Page.all.rawValue; tab = Page.chats.rawValue }
-        else if tab == Self.desk || tab == Self.legacyAssistants { tab = Self.agents }
+        else if tab == "desk" || tab == Self.legacyAssistants { tab = Self.agents }
         else if tab != Self.agents, Page(rawValue: tab) == nil { tab = Self.agents }
         // Agents is the primary Tab 1: land on it once after updating, then remember last tab.
         if !UserDefaults.standard.bool(forKey: "assistantsPrimaryIntroduced") {
             UserDefaults.standard.set(true, forKey: "assistantsPrimaryIntroduced")
             if !args.contains("-mobileChatListPage") {
                 tab = Self.agents
-                showingDesk = false
             }
         }
     }
 
     private var agentsTabBadge: Int {
-        let stores = store.hosts?.paired ?? [store]
-        let deskWaiting = stores.reduce(0) { total, mac in
-            total + (mac.latestDesk.map(MobileDeskView.waiting) ?? 0)
-        }
-        let agentWaiting = waiting(on: .agents)
-        return max(deskWaiting, agentWaiting)
+        waiting(on: .agents)
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {

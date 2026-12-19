@@ -37,10 +37,10 @@ private actor Pilot: StudioTransport {
         try await Task.sleep(for:.milliseconds(100))
         if mode == .uncertain { throw StudioLinkError.uncertain }
     }
-    var deskCalls: [JSON] = []
-    func desk(_ body: JSON, timeout: Duration) async throws -> JSON {
+    var agentCalls: [JSON] = []
+    func agents(_ body: JSON, timeout: Duration) async throws -> JSON {
         if mode == .offline { throw StudioLinkError.disconnected }
-        deskCalls.append(body)
+        agentCalls.append(body)
         return .object(["ok": .bool(true), "action": body["action"] ?? .null])
     }
 }
@@ -61,12 +61,13 @@ private actor Pilot: StudioTransport {
         let index = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
         await index.refreshDirectory()
         check(index.directory.count == 2 && !index.active && index.detail == nil, "browsing does not open a transcript")
-        let local = ThreadListing(computer:"MacBook",label:"MacBook",chat:link.a,title:"Local brief",backend:"claude",
+        let localHost = index.directory.first?.computer == "MacBook" ? "Mac Studio" : "MacBook"
+        let local = ThreadListing(computer:localHost,label:localHost,chat:link.a,title:"Local brief",backend:"claude",
                                   date:.distantFuture,running:false,waiting:false)
         let merged = ThreadListing.sorted([[local,local],index.directory],matching:"")
         check(merged.count == 3 && merged.first == local && Set(merged.map(\.id)).count == 3,
               "same chat ID on two Macs is distinct, repeat on the same Mac is deduplicated")
-        check(ThreadListing.sorted([merged],matching:"MacBook brief") == [local],"search matches computer and title together")
+        check(ThreadListing.sorted([merged],matching:"\(localHost) brief") == [local],"search matches computer and title together")
         let restored = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
         check(restored.directory == index.directory, "last known directory survives relaunch")
         await link.change(.offline)
@@ -178,7 +179,7 @@ private actor Pilot: StudioTransport {
         let shop = scoped(0), child = scoped(0,shop.id), sibling = scoped(1)
         check(catalog.threads(in:spaces[0],all:[shop,child,sibling]).map(\.id)==[shop.id,child.id], "scoped threads include sidechats without prefix collisions")
         check(catalog.threads(in:primary,all:[shop,child,sibling]).count==3, "Hub includes all descendant spaces")
-        // ThreadListing.agentID excludes remote agents from peerChats, and StudioClient.desk routes Desk RPCs over StudioLink.
+        // ThreadListing.agentID excludes remote agents from peerChats, and StudioClient.agents routes Agents RPCs over StudioLink.
         let agentID = UUID(), agentChat = UUID()
         let agentListing = ThreadListing(computer:"Mac Studio",label:"Mac Studio",chat:agentChat,title:"Archie",backend:"claude",
                                          date:Date(),running:false,waiting:false,agentID:agentID)
@@ -186,22 +187,22 @@ private actor Pilot: StudioTransport {
                                           date:Date(),running:false,waiting:false,agentID:nil)
         check([agentListing, normalListing].filter { $0.agentID == nil }.map(\.chat) == [link.a],
               "ThreadListing.agentID excludes remote agent threads from Chats sidebar")
-        let deskClient = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
+        let agentClient = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
         await link.change(.online)
-        let deskReply = try await deskClient.desk(.object(["action": .string("get")]))
-        check(deskReply["ok"]?.bool == true && deskReply["action"]?.string == "get",
-              "StudioClient.desk routes Desk RPCs over StudioTransport")
+        let agentsReply = try await agentClient.agents(.object(["action": .string("get")]))
+        check(agentsReply["ok"]?.bool == true && agentsReply["action"]?.string == "get",
+              "StudioClient.agents routes Agents RPCs over StudioTransport")
         await link.change(.offline)
         do {
-            _ = try await deskClient.desk(.object(["action": .string("get")]))
-            fatalError("offline StudioClient.desk succeeded")
+            _ = try await agentClient.agents(.object(["action": .string("get")]))
+            fatalError("offline StudioClient.agents succeeded")
         } catch StudioLinkError.disconnected {}
-        check(true, "offline StudioClient.desk surfaces StudioLinkError.disconnected")
+        check(true, "offline StudioClient.agents surfaces StudioLinkError.disconnected")
         await link.change(.online)
-        deskClient.openRemoteThread(link.b)
-        check(deskClient.active && deskClient.inChats && deskClient.selected == link.b,
+        agentClient.openRemoteThread(link.b)
+        check(agentClient.active && agentClient.inChats && agentClient.selected == link.b,
               "openRemoteThread selects Studio thread directly")
-        deskClient.leave()
+        agentClient.leave()
 
         // Production chatterboxd signs with its bare executable identifier ("chatterboxd"),
         // whereas Dev signs with "com.shelbyklein.Chatterbox.dev.Daemon".

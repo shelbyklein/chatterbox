@@ -5,7 +5,7 @@ thread) and report back to it (plans/work-threads.md).
   work start "TITLE" --brief TEXT [--place SPACE] [--agent claude|codex|gemini] [--model M]
                     a work thread in this folder or a named Hub Space, with the brief as its first
                     message (it gets the brief, not this conversation), on this session's agent
-                    and model unless you choose; its task goes on the Desk. Prints its id.
+                    and model unless you choose. Prints its id.
                     --brief - reads the brief from stdin.
   work list         this session's work threads and their state (Working, Needs you, Ready, Done),
                     and how hard the Mac is working
@@ -13,10 +13,10 @@ thread) and report back to it (plans/work-threads.md).
                     from a work thread: send TEXT to its front thread now, as its result (the
                     reply that ends this turn isn't sent again)
   work done ID… | --ready
-                    from the front thread: mark these work threads complete (their tasks go to
-                    Done on the Desk and the threads are archived), e.g. once their work has
-                    shipped or, for tooling that doesn't ship, landed on main. --ready marks every
-                    finished one. A thread still working is skipped and says so.
+                    from the front thread: mark these work threads complete (archiving them),
+                    e.g. once their work has shipped or, for tooling that doesn't ship, landed on
+                    main. --ready marks every finished one. A thread still working is skipped and
+                    says so.
 
 While the Mac is under pressure (Chatterbox's service watches its load, memory and swap), a new
 work thread is made at once but waits to start until the Mac is OK again, and while it's

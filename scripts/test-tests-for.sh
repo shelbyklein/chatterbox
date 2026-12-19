@@ -27,26 +27,25 @@ expect() {
 }
 
 # A type a test uses, given as Core/… or the checkout's own path.
-expect Core/Chatterbox/Engine/DeskStore.swift -- test-desk.sh test-work-threads.sh ! test-pdf-flip.sh test-chat-find.sh
-expect Chatterbox/Engine/DeskStore.swift -- test-desk.sh
+expect Core/Chatterbox/Engine/WorkThreadStore.swift -- test-work-threads.sh ! test-pdf-flip.sh test-chat-find.sh
+expect Chatterbox/Engine/WorkThreadStore.swift -- test-work-threads.sh
 # A file of extensions: the functions it adds (not unrelated tests that only compile it).
-expect Core/Chatterbox/Engine/ChatSession+Work.swift -- test-work-threads.sh test-desk.sh ! test-pdf-flip.sh test-chat-find.sh
-expect Core/ChatterboxRuntime/SimulatorSweep.swift -- test-simulator-sweeper.sh ! test-desk.sh
+expect Core/Chatterbox/Engine/ChatSession+Work.swift -- test-work-threads.sh ! test-pdf-flip.sh test-chat-find.sh
+expect Core/ChatterboxRuntime/SimulatorSweep.swift -- test-simulator-sweeper.sh ! test-work-threads.sh
 # Named by the script; the test itself; its own folder.
-expect scripts/lib/safe-stop.sh -- test-host-handoff.sh ! test-desk.sh
-expect scripts/test-desk.sh -- test-desk.sh ! test-work-threads.sh
-expect tests/desk/main.swift -- test-desk.sh ! test-work-threads.sh
-expect ChatterboxMobile/MobileComposerDraft.swift -- test-mobile-composer.sh ! test-desk.sh
+expect scripts/lib/safe-stop.sh -- test-host-handoff.sh ! test-work-threads.sh
+expect scripts/test-work-threads.sh -- test-work-threads.sh ! test-hubs.sh
+expect tests/work-threads/main.swift -- test-work-threads.sh ! test-hubs.sh
+expect ChatterboxMobile/MobileComposerDraft.swift -- test-mobile-composer.sh ! test-work-threads.sh
 # scripts/test-map.txt, and check-sources.sh for project changes.
-expect ChatterboxHost/Host.swift -- test-host-handoff.sh test-host-upgrade.sh ! test-desk.sh
-expect Core/Chatterbox/Views/DeskView.swift -- test-mac-desk.sh
+expect ChatterboxHost/Host.swift -- test-host-handoff.sh test-host-upgrade.sh ! test-work-threads.sh
 expect Core/Chatterbox/Views/AccountUsageView.swift -- test-account-usage.sh
 expect Core/Chatterbox/Views/ChatView.swift -- test-queued-tray.sh
 expect Core/ChatterboxWidget/ChatterboxWidget.swift -- test-widget.sh
 expect project.yml -- check-sources.sh test-flavor.sh
 expect scripts/tests-for.sh -- test-tests-for.sh
 # Several at once: the union.
-expect scripts/lib/safe-stop.sh tests/desk/main.swift -- test-host-handoff.sh test-desk.sh
+expect scripts/lib/safe-stop.sh tests/work-threads/main.swift -- test-host-handoff.sh test-work-threads.sh
 # Nothing covers a README.
 [[ -z "$(scripts/tests-for.sh README.md)" ]] || fail "README.md listed tests"
 echo "PASS README.md -> (none)"
@@ -54,8 +53,8 @@ echo "PASS README.md -> (none)"
 all=$(scripts/tests-for.sh --all | wc -l | tr -d ' ')
 [[ "$all" == "$(ls scripts/test-*.sh | wc -l | tr -d ' ')" ]] || fail "--all listed $all"
 echo "PASS --all lists every test script ($all)"
-why=$(scripts/tests-for.sh --why Core/Chatterbox/Engine/DeskStore.swift)
-grep -q 'uses DeskStore' <<<"$why" || fail "--why gave no reason"
+why=$(scripts/tests-for.sh --why Core/Chatterbox/Engine/WorkThreadStore.swift)
+grep -q 'WorkThreadStore' <<<"$why" || fail "--why gave no reason"
 echo "PASS --why gives reasons"
 python3 tests/tests-for/main.py
 echo "tests-for: all passed"

@@ -149,28 +149,30 @@ func run() async throws {
     check(Attention.shared.viewCounts(in: model).chats == counts.chats + 1, "unseen finished chat adds a view count")
     Attention.shared.markSeen(finishedChat.id)
     check(Attention.shared.viewCounts(in: model) == counts, "opening completion clears its view count")
-    try await Task.sleep(for: .milliseconds(600))
     if let group = item("views") as? NSToolbarItemGroup {
+        for _ in 0..<25 where group.subitems[0].toolTip?.contains("sessions need you") != true {
+            try await Task.sleep(for: .milliseconds(100))
+        }
         check(group.subitems.enumerated().allSatisfy { i, item in item.toolTip?.contains("⌘\(i + 1)") == true }, "each view exposes its keyboard shortcut")
         check(group.subitems[0].toolTip?.contains("sessions need you") == true && group.subitems[2].toolTip?.contains("sessions need you") == true, "Activity and Chats expose waiting counts")
         let icons = MacViewIcons.shared
         let badges = group.subitems.map(\.toolTip)
         let oldImage = group.subitems[0].image?.tiffRepresentation
-        let oldDesk = item("desk")?.image?.tiffRepresentation
+        let oldAgents = group.subitems[3].image?.tiffRepresentation
         icons.set("bolt", for: .activity)
-        icons.set("checklist", for: .desk)
+        icons.set("checklist", for: .agents)
         icons.set("not.a.valid.icon.1234", for: .chats)
         try await Task.sleep(for: .milliseconds(350))
         let reloaded = MacViewIcons()
-        check(reloaded.icon(for: .activity) == "bolt" && reloaded.icon(for: .desk) == "checklist" && reloaded.icon(for: .chats) == "bubble.left", "independent saved icon choices and invalid-symbol fallback")
-        check(group.subitems[0].image?.tiffRepresentation != oldImage && item("desk")?.image?.tiffRepresentation != oldDesk, "icons change live without a badge change")
+        check(reloaded.icon(for: .activity) == "bolt" && reloaded.icon(for: .agents) == "checklist" && reloaded.icon(for: .chats) == "bubble.left", "independent saved icon choices and invalid-symbol fallback")
+        check(group.subitems[0].image?.tiffRepresentation != oldImage && group.subitems[3].image?.tiffRepresentation != oldAgents, "icons change live without a badge change")
         check(badges == group.subitems.map(\.toolTip) && items() == first, "badges, shortcuts and toolbar items survive icon edits")
         save(window, "custom-view-icons", out)
         icons.set(MacToolbarView.activity.defaultIcon, for: .activity)
-        check(icons.icon(for: .desk) == "checklist" && icons.icon(for: .activity) == "waveform.path", "reset one view independently")
+        check(icons.icon(for: .agents) == "checklist" && icons.icon(for: .activity) == "waveform.path", "reset one view independently")
         icons.reset()
         try await Task.sleep(for: .milliseconds(350))
-        check(!MacViewIcons().isCustomized && group.subitems[0].image?.tiffRepresentation == oldImage && item("desk")?.image?.tiffRepresentation == oldDesk, "Reset Icons restores all original icons live")
+        check(!MacViewIcons().isCustomized && group.subitems[0].image?.tiffRepresentation == oldImage && group.subitems[3].image?.tiffRepresentation == oldAgents, "Reset Icons restores all original icons live")
     }
     save(window, "11-view-badges", out)
     for session in [badgeProject, badgeStudio, badgeChat, finishedChat] { session.record.archivedAt = Date() }
@@ -208,7 +210,7 @@ func run() async throws {
     preview.makeKeyAndOrderFront(nil)
     try await Task.sleep(for: .milliseconds(300))
     let oldWindows = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
-    let point = preview.contentView!.convert(NSPoint(x: 250, y: 40), to: nil)
+    let point = preview.contentView!.convert(NSPoint(x: 312, y: 40), to: nil)
     click(preview, at: point)
     try await Task.sleep(for: .milliseconds(450))
     if let picker = NSApp.windows.first(where: { $0.isVisible && !oldWindows.contains(ObjectIdentifier($0)) && $0.frame.width > 300 }) {

@@ -29,10 +29,10 @@ app.setActivationPolicy(.accessory)
     model.hubs = [play, usa, skd, Hub(name: "Retro RPGs", sortOrder: 3), Hub(name: "Apps & Tools", sortOrder: 4)]
     try ContextTags.save(ContextTagRegistry(tags: tags, projectTags: [website.normalizedTarget: ["wordpress"]]))
     let agents = zip(["Archie", "SKD", "Playbot"], [usa, skd, play]).map { name, hub in
-        Companion.DeskAgent(id: UUID(), name: name, scopeKind: "hub", scopeID: hub.id.uuidString,
-                            scopeLabel: hub.name, scopes: [.init(kind: "hub", scopeID: hub.id.uuidString, label: hub.name)], sessionID: UUID(), enabled: true)
+        Companion.Agent(id: UUID(), name: name, scopeKind: "hub", scopeID: hub.id.uuidString,
+                        scopeLabel: hub.name, scopes: [.init(kind: "hub", scopeID: hub.id.uuidString, label: hub.name)], sessionID: UUID(), enabled: true)
     }
-    DeskModel.shared.load(.init(revision: 1, needsYou: [], incoming: [], working: [], agents: agents))
+    AgentModel.shared.load(.init(revision: 1, agents: agents))
     let skill = try SkillCatalog.createSkill(slug: "app-icon-design", name: "App Icon Design",
         description: "Design app icons for iOS and macOS.", categories: ["iOS & Mac"], body: "Draw an icon.")
     let server = ToolServer(name: "design", kind: .command, command: "design-mcp")
@@ -262,7 +262,7 @@ app.setActivationPolicy(.accessory)
     }
     let brandStudio=Studio(name:"USA Archery",folder:root+"/studio");try fm.createDirectory(atPath:brandStudio.folder,withIntermediateDirectories:true)
     model.studios=[brandStudio]
-    let archie=Companion.DeskAgent(id:UUID(),name:"Archie",scopeKind:"studio",scopeID:brandStudio.id.uuidString,scopeLabel:brandStudio.name,sessionID:UUID(),enabled:true)
+    let archie=Companion.Agent(id:UUID(),name:"Archie",scopeKind:"studio",scopeID:brandStudio.id.uuidString,scopeLabel:brandStudio.name,sessionID:UUID(),enabled:true)
     var generalRec=ConversationRecord(model:"default",effort:"",personality:.neutral);generalRec.title="Quick brainstorm"
     _=model.insertSession(generalRec)
     var enrichedSets = ToolScopes.load()

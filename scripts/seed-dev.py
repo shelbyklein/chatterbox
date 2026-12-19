@@ -1,22 +1,11 @@
 #!/usr/bin/python3 -I
-"""Test sessions for Chatterbox Dev, so the Desk and the lists have something to show.
+"""Test sessions for Chatterbox Dev, so the lists have something to show.
 
-  scripts/seed-dev.py          write the sessions, restart Dev's service, then make the tasks
-                               and Show on the Desk through Dev's own Desk
+  scripts/seed-dev.py          write the sessions and restart Dev's service
   scripts/seed-dev.py --remove take them out again (same restart)
 
 Only ever touches Chatterbox Dev's data (~/Library/Application Support/Chatterbox Dev), never
 the real app's. Each session has a fixed id, so running it again replaces them in place.
-
-What it makes (the Desk's cases, plans/front-desk.md):
-  Pan Am Jerseys        a task, its reply asks                  -> Needs you
-    its sidequest       its reply asks                          -> a row in Pan Am's card (a sidequest's
-                                                                   answer goes back to its parent)
-  Deploy the site       no task, asks, Show on the Desk         -> Needs you
-  Banner sizes          no task, asks                           -> not on the Desk (switch it on)
-  Ship Dogear           no task, a reply that asks              -> not on the Desk
-  Spring flyers         a task, finished                        -> Review
-  Kite Shop notes       no task, finished                       -> lists only
 """
 import datetime, json, os, socket, subprocess, sys, time, uuid
 
@@ -76,8 +65,6 @@ SESSIONS = [
         user("Summarise the kite shop meeting.", 95),
         reply("Here's the summary: launch in May, three wholesale partners, a pop-up in April.", 90)], {}),
 ]
-TASKS = {"Pan Am Jerseys": "Export the Pan Am jersey mockups", "Spring flyers": "Spring flyers for the club"}
-FOLLOW = ["Deploy the site"]
 
 
 def record(title, minutes_ago, items, extra):
@@ -118,25 +105,6 @@ def restart():
     sys.exit("seed-dev: Dev's service didn't come back.")
 
 
-def seed_desk(remove):
-    """The tasks and Show on the Desk, written into Dev's desk.json just before the restart (the
-    service takes Desk changes only from the app, so an agent can't make them through it)."""
-    path = os.path.join(DEV, "desk.json")
-    desk = json.load(open(path)) if os.path.exists(path) else {"revision": 1, "requests": []}
-    ours = {sid("task " + t) for t in TASKS}
-    tasks = [t for t in desk.get("tasks") or [] if t.get("id", "").upper() not in ours]
-    followed = [c for c in desk.get("followed") or [] if c.upper() not in {sid(t) for t in FOLLOW}]
-    if not remove:
-        for title, text in TASKS.items():
-            tasks.insert(0, {"id": sid("task " + title), "text": text, "source": "you", "createdAt": stamp(120),
-                             "chatID": sid(title), "linkedAt": stamp(120)})
-        followed += [sid(t) for t in FOLLOW]
-    desk["tasks"], desk["followed"] = tasks, followed
-    desk["revision"] = desk.get("revision", 1) + 1
-    with open(path, "w") as out:
-        json.dump(desk, out, indent=1)
-
-
 def main():
     if not os.path.isdir(CONVERSATIONS):
         sys.exit("seed-dev: no Chatterbox Dev data yet; run scripts/install-dev.sh first.")
@@ -149,7 +117,6 @@ def main():
         else:
             with open(path, "w") as out:
                 json.dump(record(title, minutes, items, extra), out, indent=1)
-    seed_desk(remove)
     listed = restart()
     if remove:
         print("Removed the test sessions from Chatterbox Dev.")
@@ -157,13 +124,7 @@ def main():
     missing = [t for t, *_ in SESSIONS if sid(t) not in listed]
     if missing:
         sys.exit("seed-dev: Dev didn't load: " + ", ".join(missing))
-    request = service()
-    desk = request("desk", {"action": "get"}).get("result") or {}
-    names = {sid(t): t for t, *_ in SESSIONS}
     print(f"Seeded {len(SESSIONS)} sessions in Chatterbox Dev.")
-    for column in ("needsYou", "working", "ready"):
-        shown = [names.get((i.get("chatID") or i.get("id") or "").upper(), i.get("title")) for i in desk.get(column) or []]
-        print(f"  {column}: {', '.join(shown) or '(none)'}")
 
 
 if __name__ == "__main__":

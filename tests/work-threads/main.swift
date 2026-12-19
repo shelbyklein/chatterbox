@@ -31,7 +31,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     await runtime.resume()
     let model = DaemonContext(runtime), server = CompanionServer.shared
     server.model = model
-    let desk = DeskStore.shared
+    let workStore = WorkThreadStore.shared
     // As the service wires it (ChatterboxDaemon/main.swift).
     RuntimeHooks.turnEnded = { session in
         session.automaticTurn = false
@@ -85,9 +85,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(work.items.first { $0.kind == .user }?.text == brief, "the brief is its first message")
     try check(front.items.last?.kind == .notice && front.items.last?.sidequest == work.id && front.items.last?.text.contains("Highlights sync") == true,
               "the front thread notes it started, with a way to open it")
-    let task = desk.openTask(for: work.id)
-    try check(task?.text == "Highlights sync" && task?.proposed?.id == front.id && task?.proposed?.kind == "project" && task?.source == "claude",
-              "its own task, linked, in the front thread's project, from Claude")
+    try check(workStore.workThreads(of: front).first?.id == work.id,
+              "the front thread lists its new work thread")
 
     // What it was given: the framing and the brief, not the front thread's conversation.
     try await wait("the brief reaches its agent") { lines("claude-input.jsonl").contains { $0.contains("Fix the highlights sync in Sync.swift") } }
@@ -104,11 +103,7 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try await wait("the front thread carries on") { !front.isRunning && front.items.filter { $0.kind == .assistant }.count > frontReplies }
     try check(work.record.workReported != nil && work.unreportedWorkReply == nil && work.record.archivedAt == nil,
               "the reply is recorded as reported; the work thread stays open (Mark complete archives it)")
-    let board = desk.snapshot()
-    try check(board.ready?.first { $0.id == work.id }?.task == task?.id && board.ready?.first { $0.id == work.id }?.place == "Dogear"
-              && !board.incoming.contains { $0.id == task?.id }, "its task is Review")
-    try check(!(board.ready ?? []).contains { $0.id == front.id } && !board.working.contains { $0.id == front.id },
-              "the front thread, with no task of its own, isn't on the board")
+    try check(workStore.workThreads(of: front).first { $0.id == work.id }?.state == "ready", "the work thread is Ready")
 
     // One level only: a work thread doesn't start work threads, from its agent or the app.
     work.isRunning = true
@@ -145,13 +140,13 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
 
     // list: from the front thread or one of its work threads, newest first, with their state.
     let listed = try await agent.request("work", body: ["action": "list", "chatID": .string(work.id.uuidString)]).decode([Companion.WorkThread].self)
-    try check(listed.map(\.id) == [art.id, work.id] && listed.allSatisfy { $0.state == "ready" } && listed.last?.task == task?.id
+    try check(listed.map(\.id) == [art.id, work.id] && listed.allSatisfy { $0.state == "ready" }
               && listed.first?.backend == "codex", "list: the front thread's work threads, newest first, with their state")
-    // Mark complete: the work thread archives, its task into Done, and the strip says done.
-    try desk.complete(work.id)
-    let afterDone = desk.workThreads(of: front)
-    try check(work.record.archivedAt != nil && afterDone.first { $0.id == work.id }?.state == "done"
-              && desk.snapshot().done?.first?.id == work.id, "Mark complete archives it: done in the strip and on the board")
+    // Mark complete: the work thread archives, and the strip says done.
+    try workStore.complete(work.id)
+    let afterDone = workStore.workThreads(of: front)
+    try check(work.record.archivedAt != nil && afterDone.first { $0.id == work.id }?.state == "done",
+              "Mark complete archives it: done in the strip")
 
     // The phone: start and list from a front thread; ChatDetail carries the strip and the header.
     func request(_ method: String, _ path: String, _ body: Data = Data(), _ headers: [String: String] = [:]) -> HTTPResponse {
@@ -162,8 +157,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let auth = [Companion.tokenHeader.lowercased(): token]
     let phoneStart = request("POST", "/v1/chats/\(front.id)/work", try Companion.encoder.encode(Companion.WorkStartRequest(title: "Release notes", brief: "Write the 2.1 release notes.")), auth)
     let phoneWork = try Companion.decoder.decode(Companion.ChatDetail.self, from: phoneStart.body)
-    try check(phoneStart.status == 200 && phoneWork.summary.workOf == front.id && phoneWork.workOfTitle == "Dogear"
-              && desk.openTask(for: phoneWork.summary.id)?.source == "you", "the phone starts one (from you); its detail names the front thread")
+    try check(phoneStart.status == 200 && phoneWork.summary.workOf == front.id && phoneWork.workOfTitle == "Dogear",
+              "the phone starts one; its detail names the front thread")
     try check(request("POST", "/v1/chats/\(phoneWork.summary.id)/work", try Companion.encoder.encode(Companion.WorkStartRequest(title: "x", brief: "y")), auth).status == 409,
               "the phone can't start one from a work thread either")
     let frontDetail = try Companion.decoder.decode(Companion.ChatDetail.self, from: request("GET", "/v1/chats/\(front.id)", Data(), auth).body)
@@ -191,8 +186,6 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(suite.hasBackgroundWork && suite.isWorkPending && suite.items.contains { $0.kind == .assistant && $0.text.contains("notified") },
               "its turn ended saying it'll be notified, with the suite still running")
     try check(results(suite).isEmpty, "that reply doesn't go back to the front thread")
-    var suiteBoard = desk.snapshot()
-    try check(suiteBoard.working.contains { $0.id == suite.id } && !(suiteBoard.ready ?? []).contains { $0.id == suite.id }, "its task stays Working on the board")
     let suiteListed = try await agent.request("work", body: ["action": "list", "chatID": .string(front.id.uuidString)]).decode([Companion.WorkThread].self)
         .first { $0.id == suite.id }
     try check(suiteListed?.state == "working" && suiteListed?.status?.contains("Suite running") == true,
@@ -201,10 +194,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(results(suite).count == 1 && results(suite)[0].text.contains("Suite passed: all 42 tests green.") && !results(suite)[0].text.contains("notified")
               && results(suite)[0].detail == "Work thread \u{201C}Run the suite\u{201D} finished", "the turn that ends with nothing running reports its reply, once")
     try await wait("the front thread carries on") { !front.isRunning }
-    suiteBoard = desk.snapshot()
-    let suiteState = desk.workThreads(of: front).first { $0.id == suite.id }?.state
-    try check(!suite.isWorkPending && !suite.hasBackgroundWork && (suiteBoard.ready ?? []).contains { $0.id == suite.id }
-              && !suiteBoard.working.contains { $0.id == suite.id } && suiteState == "ready", "then its task is Ready")
+    let suiteState = workStore.workThreads(of: front).first { $0.id == suite.id }?.state
+    try check(!suite.isWorkPending && !suite.hasBackgroundWork && suiteState == "ready", "then the work thread is Ready")
 
     // The safety net: background work ends but the agent never picks back up. Idle that long,
     // nothing running, it reports what it has; before then it's still Working.
@@ -214,14 +205,14 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(stall.isWorkPending && stall.hasBackgroundWork && results(stall).isEmpty, "progress: nothing goes back yet")
     try await wait("the build finishes, and nothing picks back up") { !stall.hasBackgroundWork }
     runtime.reportIdleWork()
-    let stallState = desk.workThreads(of: front).first { $0.id == stall.id }?.state
-    try check(stall.isWorkPending && results(stall).isEmpty && desk.snapshot().working.contains { $0.id == stall.id } && stallState == "working",
+    let stallState = workStore.workThreads(of: front).first { $0.id == stall.id }?.state
+    try check(stall.isWorkPending && results(stall).isEmpty && stallState == "working",
               "idle, but not for long: still Working, nothing sent")
     try await wait("idle long enough, it reports", seconds: 10) { runtime.reportIdleWork(); return !results(stall).isEmpty }
     try check(results(stall).count == 1 && results(stall)[0].text.contains("notified") && !stall.isWorkPending, "the safety net reports its last reply")
     try await wait("the front thread carries on") { !front.isRunning }
-    let stallAfter = desk.workThreads(of: front).first { $0.id == stall.id }?.state
-    try check(stallAfter == "ready", "and its task is Ready")
+    let stallAfter = workStore.workThreads(of: front).first { $0.id == stall.id }?.state
+    try check(stallAfter == "ready", "and the work thread is Ready")
     runtime.reportIdleWork()
     try check(results(stall).count == 1, "the safety net reports once")
 
@@ -342,7 +333,6 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(queued.record.pressureHold?.first == true && !queued.isRunning && !queued.items.contains { $0.kind == .user },
               "Busy: the work thread is made but its brief isn't sent")
     try check(queued.items.last?.kind == .notice && queued.items.last?.text.contains("Waiting to start: the Mac is busy") == true, "it says it's waiting, and why")
-    try check(desk.openTask(for: queued.id) != nil && desk.snapshot().working.contains { $0.id == queued.id }, "its task is on the Desk, Working")
     let waitingList = try await agent.request("work", body: ["action": "list", "chatID": .string(front.id.uuidString)]).decode([Companion.WorkThread].self)
     try check(waitingList.first { $0.id == queued.id }?.state == "working" && waitingList.first { $0.id == queued.id }?.status == "Waiting: Mac busy",
               "the Work strip shows it Working: Waiting: Mac busy")
@@ -425,9 +415,8 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     }
     let marked = try await agent.request("work", body: ["action": "done", "chatID": .string(front.id.uuidString), "threads": [.string(art.id.uuidString)]])
     front.isRunning = false
-    try check(marked["done"]?.array?.compactMap(\.string) == ["Cover art"] && art.record.archivedAt != nil
-              && DeskStore.shared.tasks.contains { $0.chatID == art.id && $0.completedAt != nil },
-              "work done: the task is complete and the thread archived")
+    try check(marked["done"]?.array?.compactMap(\.string) == ["Cover art"] && art.record.archivedAt != nil,
+              "work done: the thread is archived")
     ui.stop(); agent.stop()
     for session in runtime.sessions { session.shutdown() }
     try runtime.flush()

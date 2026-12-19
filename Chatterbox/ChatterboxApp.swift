@@ -40,8 +40,6 @@ struct ChatterboxApp: App {
         }
         .commands {
             CommandGroup(after: .help) {
-                Button("Preview Desk Status Animation") { DeskModel.shared.triggerPreviewUpdate() }
-                    .keyboardShortcut("k", modifiers: [.shift, .option, .command])
                 Button("Report a Freeze") { Diagnostics.shared.reportFreeze() }
                     .keyboardShortcut("d", modifiers: [.control, .option, .command])
             }
@@ -93,9 +91,7 @@ struct ChatterboxApp: App {
                     Button("Previous Chat") { model.selectAdjacentChat(-1) }
                         .keyboardShortcut("[", modifiers: [.command, .shift])
                     Divider()
-                    // ⌘0 opens the Desk; ⌘1–⌘4 switch views, in the toolbar's order.
-                    Button("Desk") { model.showDesk() }
-                    .keyboardShortcut("0")
+                    // ⌘1–⌘4 switch views, in the toolbar's order.
                     Button("Activity") { model.showActivity() }
                     .keyboardShortcut("1")
                     Button("Hubs") { model.showHubs() }

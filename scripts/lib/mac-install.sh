@@ -138,8 +138,9 @@ mac_install_bundle() {
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/sidequest "$HOME/.local/bin/sidequest"
   # …and send work to Shelby-PC with `pc-errand` (the same script, by its other name).
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/pc-errand "$HOME/.local/bin/pc-errand"
-  # …and put work on the Desk with `desk` (bin/desk), for Shelby to place and start.
-  ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/desk "$HOME/.local/bin/desk"
+  # …and manage Hub Agents' scopes & avatars with `agent` (bin/agent); remove legacy `desk`.
+  rm -f "$HOME/.local/bin/desk"
+  ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/agent "$HOME/.local/bin/agent"
   # …and start work threads from a front thread with `work` (bin/work, plans/work-threads.md).
   ln -sf /Applications/Chatterbox.app/Contents/Resources/bin/work "$HOME/.local/bin/work"
   # …and file and read a project's internal issues with `issue` (bin/issue, plans/project-issues.md).

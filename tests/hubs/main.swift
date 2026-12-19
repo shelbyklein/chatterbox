@@ -218,24 +218,35 @@ func check(_ ok: Bool, _ label: String) {
     check(bannerThread.takeStudioInstructionsUpdate()?.contains("## Thread folder: banner-fall") == true, "Mid-session thread folder update emits <app_note>")
 
     // 7d. Verify Hub-scoped Agent: memory resolves at <hub>/agent/, cwd is Hub root, and Hub scope covers all linked Spaces
-    let deskStore = DeskStore(file: URL(fileURLWithPath: root + "/desk.json"))
+    let agentStore = AgentStore(file: URL(fileURLWithPath: root + "/agents.json"))
     CompanionServer.shared.model = model
-    let hubAgent = try deskStore.createAgent(.init(
+    let hubAgent = try agentStore.createAgent(.init(
         name: "Playbot",
         scopeKind: "hub",
         scopeID: playcaseHub.id.uuidString,
         scopeLabel: playcaseHub.name,
-        scopes: [Companion.DeskAgentScope(kind: "hub", scopeID: playcaseHub.id.uuidString, label: playcaseHub.name)]
+        scopes: [Companion.AgentScope(kind: "hub", scopeID: playcaseHub.id.uuidString, label: playcaseHub.name)]
     ))
-    let agentMemDir = DeskMemory.forAgent(hubAgent.id).directory.path
+    let agentMemDir = AgentMemory.forAgent(hubAgent.id).directory.path
     check(agentMemDir == playcaseHub.folder + "/agent", "Hub-scoped Agent memory resolves to <hub>/agent/")
     check(fm.fileExists(atPath: agentMemDir + "/instructions.md") && fm.fileExists(atPath: agentMemDir + "/projects.md"), "Hub Agent memory files seeded inside <hub>/agent/")
     let agentSession = model.sessions.first { $0.id == hubAgent.sessionID }
     check(agentSession?.record.hubID == playcaseHub.id && agentSession?.record.boundFolder == playcaseHub.folder, "Hub-scoped Agent session cwd is Hub root")
-    check(deskStore.sessionMatchesAgent(webSession, agent: hubAgent), "Hub-scoped Agent matches linked Project Space thread")
-    check(deskStore.sessionMatchesAgent(bannerThread, agent: hubAgent), "Hub-scoped Agent matches linked Studio Space thread")
-    check(!deskStore.sessionMatchesAgent(sandboxSession, agent: hubAgent), "Hub-scoped Agent excludes unrelated project")
+    check(agentStore.sessionMatchesAgent(webSession, agent: hubAgent), "Hub-scoped Agent matches linked Project Space thread")
+    check(agentStore.sessionMatchesAgent(bannerThread, agent: hubAgent), "Hub-scoped Agent matches linked Studio Space thread")
+    check(!agentStore.sessionMatchesAgent(sandboxSession, agent: hubAgent), "Hub-scoped Agent excludes unrelated project")
     check(ToolScopes.agentParentScopes(for: hubAgent).contains(.hub(playcaseHub.id)), "Hub-scoped Agent inherits Hub ToolScopes")
+
+    // 7d-2. Verify legacy desk.json -> agents.json automatic migration preserves agents and watchers.
+    let migrateDir = URL(fileURLWithPath: root + "/migrate-agents", isDirectory: true)
+    try fm.createDirectory(at: migrateDir, withIntermediateDirectories: true)
+    let legacyData = try Companion.encoder.encode(Companion.AgentsSnapshot(revision: 7, agents: [hubAgent]))
+    try legacyData.write(to: migrateDir.appendingPathComponent("desk.json"))
+    let migratedStore = AgentStore(file: migrateDir.appendingPathComponent("agents.json"))
+    check(migratedStore.agents.count == 1 && migratedStore.agents[0].id == hubAgent.id && migratedStore.agents[0].name == "Playbot",
+          "AgentStore automatically migrates legacy desk.json agents into agents.json")
+    check(fm.fileExists(atPath: migrateDir.appendingPathComponent("agents.json").path),
+          "AgentStore writes agents.json on first migration")
 
     // 7e. Verify native Hub Space threads (hubID + spaceFolder, projectFolder == nil) stay out of Projects
     //     while keeping their Space cwd, Kits, Hub + Kit secrets, Hub mounts, and Hub Agent visibility.
@@ -250,7 +261,7 @@ func check(_ ok: Bool, _ label: String) {
     check(ContextTags.resolvedSlugs(for: spaceHubThread, registry: reg) == ["ios-app"], "Hub Space thread inherits Space Kits")
     check(ToolScopes.scopes(for: spaceHubThread).contains(.hub(playcaseHub.id)) && ToolScopes.scopes(for: spaceHubThread).contains(.project(arcadeFolder)),
           "Hub Space thread inherits Hub and Space folder ToolScopes")
-    check(deskStore.sessionMatchesAgent(spaceHubThread, agent: hubAgent), "Hub-scoped Agent matches native Hub Space thread")
+    check(agentStore.sessionMatchesAgent(spaceHubThread, agent: hubAgent), "Hub-scoped Agent matches native Hub Space thread")
 
     // 7f. Verify Phase 3 Companion API (/v1/chats Hub groups, /v1/hubs, Space CONTEXT.md, newSession in Hub/Space).
     let arcadeIconKey = SpaceIcons.key(studioID: nil, projectFolder: arcadeFolder)
@@ -309,39 +320,7 @@ func check(_ ok: Bool, _ label: String) {
     check(SessionOriginLabel.hubOnlyText(for: sandboxSession, in: model) == nil,
           "SessionOriginLabel.hubOnlyText returns nil for non-Hub projects")
 
-    // Verify live deskStatus mapping across ready, working, waiting, needsYou, unlinked, and Done.
-    let deskReady = try deskStore.add(.init(text: "Ship Arcade 1.2"))
-    try deskStore.link(deskReady.id, .init(chatID: spaceHubThread.id))
-    let deskWorking = try deskStore.add(.init(text: "Build web landing page"))
-    try deskStore.link(deskWorking.id, .init(chatID: webSession.id))
-    webSession.isRunning = true
-    let deskWaiting = try deskStore.add(.init(text: "Await App Review"))
-    try deskStore.link(deskWaiting.id, .init(chatID: arcadeSession.id))
-    try deskStore.hold(deskWaiting.id, reason: "response")
-    let deskNeedsYou = try deskStore.add(.init(text: "Confirm launch copy"))
-    try deskStore.link(deskNeedsYou.id, .init(chatID: hubRootSession.id))
-    hubRootSession.record.items.append(DisplayItem(kind: .assistant, text: "Should I publish the launch copy now?", phase: .final))
-    let deskDone = try deskStore.add(.init(text: "Old completed work"))
-    let doneSession = model.newChat()
-    doneSession.setTitle("Done chat")
-    try deskStore.link(deskDone.id, .init(chatID: doneSession.id))
-    try deskStore.complete(doneSession.id)
-    let statusList = CompanionMapper.chatList(model, desk: deskStore)
-    let statusRows = statusList.groups.flatMap(\.chats) + (statusList.directoryExtras ?? [])
-    check(statusRows.first { $0.id == spaceHubThread.id }?.deskStatus == "ready", "CompanionMapper stamps ready deskStatus")
-    check(statusRows.first { $0.id == webSession.id }?.deskStatus == "working", "CompanionMapper stamps working deskStatus")
-    check(statusRows.first { $0.id == arcadeSession.id }?.deskStatus == "waiting", "CompanionMapper stamps waiting deskStatus")
-    check(statusRows.first { $0.id == hubRootSession.id }?.deskStatus == "needsYou", "CompanionMapper stamps needsYou deskStatus")
-    check(statusRows.first { $0.id == sandboxSession.id }?.deskStatus == nil, "CompanionMapper leaves unlinked thread deskStatus nil")
-    check(CompanionMapper.summary(doneSession, deskStatuses: deskStore.openTaskStatuses(in: model)).deskStatus == nil, "CompanionMapper omits Done tasks from deskStatus")
-    let deskSnap = deskStore.snapshot()
-    check(Companion.DeskCardStatus.status(for: arcadeSession.id, in: deskSnap) == .waiting, "DeskCardStatus fallback resolves waiting")
-    check(Companion.DeskCardStatus.status(for: hubRootSession.id, in: deskSnap) == .needsYou, "DeskCardStatus fallback resolves needsYou")
-    check(Companion.DeskCardStatus.status(for: webSession.id, in: deskSnap, isRunning: true) == .working, "DeskCardStatus fallback resolves working")
-    check(Companion.DeskCardStatus.status(for: spaceHubThread.id, in: deskSnap) == .ready, "DeskCardStatus fallback resolves ready")
-    check(Companion.DeskCardStatus.status(for: sandboxSession.id, in: deskSnap) == nil, "DeskCardStatus fallback returns nil when unlinked")
-
-    // Render Mac Activity cards showing Hub › Space subtitles and color-coded Desk status rows.
+    // Render Mac Activity cards showing Hub › Space subtitles.
     let activityCardSample = CardRows(items: [hubRootSession, webSession, spaceHubThread, arcadeSession, sandboxSession], columns: 2, spacing: 8) { session in
         ThreadCard(
             session: session,
@@ -350,8 +329,7 @@ func check(_ ok: Bool, _ label: String) {
             selected: false,
             showsThumbnail: false,
             showOrigin: false,
-            showHubOriginBelowTitle: true,
-            deskStatus: Companion.DeskCardStatus.status(for: session.id, in: deskSnap, isRunning: session.isRunning)
+            showHubOriginBelowTitle: true
         ) {}
     }
     .padding(16)
@@ -359,9 +337,7 @@ func check(_ ok: Bool, _ label: String) {
     .background(Color(nsColor: .windowBackgroundColor))
     .environment(model)
     try await render(activityCardSample, NSSize(width: 440, height: 420), root + "/activity-cards-mac.png")
-    check(fm.fileExists(atPath: root + "/activity-cards-mac.png"), "Rendered Mac Activity cards with Hub › Space and Desk rows")
-    webSession.isRunning = false
-    hubRootSession.record.items.removeAll()
+    check(fm.fileExists(atPath: root + "/activity-cards-mac.png"), "Rendered Mac Activity cards with Hub › Space subtitles")
     let hubList = CompanionMapper.hubList(model)
     let playcaseSummary = hubList.hubs.first { $0.id == playcaseHub.id }
     let iphoneSummary = hubList.hubs.first { $0.id == iphoneHub.id }

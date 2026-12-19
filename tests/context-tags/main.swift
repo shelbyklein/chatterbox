@@ -52,7 +52,7 @@ func check(_ ok: Bool, _ label: String) {
 
     // 2. Thin L0 Capabilities shelf
     let capDir = Prompts.ensureCapabilitiesShelf()
-    let expectedFiles = ["snippet.md", "sidequest-and-tell.md", "agent-browser.md", "desk.md", "work-threads.md", "a2ui.md"]
+    let expectedFiles = ["snippet.md", "sidequest-and-tell.md", "agent-browser.md", "work-threads.md", "a2ui.md"]
     for file in expectedFiles {
         let p = capDir.appendingPathComponent(file).path
         let content = (try? String(contentsOfFile: p, encoding: .utf8)) ?? ""
@@ -61,7 +61,7 @@ func check(_ ok: Bool, _ label: String) {
     let l0 = Prompts.agentInstructions(.neutral, workThreads: true)
     print("INFO: L0 agentInstructions(.neutral) = \(l0.count) chars (~\(l0.count / 4) tokens)")
     check(l0.count < 6500, "L0 agentInstructions stays compact (\(l0.count) chars < 6500)")
-    check(l0.contains("Capabilities/desk.md") && l0.contains("desk track") && l0.contains("--goal"), "L0 points to Capabilities/desk.md with desk track --goal")
+    check(!l0.contains("Capabilities/desk.md") && !fm.fileExists(atPath: capDir.appendingPathComponent("desk.md").path), "Capabilities/desk.md is removed from L0 and shelf")
     check(l0.contains("Capabilities/agent-browser.md") && l0.contains("Interactive cards (A2UI)") && l0.contains("Drafts"), "L0 keeps UI invariants and capability pointers")
 
     // 3. Context Tags registry + resolution + hygiene (ad-hoc tags ignored)

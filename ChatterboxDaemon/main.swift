@@ -50,11 +50,11 @@ Task { @MainActor in
         // The Studio hosts interactive chats. Scheduled work stays on its original Mac.
         let interactiveHost = ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1"
         let isRealData = RuntimePaths.data.standardizedFileURL.path == Flavor.current.dataDirectory.standardizedFileURL.path
-        let studioOwnsDesk = Flavor.studioConfigured && isRealData
-        let runsDesk = interactiveHost || !studioOwnsDesk
-        server.forwardDeskToStudio = studioOwnsDesk && !interactiveHost
-        let mailOwner: DeskStore.MailHandoff?
-        do { mailOwner = try DeskStore.shared.prepareMailHandoff(studio: interactiveHost) }
+        let studioOwnsAgents = Flavor.studioConfigured && isRealData
+        let runsAgents = interactiveHost || !studioOwnsAgents
+        server.forwardAgentsToStudio = studioOwnsAgents && !interactiveHost
+        let mailOwner: AgentStore.MailHandoff?
+        do { mailOwner = try AgentStore.shared.prepareMailHandoff(studio: interactiveHost) }
         catch {
             mailOwner = nil
             RuntimeHooks.note("Outlook handoff needs review: \(error.localizedDescription)")
@@ -63,10 +63,10 @@ Task { @MainActor in
             ThreadReturn.start(runtime: runtime)
         }
         if interactiveHost {
-            RuntimeHooks.note("Studio host: running Desk and all enabled Agent watchers")
+            RuntimeHooks.note("Studio host: running all enabled Hub Agents and watchers")
         } else {
-            if studioOwnsDesk {
-                RuntimeHooks.note("MacBook host: Desk and Agent watchers are owned by Mac Studio; forwarding local desk CLI requests")
+            if studioOwnsAgents {
+                RuntimeHooks.note("MacBook host: Hub Agents and watchers are owned by Mac Studio; forwarding local agent CLI requests")
             }
             let automations=AutomationRunner(model);AutomationRunner.shared=automations;automations.start()
             // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
@@ -85,37 +85,33 @@ Task { @MainActor in
         }
         // Gemini's limits come from agy on request (Codex and Claude report theirs as they run).
         if !interactiveHost { GeminiUsage.shared.start() }
-        // The always-on Desk: runs on Mac Studio in a 2-Mac setup, or locally on a single Mac.
-        if runsDesk { DeskAgent.shared.start() }
         // Per-Agent watchers (e.g. Archie watching Outlook Web and assigned USA Archery threads).
         ToolScopes.agentParentScopesLookup = { id in
-            DeskStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
+            AgentStore.shared.agent(id: id).map { ToolScopes.agentParentScopes(for: $0) } ?? []
         }
         AgentWatcherEngine.shared.agentsLookup = {
-            DeskStore.shared.automaticWatcherAgents(studio: interactiveHost, assignment: mailOwner, studioOwnsDesk: studioOwnsDesk)
+            AgentStore.shared.automaticWatcherAgents(studio: interactiveHost, assignment: mailOwner, studioOwnsAgents: studioOwnsAgents)
         }
         AgentWatcherEngine.shared.sessionLookup = { id in runtime.session(id) }
-        AgentWatcherEngine.shared.scopeSessionsLookup = { agent in DeskStore.shared.matchingSessions(for: agent) }
+        AgentWatcherEngine.shared.scopeSessionsLookup = { agent in AgentStore.shared.matchingSessions(for: agent) }
         AgentWatcherEngine.shared.pressureOverloaded = { PressureMonitor.shared?.snapshot?.level == "overloaded" }
-        AgentWatcherEngine.shared.onStatusChange = { DeskStore.shared.watchersChanged() }
-        if runsDesk { AgentWatcherEngine.shared.start() }
+        AgentWatcherEngine.shared.onStatusChange = { AgentStore.shared.watchersChanged() }
+        if runsAgents { AgentWatcherEngine.shared.start() }
         NotificationCenter.default.addObserver(forName:Notification.Name("ChatterboxRuntimeOpenPin"),object:nil,queue:.main){note in
             MainActor.assumeIsolated{if let pin=note.object as? Pin,let payload=try? JSON.value(pin){runtime.publishUIRequest("pin.open",payload:payload)}}
         }
         CompanionServer.shared.model=model
         if CompanionServer.shared.isEnabled {CompanionServer.shared.start()}
-        // The Desk tells the app what it shows now, whenever that changes.
-        DeskStore.shared.onChange={desk in runtime.publishUIRequest("desk.changed",payload:(try? JSON.value(desk)) ?? .null)}
+        // Hub Agents tell the app whenever their status or watchers change.
+        AgentStore.shared.onChange={agents in runtime.publishUIRequest("agents.changed",payload:(try? JSON.value(agents)) ?? .null)}
         ProjectIssueStore.shared.onChange={folder in runtime.publishUIRequest("issues.changed",payload:.object(["project":.string(folder)]))}
         // Claude's connector: each sign-in asks the Mac app to Allow it.
         ConnectorServer.shared.onRequest={id,client in runtime.publishUIRequest("connector.request",payload:["id":.string(id.uuidString),"client":.string(client)])}
         if !interactiveHost { ConnectorServer.shared.start() }
         RuntimeHooks.clearSuggestions={NextSteps.shared.clear($0)}
-        RuntimeHooks.sourceCheckComplete={DeskStore.shared.sourceCheckResult($0)?.complete == true}
-        RuntimeHooks.clearSourceCheck={DeskStore.shared.clearSourceCheck($0)}
-        RuntimeHooks.agentRunEnded={DeskStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
-        RuntimeHooks.agentTell={try DeskStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
-        RuntimeHooks.applyScopeApproval={try DeskStore.shared.applyApprovedScopeChange($0)}
+        RuntimeHooks.agentRunEnded={AgentStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
+        RuntimeHooks.agentTell={try AgentStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
+        RuntimeHooks.applyScopeApproval={try AgentStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in
             AgentWatcherEngine.shared.handleTurnEnded(session)
             if !interactiveHost {

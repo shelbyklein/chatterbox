@@ -26,7 +26,7 @@ CHECKS = {
     "mobile": [
         ("mobile-home-nav", ["ChatterboxMobile/" + name + ".swift" for name in
                              ("MobileNewChat", "ChatSettingsSheet", "ChatListView", "MobileHubsView",
-                              "MobileDeskAgentsUI", "MobileStore")] + ["Shared/CompanionAPI.swift"],
+                              "MobileAgentsUI", "MobileStore")] + ["Shared/CompanionAPI.swift"],
          ["testNewChatMessage", "testNewChatProjectFailure", "testNewChatHubSpace", "testSyncedViewIcons"]),
         ("mobile-pdf", ["ChatterboxMobile/" + name + ".swift" for name in
                         ("MobilePDFViewer", "MobileStore", "ChatDetailView", "MobileAboutPanel")] +

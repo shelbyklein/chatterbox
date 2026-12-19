@@ -14,7 +14,6 @@ scripts/tests-for.sh            test-tests-for.sh
 scripts/test-map.txt            test-tests-for.sh
 Chatterbox/Engine/RuntimeOutbox.swift test-mac-outbox.sh test-tags.sh
 ChatterboxDaemon/RuntimeServer.swift test-mac-outbox.sh
-bin/desk                         test-desk.sh
 scripts/migrate-morning-priorities.py test-general-automation-migration.sh
 ChatterboxMobile/ChatListView.swift test-mobile-home-nav.sh
 ChatterboxMobile/MobileNewReplies.swift test-mobile-home-nav.sh
@@ -31,11 +30,7 @@ scripts/lib/install-studio-host.sh test-mac-install.sh
 scripts/restart-service.sh       test-restart-rule.sh test-service-restart.sh
 scripts/lib/build-lock.sh       test-mac-install.sh
 tests/mac-install/              test-mac-install.sh
-Core/Chatterbox/Views/DeskView.swift        test-mac-desk.sh
-Core/Chatterbox/Views/DeskModel.swift       test-mac-desk.sh
-Core/Chatterbox/Views/DeskRowsAndSheets.swift test-mac-desk.sh
-Core/Chatterbox/Views/DeskAgentsUI.swift    test-mac-desk.sh
-Core/ChatterboxMobile/MobileDesk*.swift     test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileAgentsUI.swift  test-mobile-home-nav.sh test-mobile-relay.sh
 Core/ChatterboxMobile/ChatList*.swift       test-mobile-home-nav.sh
 Core/ChatterboxMobile/ChatDetail*.swift     test-mobile-home-nav.sh
 Core/ChatterboxMobile/MobileReviewView.swift test-mobile-home-nav.sh
@@ -50,7 +45,6 @@ Core/ChatterboxMobile/MobileWidgetSync.swift test-widget.sh test-mobile-home-nav
 Core/ChatterboxMobile/MobileStore.swift   test-mobile-home-nav.sh
 Core/ChatterboxWidget/                    test-widget.sh
 tests/widget/                            test-widget.sh
-Core/Chatterbox/Engine/ChatSession+Status.swift test-desk.sh
 
 ChatterboxMobile/ChatterboxMobileApp.swift test-mobile-home-nav.sh
 Core/ChatterboxMobile/MobileAppearance.swift test-mobile-home-nav.sh test-mobile-transcript-cache.sh
@@ -93,12 +87,12 @@ Core/Chatterbox/Views/ChatView.swift  test-queued-tray.sh
 Chatterbox/Support/HostProtocol.swift test-host-frames.sh test-host-handoff.sh
 Chatterbox/Engine/HostClient.swift test-host-write-stall.sh
 Core/ChatterboxRuntime/ContextTag.swift test-context-tags.sh test-secret-scopes.sh test-tools-settings.sh
-Core/ChatterboxRuntime/Hub.swift test-hubs.sh test-secret-scopes.sh test-tools-settings.sh test-desk.sh
+Core/ChatterboxRuntime/Hub.swift test-hubs.sh test-secret-scopes.sh test-tools-settings.sh
 Core/ChatterboxRuntime/ChatCategory.swift test-chat-categories.sh
 Core/Chatterbox/Views/ChatCategoriesView.swift test-chat-categories.sh
 Core/Chatterbox/Views/ContextTagsSettingsView.swift test-context-tags.sh
 Core/Chatterbox/Views/HubsView.swift test-hubs.sh
-Core/Chatterbox/Engine/Prompts.swift test-context-tags.sh test-hubs.sh test-desk.sh
+Core/Chatterbox/Engine/Prompts.swift test-context-tags.sh test-hubs.sh
 # The local Dev relay and the iOS client each exercise both sides of the TLS session.
 relay/                               test-local-relay.sh test-mobile-relay.sh
 scripts/build-dev-relay.sh           test-local-relay.sh
@@ -148,12 +142,13 @@ scripts/lib/model_colors.py test-model-colors.sh
 scripts/install-model-color-sync.py test-model-colors.sh
 scripts/install-dev.sh test-mac-install.sh
 
-# Desk Agent handoffs, browser mail and verification fixtures
-Core/Chatterbox/Engine/DeskWatchers.swift test-desk-inbox.sh test-desk.sh
-tests/desk-inbox/outlook.js test-desk-inbox.sh
+# Agent handoffs, browser mail and verification fixtures
+Core/Chatterbox/Engine/AgentStore.swift test-hubs.sh test-studio-client.sh
+Core/Chatterbox/Engine/AgentWatchers.swift test-hubs.sh
+Core/Chatterbox/Engine/WorkThreadStore.swift test-work-threads.sh
 tests/agent-browser/outlook.js test-agent-browser.sh
 tests/work-threads/cli.py test-work-threads.sh
-Core/Chatterbox/Engine/ChatSession+Sidequest.swift test-sidequest.sh test-desk.sh
+Core/Chatterbox/Engine/ChatSession+Sidequest.swift test-sidequest.sh
 Core/ChatterboxRuntime/ChatSession+ContextEdits.swift test-turn-outputs.sh test-chatterbox-daemon.sh test-gemini-agent.sh
 Core/Shared/ContextEdit.swift test-turn-outputs.sh test-studio-client.sh test-mobile-home-nav.sh
 ChatterboxDaemon/ThreadReturn.swift test-chatterbox-daemon.sh

@@ -924,6 +924,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/desk-calls':return self.reply(DESK_CALLS)
   if self.path=='/test/automation-calls':return self.reply(AUTOMATION_CALLS)
   if self.path=='/v1/automations':return self.reply(AUTOMATIONS)
+  if self.path=='/v1/agents':return self.reply({'revision':DESK_REVISION,'agents':desk()['agents']})
+  if self.path.startswith('/v1/agents/') and self.path.endswith('/memory'):
+   aid=self.path.split('/')[3]
+   return self.reply({'agentID':aid,'directory':'/tmp/agent-memory','files':[
+    {'path':'projects.md','content':'# Projects (USA Archery)\n\n## Current Projects\n- Club of the Year Banner — print file ready\n\n## Past Projects\n- 2025 JOAD Handbook\n','updatedAt':stamp(10)},
+    {'path':'instructions.md','content':'# USA Archery Agent\n\n- Keep projects.md current.\n','updatedAt':stamp(60)}]})
+  if self.path.startswith('/v1/agents/') and self.path.endswith('/avatar'):
+   self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(PHOTO)));self.end_headers();self.wfile.write(PHOTO);return
   if self.path=='/v1/desk':return self.reply(desk())
   if (self.path.startswith('/v1/desk/agents/') or self.path.startswith('/v1/desk/assistants/')) and self.path.endswith('/memory'):
    aid=self.path.split('/')[4]
