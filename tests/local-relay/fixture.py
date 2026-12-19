@@ -25,6 +25,19 @@ agent_chat = dict(id="44444444-4444-4444-4444-444444444444", title="Archie", bac
 desk_agent = dict(id="55555555-5555-5555-5555-555555555555", name="Archie", scopeKind="general",
                   scopeLabel="USA Archery", sessionID=agent_chat["id"], enabled=True, createdAt=now)
 desk_task = dict(id="66666666-6666-6666-6666-666666666666", text="Review Studio deck", source="you", createdAt=now)
+browser_reply = dict(
+    id="77777777-7777-7777-7777-777777777777", kind="assistant",
+    text="Draft saved in Outlook.\n\n```actions\nOpen Agent Browser | chatterbox://browser\n```",
+    isStreaming=False, isCommentary=False, isPending=False, attachments=[], isQueued=False,
+)
+browser_tab = dict(id="tab-studio" if studio else "tab-laptop", title=name + " tab",
+                   url="https://studio.test/" if studio else "https://laptop.test/")
+browser_status_payload = dict(
+    isRunning=True, mode="headless", tabs=[browser_tab], selectedTabID=browser_tab["id"],
+    currentURL=browser_tab["url"], currentTitle=browser_tab["title"],
+    canGoBack=False, canGoForward=False, viewportWidth=1440, viewportHeight=960,
+    savedSites=[], frameSeq=0, groups=[],
+)
 authority, pin = key()
 access = secrets.token_hex(32)
 token = secrets.token_hex(32)
@@ -50,7 +63,13 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
-        if self.path == "/v1/chats" and self.headers.get("X-Chatterbox-Gateway") == access and self.headers.get("X-Chatterbox-Token") == token:
+        gateway = self.headers.get("X-Chatterbox-Gateway") == access
+        valid = (gateway and self.headers.get("X-Chatterbox-Token") == token)
+        if valid and self.path == "/v1/browser/detach":
+            return self.reply({"ok": True})
+        if valid and self.path == "/v1/browser/viewport":
+            return self.reply({"ok": True, "status": browser_status_payload})
+        if self.path == "/v1/chats" and valid:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             if not studio or body.get("title") != "Choose host" or Fake.created:
                 return self.reply({}, 409)
@@ -83,9 +102,20 @@ class Fake(http.server.BaseHTTPRequestHandler):
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/chats/" + chat["id"]:
-            return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[], earlierCount=0))
+            return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[browser_reply], earlierCount=0))
         if path == "/v1/chats/" + agent_chat["id"]:
-            return self.reply(dict(revision=1, summary=agent_chat, settings="Claude", items=[], earlierCount=0))
+            return self.reply(dict(revision=1, summary=agent_chat, settings="Claude", items=[browser_reply], earlierCount=0))
+        if path == "/v1/browser/status":
+            return self.reply(browser_status_payload)
+        if path == "/v1/browser/frame":
+            self.send_response(204)
+            self.send_header("X-Frame-Seq", "0")
+            self.send_header("X-Viewport-Width", "1440")
+            self.send_header("X-Viewport-Height", "960")
+            self.send_header("X-Tab-ID", browser_tab["id"])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if path == "/v1/desk":
             return self.reply(dict(revision=1, needsYou=[], incoming=[desk_task] if studio else [],
                                    working=[], ready=[], done=[], agents=[desk_agent] if studio else []))

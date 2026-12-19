@@ -108,6 +108,29 @@ extension HomeNavTests {
         activityLaptop.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
         XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac")
+        // Non-active Mac thread: both the in-chat action button and the globe shortcut must open
+        // Agent Browser connected to Relay test Mac (not active Studio Box).
+        let openBrowserAction = app.buttons["Open Agent Browser"].firstMatch
+        XCTAssertTrue(openBrowserAction.waitForExistence(timeout: 8), "Non-active Mac thread should show Open Agent Browser action")
+        openBrowserAction.tap()
+        let browserTitle = app.descendants(matching: .any)["browser-session-title"].firstMatch
+        XCTAssertTrue(browserTitle.waitForExistence(timeout: 10), "Agent Browser must open from non-active Mac thread")
+        XCTAssertEqual(browserTitle.label, "Test project · Relay test Mac")
+        capture("browser-non-active-mac", app)
+        let closeBrowser = app.buttons["Close Agent Browser"].firstMatch
+        XCTAssertTrue(closeBrowser.waitForExistence(timeout: 6))
+        closeBrowser.tap()
+        XCTAssertTrue(browserTitle.waitForNonExistence(timeout: 6))
+        let globeButton = app.buttons["rail-browser"].exists && app.buttons["rail-browser"].isHittable
+            ? app.buttons["rail-browser"].firstMatch
+            : app.buttons["header-browser"].firstMatch
+        XCTAssertTrue(globeButton.waitForExistence(timeout: 6), "Globe button should be available for open thread")
+        globeButton.tap()
+        XCTAssertTrue(browserTitle.waitForExistence(timeout: 10), "Globe button must open Agent Browser for non-active Mac thread")
+        XCTAssertEqual(browserTitle.label, "Test project · Relay test Mac")
+        XCTAssertTrue(closeBrowser.waitForExistence(timeout: 6))
+        closeBrowser.tap()
+        XCTAssertTrue(browserTitle.waitForNonExistence(timeout: 6))
         let activityBack = app.navigationBars.buttons.element(boundBy: 0)
         if activityBack.exists && activityBack.isHittable { activityBack.tap() }
         // Agents tab: unified across paired Macs without duplicates, routed to Mac Studio (Desk host).
@@ -119,6 +142,13 @@ extension HomeNavTests {
         agentCards.firstMatch.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
         XCTAssertEqual(app.buttons["chat-title"].value as? String, "Studio Box", "Studio agent opens directly on Mac Studio")
+        XCTAssertTrue(openBrowserAction.waitForExistence(timeout: 8))
+        openBrowserAction.tap()
+        XCTAssertTrue(browserTitle.waitForExistence(timeout: 10), "Agent Browser must open from Studio agent thread")
+        XCTAssertEqual(browserTitle.label, "Archie · Studio Box")
+        XCTAssertTrue(closeBrowser.waitForExistence(timeout: 6))
+        closeBrowser.tap()
+        XCTAssertTrue(browserTitle.waitForNonExistence(timeout: 6))
     }
 
     @MainActor func testDevRelayPairAndRestore() throws {

@@ -72,11 +72,7 @@ struct ChatterboxMobileApp: App {
                     MobileUsageView().environment(store)
                 }
             }
-            .fullScreenCover(isPresented: Binding(get: { store.showingAgentBrowser }, set: { store.showingAgentBrowser = $0 })) {
-                MobileAgentBrowserView()
-                    .environment(store)
-                    .environment(\.foldDivision, foldDivision)
-            }
+            .modifier(AgentBrowserCoverModifier(hosts: hosts, foldDivision: foldDivision))
             .onOpenURL { url in
                 guard url.scheme == Flavor.current.urlScheme else { return }
                 if let shortcut = WidgetChatShortcut(url: url) {
@@ -148,6 +144,25 @@ struct ChatterboxMobileApp: App {
                 }
             }
             #endif
+        }
+    }
+}
+
+/// Isolates Agent Browser cover observation from `WindowGroup.body` so opening or dismissing
+/// Agent Browser never re-evaluates `ChatterboxTabs` or resets navigation state.
+private struct AgentBrowserCoverModifier: ViewModifier {
+    let hosts: MobileHosts
+    let foldDivision: CGRect?
+
+    func body(content: Content) -> some View {
+        content.fullScreenCover(item: Binding(
+            get: { hosts.agentBrowserPresentation },
+            set: { if $0 == nil { hosts.dismissAgentBrowser() } }
+        )) { target in
+            MobileAgentBrowserView()
+                .id(target.id)
+                .environment(target.store)
+                .environment(\.foldDivision, foldDivision)
         }
     }
 }
