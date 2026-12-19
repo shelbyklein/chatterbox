@@ -418,6 +418,14 @@ struct ChatterboxTabs: View {
             Button("OK", role: .cancel) {}
         } message: { Text(store.feedbackProblem ?? "") }
         .onAppear(perform: settleTab)
+        // "Go to Desk" from a thread card menu: open the Desk unfiltered so MobileDeskView can
+        // jump to the card's column, scroll to it, and highlight it.
+        .onChange(of: store.activeDeskReveal, initial: true) { _, request in
+            guard request != nil else { return }
+            deskFilter = .all
+            tab = Self.agents
+            showingDesk = true
+        }
         // A tapped notification, or a session opened from the Desk, opens in the tab its chat
         // lives in; that tab's list opens it (ChatListView). Also at launch, from a notification.
         .onChange(of: store.pendingChat, initial: true) { _, id in

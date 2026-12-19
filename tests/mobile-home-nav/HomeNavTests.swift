@@ -4908,6 +4908,60 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(meter.label.contains("0 / 24 MB"), "clearing media resets usage to 0 / 24 MB in the same thread: \(meter.label)")
   capture("gemini-media-cleared", geminiApp)
  }
+
+ /// Long-pressing a thread card with a Desk card in Activity or Projects offers "Go to Desk",
+ /// which jumps to the Desk on that thread's column and highlights the matching card.
+ @MainActor func testActivityGoToDeskHighlightsCard() async throws {
+  try await fixture("reset")
+  let app = XCUIApplication()
+  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort]
+  app.launchArguments = ["-deskIntroduced", "YES", "-mobileChatListPage", "activity", "-mobileChatListCards", "YES"]
+  app.launch()
+  XCTAssertTrue(tab("Activity", app).waitForExistence(timeout: 15))
+  // 1. Thread without a Desk card (Loose chat) must NOT show "Go to Desk".
+  let loose = app.descendants(matching: .any)["activity-pinned-" + uuid("Loose chat")].firstMatch
+  for _ in 0..<3 where !loose.exists || !loose.isHittable { app.swipeUp() }
+  XCTAssertTrue(loose.waitForExistence(timeout: 8), "Loose chat appears in Activity Pinned")
+  loose.press(forDuration: 1.0)
+  XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 5))
+  XCTAssertFalse(app.buttons["Go to Desk"].exists, "Threads without a Desk card omit Go to Desk")
+  app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.08)).tap()
+
+  // 2. Activity card with a Working Desk card (Galley) shows "Go to Desk" and jumps to Working + highlights it.
+  let galley = activity("Working: Galley", app)
+  for _ in 0..<3 where !galley.exists || !galley.isHittable { app.swipeDown() }
+  XCTAssertTrue(galley.waitForExistence(timeout: 8), "Galley card appears in Activity Working")
+  galley.press(forDuration: 1.0)
+  let goToDesk = app.buttons["Go to Desk"]
+  XCTAssertTrue(goToDesk.waitForExistence(timeout: 5), "Activity card with Desk card shows Go to Desk action")
+  capture("activity-go-to-desk-menu", app)
+  goToDesk.tap()
+  if deskPhone(app) {
+   let workingTab = app.buttons["desk-tab-working"]
+   XCTAssertTrue(workingTab.waitForExistence(timeout: 8), "Go to Desk opens the Desk view")
+   XCTAssertTrue(workingTab.isSelected, "Go to Desk selects the Working column for Galley")
+  }
+  let highlight = app.descendants(matching: .any)["desk-highlighted-card"].firstMatch
+  XCTAssertTrue(highlight.waitForExistence(timeout: 5), "Target Desk card is highlighted after jumping from Activity")
+  capture("desk-card-highlighted-working", app)
+  XCTAssertTrue(app.staticTexts["Galley"].waitForExistence(timeout: 5))
+
+  // 3. Chatterbox tab card with a Ready Desk card jumps straight to Ready + highlights it.
+  tab("Chatterbox", app).tap()
+  let chatterboxCard = app.buttons["chat-" + uuid("Chatterbox")]
+  XCTAssertTrue(chatterboxCard.waitForExistence(timeout: 8), "Chatterbox card appears on the Chatterbox tab")
+  chatterboxCard.press(forDuration: 1.0)
+  XCTAssertTrue(goToDesk.waitForExistence(timeout: 5), "Chatterbox card with Ready Desk card shows Go to Desk")
+  goToDesk.tap()
+  if deskPhone(app) {
+   let readyTab = app.buttons["desk-tab-ready"]
+   XCTAssertTrue(readyTab.waitForExistence(timeout: 8), "Go to Desk opens Desk from Chatterbox tab")
+   XCTAssertTrue(readyTab.isSelected, "Go to Desk switches to the Ready column for Chatterbox")
+  }
+  XCTAssertTrue(highlight.waitForExistence(timeout: 5), "Ready Desk card is highlighted")
+  capture("desk-card-highlighted-ready", app)
+  XCTAssertTrue(app.staticTexts["Chatterbox"].waitForExistence(timeout: 5))
+ }
  @MainActor func capture(_ name: String, _ app: XCUIApplication) {
   let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a)
  }
