@@ -15,8 +15,17 @@ address = "10.0.0.2" if studio else "10.0.0.1"
 name = "Test Studio" if studio else "Relay test Mac"
 # Two distinct services can hold independent copies of the very same chat.
 now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+earlier = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
 chat = dict(id="11111111-1111-1111-1111-111111111111", title="Test project", project="Test project",
             backend="codex", isRunning=False, isWaitingOnYou=False, updatedAt=now)
+# Host the Chatterbox project exclusively on the non-active Mac (Relay test Mac) so
+# multi-Mac tests verify the Chatterbox tab finds it across paired Macs even when active lacks it.
+chatterbox_chat = dict(id="88888888-8888-8888-8888-888888888888", title="Chatterbox", project="Chatterbox",
+                       subtitle="Main Chatterbox thread", backend="gemini", isRunning=False,
+                       isWaitingOnYou=False, updatedAt=earlier)
+chatterbox_sidechat = dict(id="99999999-9999-9999-9999-999999999999", title="Sidechat · Studio migration",
+                           subtitle="Nested sidechat", backend="claude", isRunning=False,
+                           isWaitingOnYou=False, updatedAt=earlier, sidechatOf=chatterbox_chat["id"])
 activity_item = dict(id="33333333-3333-3333-3333-333333333333", chatID=chat["id"], title=chat["title"],
                      backend=chat["backend"], endedAt=now)
 agent_chat = dict(id="44444444-4444-4444-4444-444444444444", title="Archie", backend="claude",
@@ -50,6 +59,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
     created = []
     paired = False
     upgraded = False
+    chatterbox_enabled = False
 
     def log_message(self, *args):
         pass
@@ -63,6 +73,12 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self):
+        if self.path == "/test/chatterbox":
+            Fake.chatterbox_enabled = True
+            return self.reply({"ok": True})
+        if self.path == "/test/chatterbox-off":
+            Fake.chatterbox_enabled = False
+            return self.reply({"ok": True})
         gateway = self.headers.get("X-Chatterbox-Gateway") == access
         valid = (gateway and self.headers.get("X-Chatterbox-Token") == token)
         if valid and self.path == "/v1/browser/detach":
@@ -95,14 +111,20 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if path == "/v1/addresses":
             return self.reply({"addresses": [address, "internet-studio@45.55.22.33" if studio else "internet@45.55.22.33"]})
         if path == "/v1/chats":
-            group = dict(id="projects", kind="projects", title="Projects", chats=[chat]+Fake.created)
+            project_chats = [chat] + ([chatterbox_chat, chatterbox_sidechat] if (not studio and Fake.chatterbox_enabled) else []) + Fake.created
+            group = dict(id="projects", kind="projects", title="Projects", chats=project_chats)
             agents = dict(id="agents", kind="agents", title="Agents", chats=[agent_chat])
-            return self.reply({"revision": 1+len(Fake.created), "groups": [group, agents], "activity": [activity_item]})
+            rev = 1 + len(Fake.created) + (10 if Fake.chatterbox_enabled else 0)
+            return self.reply({"revision": rev, "groups": [group, agents], "activity": [activity_item]})
         for created in Fake.created:
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/chats/" + chat["id"]:
             return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[browser_reply], earlierCount=0))
+        if not studio and path == "/v1/chats/" + chatterbox_chat["id"]:
+            return self.reply(dict(revision=1, summary=chatterbox_chat, settings="Gemini", items=[browser_reply], earlierCount=0))
+        if not studio and path == "/v1/chats/" + chatterbox_sidechat["id"]:
+            return self.reply(dict(revision=1, summary=chatterbox_sidechat, settings="Claude", items=[browser_reply], earlierCount=0))
         if path == "/v1/chats/" + agent_chat["id"]:
             return self.reply(dict(revision=1, summary=agent_chat, settings="Claude", items=[browser_reply], earlierCount=0))
         if path == "/v1/browser/status":

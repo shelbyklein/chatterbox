@@ -149,6 +149,35 @@ extension HomeNavTests {
         XCTAssertTrue(closeBrowser.waitForExistence(timeout: 6))
         closeBrowser.tap()
         XCTAssertTrue(browserTitle.waitForNonExistence(timeout: 6))
+        let agentBack = app.navigationBars.buttons.element(boundBy: 0)
+        if agentBack.exists && agentBack.isHittable { agentBack.tap() }
+        // Chatterbox tab: enable the Chatterbox project ONLY on the non-active Mac (Relay test Mac),
+        // then switch to the Chatterbox tab and verify it locates Chatterbox across paired Macs,
+        // displays Main thread + Sidechats, and opens Main thread on Relay test Mac.
+        let laptopHTTPPort = try XCTUnwrap(env["LEGACY_PORT"])
+        func postLaptop(_ path: String) {
+            var req = URLRequest(url: URL(string: "http://127.0.0.1:\(laptopHTTPPort)\(path)")!)
+            req.httpMethod = "POST"
+            let sem = DispatchSemaphore(value: 0)
+            var statusCode = 0
+            URLSession.shared.dataTask(with: req) { _, resp, _ in
+                statusCode = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                sem.signal()
+            }.resume()
+            XCTAssertEqual(sem.wait(timeout: .now() + 5), .success, "POST \(path) timed out")
+            XCTAssertEqual(statusCode, 200, "POST \(path) should return 200")
+        }
+        postLaptop("/test/chatterbox")
+        defer { postLaptop("/test/chatterbox-off") }
+        tab("Chatterbox", app).tap()
+        let mainThread = app.buttons["chat-88888888-8888-8888-8888-888888888888"]
+        let sidechat = app.buttons["chat-99999999-9999-9999-9999-999999999999"]
+        XCTAssertTrue(mainThread.waitForExistence(timeout: 15), "Chatterbox tab must populate from whichever paired Mac owns Chatterbox")
+        XCTAssertTrue(sidechat.waitForExistence(timeout: 6), "Chatterbox tab must list Sidechats from the owning Mac")
+        capture("chatterbox-tab-non-active-mac", app)
+        mainThread.tap()
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
+        XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac", "Chatterbox Main thread opens on its owning Mac")
     }
 
     @MainActor func testDevRelayPairAndRestore() throws {

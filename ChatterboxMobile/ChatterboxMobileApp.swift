@@ -332,7 +332,7 @@ struct ChatterboxTabs: View {
     @AppStorage("mobileChatsScope") private var chatsScope = Page.chats.rawValue
     /// Desk opens from the Agents tab (via the title button or an Agent card).
     @State private var showingDesk = false
-    @State private var screenshotDestination: UUID?
+    @State private var screenshotDestination: (id: UUID, ownerKey: String)?
     /// Optional scope filter when opening the Desk from a specific Agent card.
     @State private var deskFilter: Companion.DeskTagFilter = .all
     private let pages: [Page] = [.activity, .hubs, .chats, .projects]
@@ -387,13 +387,15 @@ struct ChatterboxTabs: View {
         // What changed, once after an update brings new lines (Shared/Changelog.swift).
         .whatsNewNote()
         .fullScreenCover(item: Binding(get: { store.screenshotReview }, set: { store.screenshotReview = $0 }), onDismiss: {
-            guard let id = screenshotDestination else { return }
+            guard let destination = screenshotDestination else { return }
             screenshotDestination = nil
-            store.pendingComposerFocus = id
-            store.pendingChat = id
+            let owner = store.hosts?.paired.first(where: { $0.computerKey == destination.ownerKey }) ?? store
+            owner.pendingComposerFocus = destination.id
+            store.pendingChatOwnerKey = destination.ownerKey
+            store.pendingChat = destination.id
         }) { review in
             ScreenshotSidechatEditor(review: review) { id in
-                screenshotDestination = id
+                screenshotDestination = (id, review.ownerKey)
                 store.screenshotReview = nil
             }
             .environment(store)
@@ -431,14 +433,28 @@ struct ChatterboxTabs: View {
         .onChange(of: store.pendingChat, initial: true) { _, id in
             guard let id else { return }
             Task {
+                let targetStore: MobileStore = {
+                    if let key = store.pendingChatOwnerKey,
+                       let match = store.hosts?.paired.first(where: { $0.computerKey == key }) {
+                        return match
+                    }
+                    if let match = store.hosts?.paired.first(where: { mac in
+                        mac.chatList?.groups.contains(where: { $0.chats.contains { $0.id == id } }) == true
+                    }) {
+                        return match
+                    }
+                    return store
+                }()
                 // The tab comes from the chat list; a new session may not be in it yet.
-                if store.chatList?.groups.contains(where: { $0.chats.contains { $0.id == id } }) != true { await store.loadChats() }
+                if targetStore.chatList?.groups.contains(where: { $0.chats.contains { $0.id == id } }) != true {
+                    await targetStore.loadChats()
+                }
                 guard store.pendingChat == id else { return }
                 // Activity lists everything active; All lists non-Agent chats; otherwise go to the chat's own tab.
-                let group = store.chatList?.groups.first { $0.chats.contains { $0.id == id } }
+                let group = targetStore.chatList?.groups.first { $0.chats.contains { $0.id == id } }
                 let isAgent = group?.kind == .agents
                     || group?.chats.first(where: { $0.id == id })?.agentID != nil
-                    || store.latestDesk?.agents?.contains(where: { $0.sessionID == id }) == true
+                    || targetStore.latestDesk?.agents?.contains(where: { $0.sessionID == id }) == true
                 if tab == Page.activity.rawValue || ((!isAgent || (store.hosts?.paired.count ?? 0) > 1) && tab == Page.chats.rawValue && ((store.hosts?.paired.count ?? 0) > 1 || chatsScope == Page.all.rawValue)) { return }
                 if isAgent {
                     showingDesk = false
@@ -486,7 +502,7 @@ struct ChatterboxTabs: View {
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {
-        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all || page == .agents)
+        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all || page == .agents || page == .projects)
             ? (store.hosts?.paired ?? [store])
             : [store]
         return stores.reduce(0) { total, mac in
