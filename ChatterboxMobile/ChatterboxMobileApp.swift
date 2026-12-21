@@ -129,10 +129,7 @@ struct ChatterboxMobileApp: App {
             }
             .task(id: "\(MobileAppState.shared.isActive)|\(hosts.paired.count)|\(hosts.active.isPaired)") {
                 guard MobileAppState.shared.isActive, !hosts.paired.isEmpty else { return }
-                while !Task.isCancelled {
-                    await hosts.refreshAll()
-                    do { try await Task.sleep(for: .seconds(4)) } catch { break }
-                }
+                await hosts.pollAll()
             }
             #if DEBUG && !CHATTERBOX_RELAY
             .task { await CompanionTransportProbe.runIfRequested() }
