@@ -465,6 +465,15 @@ func check(_ ok: Bool, _ label: String) {
     }
     check(model.pendingSpaceMove == nil && searchesCleared == 3 && model.selectedID == moved.id,
           "A repeat move into a busy Space reveals the selected thread")
+    // The Mac's Add Space and Move… New Space share Hub.createSpace through AppModel.
+    let madeSpace = try model.createSpace(named: "Field Notes", role: "Docs", inHub: playcaseHub.id)
+    let savedSpace = Hubs.load(from: URL(fileURLWithPath: root)).first { $0.id == playcaseHub.id }?.spokes.first { $0.id == madeSpace.id }
+    check(savedSpace?.label == "Field Notes" && savedSpace?.role == "Docs" && savedSpace?.domainFile == "domains/field-notes.md"
+          && fm.fileExists(atPath: madeSpace.target + "/CONTEXT.md")
+          && fm.fileExists(atPath: playcaseHub.folder + "/domains/field-notes.md"),
+          "AppModel.createSpace makes the Space's folder, CONTEXT.md and guide, and saves it")
+    check((try? model.createSpace(named: "field notes", inHub: playcaseHub.id)) == nil, "AppModel.createSpace refuses a name the Hub already has")
+
     if failures > 0 {
         print("\(failures) failed")
         exit(1)

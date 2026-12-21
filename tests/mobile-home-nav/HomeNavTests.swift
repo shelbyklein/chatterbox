@@ -125,6 +125,83 @@ final class HomeNavTests: XCTestCase {
   XCTAssertNil(created.first?["studio"])
  }
 
+ @MainActor func testHubNewSpace() async throws {
+  let app = try await launchSpaceHub()
+  let add = app.buttons["hub-new-space"]
+  XCTAssertTrue(add.waitForExistence(timeout:5) && add.isHittable, "the Spaces heading offers + New Space")
+  XCTAssertGreaterThanOrEqual(add.frame.height,43.5)
+  XCTAssertEqual(add.frame.midY,app.buttons["hub-spaces-disclosure"].frame.midY,accuracy:2,"on the Spaces heading")
+  add.tap()
+  let name = app.textFields["new-space-name"], role = app.textFields["new-space-role"]
+  let create = app.buttons["new-space-create"]
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  XCTAssertFalse(create.isEnabled,"Create waits for a name")
+  name.typeText("Launch Plan")
+  role.tap(); role.typeText("Ads")
+  capture("new-space-sheet",app)
+  create.tap()
+  let made = app.buttons["hub-space-project:/Users/fixture/launch-plan"]
+  XCTAssertTrue(made.waitForExistence(timeout:8),"the new Space shows in the Hub")
+  XCTAssertTrue(made.isSelected,"and is selected")
+  XCTAssertTrue(app.staticTexts["Launch Plan Threads"].exists)
+  capture("new-space-selected",app)
+  var requests = try await fixture("space-requests",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(requests.count,1)
+  XCTAssertEqual(requests.last?["name"] as? String,"Launch Plan")
+  XCTAssertEqual(requests.last?["role"] as? String,"Ads")
+  XCTAssertEqual(requests.last?["hub"] as? String,uuid("playcase-hub").lowercased())
+  // A name the Hub already has: the Mac's message, and the sheet stays to fix it.
+  add.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  name.typeText("product")
+  create.tap()
+  let error = app.descendants(matching:.any)["new-space-error"].firstMatch
+  XCTAssertTrue(error.waitForExistence(timeout:6))
+  XCTAssertTrue(error.label.contains("already has a Space"),error.label)
+  XCTAssertTrue(name.exists,"the sheet stays open")
+  capture("new-space-error",app)
+  app.buttons["Cancel"].firstMatch.tap()
+  XCTAssertTrue(name.waitForNonExistence(timeout:4))
+  // From the Hubs page: a Hub with no Spaces yet, through its card's long-press menu.
+  app.buttons["hubs-index"].tap()
+  let empty = app.buttons["hub-card-Empty Hub"]
+  XCTAssertTrue(empty.waitForExistence(timeout:5))
+  empty.press(forDuration:1.0)
+  let menuItem = app.buttons["New Space\u{2026}"].firstMatch
+  XCTAssertTrue(menuItem.waitForExistence(timeout:4),"a Hub card's menu offers New Space…")
+  menuItem.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  name.typeText("Docs")
+  create.tap()
+  XCTAssertTrue(app.staticTexts["Docs Threads"].waitForExistence(timeout:8),"the Hub opens on its new Space")
+  XCTAssertTrue(app.buttons["hub-space-project:/Users/fixture/Empty/docs"].isSelected)
+  XCTAssertTrue(add.exists,"a Hub keeps + New Space on its Spaces heading")
+  // New Chat's Space menu: New Space… makes one and picks it.
+  app.buttons["hub-new-thread"].tap()
+  let prompt = app.alerts["New Chat"]
+  XCTAssertTrue(prompt.waitForExistence(timeout:5))
+  prompt.buttons["Cancel"].tap()
+  openChatOptions(app)
+  let space = app.buttons["new-chat-space"].firstMatch
+  XCTAssertTrue(space.waitForExistence(timeout:6))
+  XCTAssertEqual(space.value as? String,"Docs")
+  space.tap()
+  let newSpace = app.buttons["new-chat-new-space"].firstMatch
+  XCTAssertTrue(newSpace.waitForExistence(timeout:4),"the Space menu offers New Space…")
+  XCTAssertTrue(app.buttons["Hub only"].firstMatch.exists,"beside the existing choices")
+  newSpace.tap()
+  XCTAssertTrue(name.waitForExistence(timeout:5))
+  name.typeText("Press Kit")
+  create.tap()
+  XCTAssertTrue(name.waitForNonExistence(timeout:8))
+  let picked = XCTNSPredicateExpectation(predicate:NSPredicate(format:"value == %@","Press Kit"),object:space)
+  XCTAssertEqual(XCTWaiter().wait(for:[picked],timeout:6),.completed,"the new Space is picked")
+  capture("new-chat-new-space",app)
+  requests = try await fixture("space-requests",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(requests.compactMap { $0["name"] as? String },["Launch Plan","product","Docs","Press Kit"])
+  XCTAssertEqual(requests.last?["hub"] as? String,"2082fa21-2026-55ee-871e-b15ab159ea01","made in Empty Hub")
+ }
+
  @MainActor func testHubSpacePills() async throws {
   let app = try await launchSpaceHub()
   let hub = app.buttons["hub-card-PlayCase"]

@@ -225,8 +225,11 @@ def browser_status():
  tab = next((x for x in BROWSER_TABS if x['id']==BROWSER_SELECTED), BROWSER_TABS[0] if BROWSER_TABS else dict(id='',title='',url=''))
  return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
+# Spaces made from the phone (POST /v1/hubs/<id>/spaces), by Hub id, and the requests as sent.
+NEW_SPACES={};SPACE_REQUESTS=[]
 def reset():
  BROWSER_PINS.clear();BROWSER_CLOSED.clear()
+ NEW_SPACES.clear();SPACE_REQUESTS.clear()
  ASYNC.clear()
  global VIEW_ICONS, MODEL_COLORS
  VIEW_ICONS=None
@@ -278,6 +281,18 @@ def summary(name,line,branch=None,waiting=False):
  return s
 PINNED=['Loose chat','SDHQ']
 SIDECHAT=False;ABOUT=False;HUB_SPACES=False;SPACE_WORK=False;CONTEXT_NOTICE=False
+def hub_spaces():
+ names=[('playcase.gg','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
+        ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
+        ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
+ spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
+ playcase,design=cid('playcase-hub'),cid('studio-hub')
+ return {'hubs':[{'id':playcase,'name':'PlayCase','kind':'vertical','folder':'/Users/fixture',
+    'spaces':spaces+NEW_SPACES.get(playcase,[]),'threadIDs':[t for space in spaces for t in space['threadIDs']]},
+    {'id':design,'name':'Design Hub','kind':'vertical','folder':'/Users/fixture/Design',
+     'spaces':[{'id':'posters','name':'Posters','folder':'/Users/fixture/Design/Print','threadIDs':[]}]+NEW_SPACES.get(design,[]),'threadIDs':[]},
+    {'id':cid('empty-hub'),'name':'Empty Hub','kind':'vertical','folder':'/Users/fixture/Empty',
+     'spaces':NEW_SPACES.get(cid('empty-hub'),[]),'threadIDs':[]}]}
 def chats():
  global READS,ACTIVITY
  READS+=1
@@ -603,6 +618,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/hub-spaces':
    global HUB_SPACES
    HUB_SPACES=True;return self.reply({'ok':True})
+  if HUB_SPACES and self.path.startswith('/v1/hubs/') and self.path.endswith('/spaces'):
+   hub=self.path.split('/')[3].lower();SPACE_REQUESTS.append(dict(body,hub=hub))
+   name=(body.get('name') or '').strip()
+   if not name:return self.reply({'error':'Give the Space a name.'},400)
+   known=[x['name'].lower() for h in hub_spaces()['hubs'] if h['id']==hub for x in h['spaces']]
+   if name.lower() in known:return self.reply({'error':'This Hub already has a Space called \u201c'+name+'\u201d.'},400)
+   folder=next(h['folder'] for h in hub_spaces()['hubs'] if h['id']==hub)+'/'+name.lower().replace(' ','-')
+   space={'id':'project:'+folder,'name':name,'role':body.get('role'),'folder':folder,'threadIDs':[]}
+   NEW_SPACES.setdefault(hub,[]).append(space)
+   return self.reply({'space':space,'hubs':hub_spaces()})
   if self.path=='/test/sidechat':
    global SIDECHAT
    SIDECHAT=True;return self.reply({'ok':True})
@@ -899,15 +924,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
    spaces=[dict(name=place,id=place,folder='/Users/fixture/USA Archery/'+place.lower(),threadIDs=[cid(title)]) for place,title in places]
    return self.reply(dict(hubs=[dict(id=cid('usa-hub'),name='USA Archery',kind='vertical',folder='/Users/fixture/USA Archery',
        spaces=spaces,threadIDs=[cid(title) for _,title in places])]))
-  if self.path=='/v1/hubs' and HUB_SPACES:
-   names=[('playcase.gg','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
-          ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
-          ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
-   spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
-   return self.reply({'hubs':[{'id':cid('playcase-hub'),'name':'PlayCase','kind':'vertical','folder':'/Users/fixture',
-      'spaces':spaces,'threadIDs':[t for space in spaces for t in space['threadIDs']]},
-      {'id':cid('studio-hub'),'name':'Design Hub','kind':'vertical','folder':'/Users/fixture/Design',
-       'spaces':[{'id':'posters','name':'Posters','folder':'/Users/fixture/Design/Print','threadIDs':[]}],'threadIDs':[]}]})
+  if self.path=='/test/space-requests':return self.reply(SPACE_REQUESTS)
+  if self.path=='/v1/hubs' and HUB_SPACES:return self.reply(hub_spaces())
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):

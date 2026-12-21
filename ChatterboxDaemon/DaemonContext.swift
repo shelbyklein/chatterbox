@@ -22,6 +22,18 @@ typealias AppModel=DaemonContext
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}
     var activeHubs:[Hub]{Hub.ordered(runtime.hubs.filter{$0.archivedAt==nil})}
     func hub(_ id:UUID)->Hub?{runtime.hubs.first{$0.id==id}}
+    /// A new Space in a Hub (Hub.createSpace, the Mac app's own logic), saved; the Mac app hears
+    /// of it through runtime.configuration, as when it changes Hubs itself.
+    @discardableResult
+    func createSpace(named name:String,role:String?=nil,inHub id:UUID) throws -> HubSpoke {
+        var hubs=runtime.hubs
+        guard let index=hubs.firstIndex(where:{$0.id==id}),hubs[index].archivedAt==nil else{
+            throw Hub.SpaceCreationError(message:"That Hub is gone.")
+        }
+        let spoke=try hubs[index].createSpace(named:name,role:role)
+        try runtime.updateHubs(hubs)
+        return spoke
+    }
     func chats(in studio:Studio)->[ChatSession]{
         let active=activeSessions
         let parents=Set(active.map(\.id)),converted=Set(active.compactMap{$0.record.convertedProjectFolder})
