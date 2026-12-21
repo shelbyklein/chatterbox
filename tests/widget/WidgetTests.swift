@@ -17,7 +17,7 @@ final class WidgetTests: XCTestCase {
             XCTAssertTrue(codex.isSelected && !claude.isSelected)
             XCTAssertEqual(app.textFields.count, 0, "the widget offers a tap target, not text input")
             claude.tap() // The actual App Intent button, not a fixture action.
-            XCTAssertTrue(app.staticTexts["Opus 5.5 · Medium"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.staticTexts["Opus 5.6 · Medium"].waitForExistence(timeout: 10))
             XCTAssertTrue(claude.isSelected && !codex.isSelected)
             let opened = app.staticTexts["opened-widget-link"]
             XCTAssertTrue(!opened.exists || opened.label.isEmpty, "selection must not open the app/chat URL")
@@ -32,7 +32,7 @@ final class WidgetTests: XCTestCase {
                 app.terminate()
                 app.launchEnvironment["WIDGET_RESET_SELECTION"] = "0"
                 app.launch()
-                XCTAssertTrue(app.staticTexts["Opus 5.5 · Medium"].waitForExistence(timeout: 10), "intent choice survives process relaunch")
+                XCTAssertTrue(app.staticTexts["Opus 5.6 · Medium"].waitForExistence(timeout: 10), "intent choice survives process relaunch")
                 XCTAssertTrue(app.buttons["widget-provider-claude"].isSelected)
                 app.buttons["widget-provider-codex"].tap()
                 XCTAssertTrue(app.staticTexts["Sol · Medium"].waitForExistence(timeout: 10))

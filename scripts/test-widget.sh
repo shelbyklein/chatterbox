@@ -69,7 +69,7 @@ xcodebuild -project "$artifacts/WidgetRegression.xcodeproj" -scheme WidgetPrevie
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$PWD/build/DerivedData-MobileTests" -testProductsPath "$artifacts/tests.xctestproducts" \
   ARCHS="$(uname -m)" build-for-testing > "$artifacts/build.log" 2>&1 || { tail -70 "$artifacts/build.log"; exit 1; }
-simulator=$(test_simulator iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+simulator=$(test_simulator iphone)
 status=0
 filter=()
 if [[ -n "${WIDGET_TEST_ONLY:-}" ]]; then

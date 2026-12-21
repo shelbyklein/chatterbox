@@ -30,7 +30,7 @@ p['NSAppTransportSecurity']={'NSAllowsLocalNetworking':True}
 plistlib.dump(p,open(path,'wb'))
 PY
 # A test device of this run's own (test-hygiene.sh), shut down when the run ends.
-simulator=$(test_simulator iphone com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-2)
+simulator=$(test_simulator iphone)
 for policy in before after; do
   if [[ "$policy" == before ]]; then candidate="$artifacts/before.app"; else candidate="$app"; fi
   xcrun simctl terminate "$simulator" com.shelbyklein.Chatterbox.mobile >/dev/null 2>&1 || true

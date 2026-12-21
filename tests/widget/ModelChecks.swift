@@ -19,7 +19,7 @@ import Foundation
             precondition(shortcut.effort == "medium")
         }
         precondition(WidgetChatShortcut.codex.model == "gpt-6.1-sol")
-        precondition(WidgetChatShortcut.claude.model == "claude-opus-5-5")
+        precondition(WidgetChatShortcut.claude.model == "claude-opus-5-6")
         for invalid in ["https://new-chat/codex", "chatterbox://new-chat/unknown", "chatterbox://chat/codex",
                         "chatterbox://new-chat/codex/", "chatterbox://new-chat/codex?model=other",
                         "chatterbox://new-chat/claude#other", "chatterbox://user@new-chat/codex", "chatterbox://new-chat:80/codex"] {

@@ -3083,7 +3083,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(reads["refreshes"],0,"opening Usage never forces a provider refresh")
   capture("usage",app)
   // A quick start replaces the open Usage sheet, as when returning from Home.
-  for (index,agent,model) in [(0,"codex","gpt-6.1-sol"),(1,"claude","claude-opus-5-5")] {
+  for (index,agent,model) in [(0,"codex","gpt-6.1-sol"),(1,"claude","claude-opus-5-6")] {
    XCUIDevice.shared.press(.home)
    if index==1 { app.terminate() } // Cold launch must retain the requested model too.
    app.open(URL(string:index == 0 ? "chatterbox://new-chat" : "chatterbox://new-chat/"+agent)!)
