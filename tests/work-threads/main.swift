@@ -82,6 +82,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
               && work.workingFolder == front.workingFolder, "a fresh thread in the front thread's folder, its work thread")
     try check(work.title == "Highlights sync" && work.record.backend == .claude && work.record.model == "sonnet" && work.record.effort == "high",
               "named as asked, on the front thread's agent and model")
+    try check(work.record.claudeMode == "bypassPermissions" && work.record.claudeCanEdit == true
+              && work.record.codex?.mode == "fullAccess" && work.record.codex?.canEdit == true
+              && work.record.gemini?.mode == "bypass",
+              "work threads start with bypass permissions across Claude, Codex, and Gemini")
     try check(work.items.first { $0.kind == .user }?.text == brief, "the brief is its first message")
     try check(front.items.last?.kind == .notice && front.items.last?.sidequest == work.id && front.items.last?.text.contains("Highlights sync") == true,
               "the front thread notes it started, with a way to open it")
@@ -118,7 +122,9 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     let second = try await start(agent, from: front, "Cover art", brief: "Draw three covers. hold", agent: "codex")
     front.isRunning = false
     let art = runtime.session(second.summary.id)!
-    try check(art.record.backend == .codex && art.record.codex?.folder == front.workingFolder, "another agent when chosen, in the same folder")
+    try check(art.record.backend == .codex && art.record.codex?.folder == front.workingFolder
+              && art.record.codex?.mode == "fullAccess" && art.record.codex?.canEdit == true,
+              "another agent when chosen, in the same folder with full access")
     try await wait("the second work thread is working") { art.isRunning }
     try await refused("only a work thread reports", "not_work_thread") {
         try await agent.request("work", body: ["action": "report", "chatID": .string(front.id.uuidString), "text": "x"])
