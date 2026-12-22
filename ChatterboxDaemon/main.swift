@@ -72,6 +72,8 @@ Task { @MainActor in
             // Booted simulators nothing has used for half an hour are shut down (the whole Mac's).
             let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
         }
+        // Spaces the workspace sync brings from the other Mac show without a restart.
+        Timer.scheduledTimer(withTimeInterval:3,repeats:true){_ in MainActor.assumeIsolated{_=runtime.refreshHubs()}}
         // How hard the Mac is working: Chatterbox holds its own work back before it's too much.
         let pressure=PressureMonitor(runtime:runtime);PressureMonitor.shared=pressure
         pressure.onChange={snapshot in runtime.publishUIRequest("pressure.changed",payload:(try? JSON.value(snapshot)) ?? .null)}

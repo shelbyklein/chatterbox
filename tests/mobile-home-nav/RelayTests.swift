@@ -178,6 +178,18 @@ extension HomeNavTests {
         mainThread.tap()
         XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
         XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac", "Chatterbox Main thread opens on its owning Mac")
+        // Hubs sync between the paired Macs, so New Space names neither of them.
+        app.terminate()
+        app.launchEnvironment["TEST_INVITE"] = nil
+        app.launchArguments = ["-mobileChatListPage","hubs","-deskIntroduced","YES"]
+        app.launch()
+        let hub = app.buttons["hub-card-Synced Hub"]
+        XCTAssertTrue(hub.waitForExistence(timeout: 15))
+        hub.tap()
+        XCTAssertTrue(app.buttons["hub-new-space"].waitForExistence(timeout: 6))
+        app.buttons["hub-new-space"].tap()
+        XCTAssertTrue(app.staticTexts["Makes a folder with its own CONTEXT.md in Synced Hub, synced between your Macs."].waitForExistence(timeout: 6))
+        capture("new-space-synced", app)
     }
 
     @MainActor func testDevRelayPairAndRestore() throws {

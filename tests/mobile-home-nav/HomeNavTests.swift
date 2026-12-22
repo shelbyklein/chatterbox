@@ -136,6 +136,7 @@ final class HomeNavTests: XCTestCase {
   let create = app.buttons["new-space-create"]
   XCTAssertTrue(name.waitForExistence(timeout:5))
   XCTAssertFalse(create.isEnabled,"Create waits for a name")
+  XCTAssertTrue(app.staticTexts["Makes a folder with its own CONTEXT.md in PlayCase."].exists,"one Mac: nothing about syncing")
   name.typeText("Launch Plan")
   role.tap(); role.typeText("Ads")
   capture("new-space-sheet",app)

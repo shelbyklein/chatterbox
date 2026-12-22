@@ -107,6 +107,44 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(garbage.status == 400, "a malformed request is refused")
     try check(savedSpokes().count == before, "no refusal saved anything")
 
+    // Folder names the sync between Macs won't carry (one stops all of it), or the Hub's own.
+    for (name, slug) in [("Notes", "notes-space"), ("Work", "work-space"), ("Domains", "domains-space")] {
+        let reserved = try Companion.decoder.decode(Companion.HubSpaceCreated.self, from: try create(playcase.id, name).body).space
+        try check(reserved.name == name && reserved.folder == RuntimePaths.normalize(playcase.folder + "/" + slug)
+                  && savedSpokes().first { $0.label == name }?.domainFile == "domains/\(slug).md", "\(name) gets the folder \(slug)")
+    }
+
+    // The sync rewrites Hubs.json under the running service when a Space is made on another Mac.
+    try check(runtime.refreshHubs() == false, "the service's own save isn't taken for a synced change")
+    func syncIn(_ name: String) throws {
+        var hubs = Hubs.load(from: root)
+        let at = hubs.firstIndex { $0.id == playcase.id }!
+        hubs[at].spokes.append(HubSpoke(kind: .project, target: playcase.folder + "/" + name.lowercased(), label: name))
+        try Hubs.save(hubs, to: root)
+    }
+    func lists(_ name: String) throws -> Bool {
+        let reply = server.respond(to: request("/v1/hubs", "GET", Data(), headers))
+        return try Companion.decoder.decode(Companion.HubList.self, from: reply.body).hubs
+            .first { $0.id == playcase.id }?.spaces.contains { $0.name == name } == true
+    }
+    try syncIn("Synced")
+    try check(try lists("Synced") == false, "a synced Space isn't known before the service looks")
+    let beforeSync = runtime.state.sequence
+    try check(runtime.refreshHubs() && (try lists("Synced")), "a synced Space is listed without a restart")
+    try check(runtime.state.sequence > beforeSync && runtime.state.events.last?.kind == "runtime.configuration",
+              "the Mac app and phone are told")
+    try check(runtime.refreshHubs() == false, "nothing more to take in")
+    try syncIn("Arrived")
+    try check(try create(playcase.id, "Made Here").status == 200, "a Space made right after a sync")
+    try check(["Synced", "Arrived", "Made Here"].allSatisfy { name in savedSpokes().contains { $0.label == name } },
+              "keeps the synced ones, it doesn't save over them")
+    let hubsFile = root.appendingPathComponent("Hubs.json"), good = try Data(contentsOf: hubsFile)
+    try Data("[{".utf8).write(to: hubsFile)
+    try check(runtime.refreshHubs() == false && (try lists("Synced")), "an unreadable Hubs.json changes nothing")
+    try fm.removeItem(at: hubsFile)
+    try check(runtime.refreshHubs() == false && (try lists("Synced")), "a missing Hubs.json changes nothing")
+    try good.write(to: hubsFile)
+
     // The Mac app's own Add Space (the same Hub.createSpace) makes the same layout.
     var direct = Hub(name: "Direct")
     let shared = try direct.createSpace(named: "Docs")

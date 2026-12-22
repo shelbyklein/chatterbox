@@ -140,7 +140,8 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if path == "/v1/agents":
             return self.reply(dict(revision=1, agents=[agent_record] if studio else []))
         if path == "/v1/hubs":
-            return self.reply({"hubs": []})
+            return self.reply({"hubs": [dict(id="77777777-7777-7777-7777-777777777777", name="Synced Hub", kind="vertical",
+                                             folder="/Users/fixture/Synced", spaces=[], threadIDs=[])]})
         self.reply({}, 404)
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)

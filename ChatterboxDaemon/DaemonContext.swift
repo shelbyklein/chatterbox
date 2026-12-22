@@ -26,6 +26,7 @@ typealias AppModel=DaemonContext
     /// of it through runtime.configuration, as when it changes Hubs itself.
     @discardableResult
     func createSpace(named name:String,role:String?=nil,inHub id:UUID) throws -> HubSpoke {
+        runtime.refreshHubs()
         var hubs=runtime.hubs
         guard let index=hubs.firstIndex(where:{$0.id==id}),hubs[index].archivedAt==nil else{
             throw Hub.SpaceCreationError(message:"That Hub is gone.")
