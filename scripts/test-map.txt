@@ -165,3 +165,6 @@ scripts/tests-for.sh test-studio-run.sh
 scripts/testflight.sh test-studio-run.sh
 tests/hub-spaces-service/ test-hub-spaces-service.sh
 ChatterboxDaemon/DaemonContext.swift test-hub-spaces-service.sh
+
+# The Mac app quits with the What's New note open.
+Core/Shared/Changelog.swift  test-whats-new-quit.sh
