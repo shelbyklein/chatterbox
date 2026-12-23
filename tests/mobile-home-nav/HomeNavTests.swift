@@ -872,6 +872,55 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:4))
  }
 
+ /// Taps on the live page: every one is sent, a thumb that rolls included, while new frames keep
+ /// arriving; a slide is a scroll and never a tap; a pinch is neither.
+ @MainActor func testBrowserTaps() async throws {
+  try await fixture("reset"); try await fixture("browser-live")
+  let app=chatterboxHome()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  let page=app.descendants(matching:.any)["browser-live-page"].firstMatch
+  XCTAssertTrue(page.waitForExistence(timeout:10))
+  try await Task.sleep(for:.seconds(1.5))
+  func sent() async throws -> [[String:Any]] {
+   try await Task.sleep(for:.milliseconds(700))
+   return try await fixture("browser-actions",method:"GET") as! [[String:Any]]
+  }
+  func kinds(_ actions:[[String:Any]],_ kind:String)->[[String:Any]] {actions.filter{$0["kind"] as? String==kind}}
+  let middle=page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+  for _ in 0..<10 {middle.tap()}
+  var actions=try await sent()
+  XCTAssertEqual(kinds(actions,"tap").count,10,"every quick tap is sent once")
+  XCTAssertEqual(kinds(actions,"scroll").count,0)
+  let aimed=try XCTUnwrap(kinds(actions,"tap").first?["x"] as? Double), aimedY=try XCTUnwrap(kinds(actions,"tap").first?["y"] as? Double)
+  // 12 pt of roll: too far for the old tap, too short for its scroll.
+  for (dx,dy) in [(0.0,12.0),(12,0),(-8,8),(0,-12),(9,-7)] {
+   middle.press(forDuration:0.05,thenDragTo:middle.withOffset(CGVector(dx:dx,dy:dy)))
+  }
+  actions=try await sent()
+  XCTAssertEqual(kinds(actions,"tap").count,15,"a tap whose finger rolls is still a tap")
+  XCTAssertEqual(kinds(actions,"scroll").count,0,"and not a scroll")
+  let rolled=try XCTUnwrap(kinds(actions,"tap").last)
+  XCTAssertEqual(try XCTUnwrap(rolled["x"] as? Double),aimed,accuracy:2,"it lands where the finger did")
+  XCTAssertEqual(try XCTUnwrap(rolled["y"] as? Double),aimedY,accuracy:2)
+  // Slides, a short one included.
+  middle.press(forDuration:0.05,thenDragTo:middle.withOffset(CGVector(dx:0,dy:-24)))
+  actions=try await sent()
+  var moved=kinds(actions,"scroll").reduce(0){$0+(($1["deltaY"] as? Double) ?? 0)}
+  XCTAssertGreaterThan(moved,15,"a short slide scrolls all the way")
+  middle.press(forDuration:0.05,thenDragTo:middle.withOffset(CGVector(dx:0,dy:-120)))
+  actions=try await sent()
+  moved=kinds(actions,"scroll").reduce(0){$0+(($1["deltaY"] as? Double) ?? 0)}
+  XCTAssertGreaterThan(moved,110)
+  XCTAssertEqual(kinds(actions,"tap").count,15,"a slide is never a tap")
+  page.pinch(withScale:2,velocity:2)
+  let zoomed=try await sent()
+  XCTAssertEqual(kinds(zoomed,"tap").count,15,"a pinch doesn't tap")
+  capture("browser-live-taps",app)
+ }
+
  @MainActor func testBrowserVerticalTabs() async throws {
   try await fixture("reset")
   let app=chatterboxHome()

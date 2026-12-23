@@ -213,6 +213,7 @@ BROWSER_CLOSED=[]
 BROWSER_TABS = []
 BROWSER_SELECTED = 'tab-one'
 BROWSER_ACTIONS = []
+BROWSER_LIVE=[];BROWSER_VIEW=[390,700];BROWSER_FRAME=0
 BROWSER_GROUPS = []
 def browser_groups():
  # Two chats' tab groups, a tab no chat uses and a saved group (testBrowserAgentTabsFirst).
@@ -228,7 +229,7 @@ def browser_status():
 # Spaces made from the phone (POST /v1/hubs/<id>/spaces), by Hub id, and the requests as sent.
 NEW_SPACES={};SPACE_REQUESTS=[]
 def reset():
- BROWSER_PINS.clear();BROWSER_CLOSED.clear()
+ BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
  ASYNC.clear()
  global VIEW_ICONS, MODEL_COLORS
@@ -544,7 +545,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
     rows.append(dict(tab,group=group['name'] if group else None,pinned=tab['id'] in BROWSER_PINS,lastUsed=100,reasons=[] if group else ['Unassigned']))
    return self.reply(dict(rows=rows,recentlyClosed=BROWSER_CLOSED,options=dict(automatic=False,idleDays=3,closeArchived=True,savedDays=30,recoveryDays=7)))
   if self.path=='/v1/browser/detach':return self.reply({'ok':True})
-  if self.path=='/v1/browser/viewport':return self.reply(dict(ok=True,status=browser_status()))
+  if self.path=='/v1/browser/viewport':
+   BROWSER_VIEW[:]=[body['width'],body['height']];return self.reply(dict(ok=True,status=browser_status()))
   if self.path=='/v1/browser/action':
    BROWSER_ACTIONS.append(body)
    if body['kind']=='selectTab':BROWSER_SELECTED=body['tabID']
@@ -650,6 +652,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
   if self.path=='/test/browser-groups':browser_groups();return self.reply({'ok':True})
+  if self.path=='/test/browser-live':BROWSER_LIVE.append(True);return self.reply({'ok':True})
   if self.path=='/test/tall-question':
    global TALL_QUESTION
    TALL_QUESTION=True;return self.reply({'ok':True})
@@ -929,6 +932,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
+   if BROWSER_LIVE:
+    # A page that never stops changing (testBrowserTaps): a new frame about 20 times a second.
+    global BROWSER_FRAME
+    time.sleep(0.05);BROWSER_FRAME+=1;w,h=BROWSER_VIEW;shade=60+BROWSER_FRAME%120
+    chunk=lambda k,d:struct.pack('>I',len(d))+k+d+struct.pack('>I',zlib.crc32(k+d))
+    data=b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,0,0,0,0))+chunk(b'IDAT',zlib.compress((b'\0'+bytes([shade])*w)*h,1))+chunk(b'IEND',b'')
+    self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(data)))
+    for k,v in [('X-Frame-Seq',BROWSER_FRAME),('X-Viewport-Width',w),('X-Viewport-Height',h),('X-Tab-ID',BROWSER_SELECTED)]:self.send_header(k,str(v))
+    self.end_headers();self.wfile.write(data);return
    time.sleep(0.5);self.send_response(204);self.end_headers();return
   if self.path.split('?')[0]=='/v1/archived':
    from urllib.parse import parse_qs,urlparse
