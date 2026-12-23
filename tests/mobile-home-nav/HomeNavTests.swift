@@ -921,6 +921,118 @@ final class HomeNavTests: XCTestCase {
   capture("browser-live-taps",app)
  }
 
+ /// The closed Duo: the camera covers none of the browser's buttons whichever way it's held, and
+ /// typing leaves the page in view, at the field, between the bars and the keyboard.
+ @MainActor func testBrowserClosedDuo() async throws {
+  guard let hinge=XCUIDevice.shared.hinge else { throw XCTSkip("needs an iPhone Duo") }
+  let was=hinge.angle
+  hinge.angle=0
+  XCUIDevice.shared.orientation = .portrait
+  defer { XCUIDevice.shared.orientation = .portrait; hinge.angle=was }
+  try await fixture("reset"); try await fixture("browser-live")
+  let app=chatterboxHome()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  let page=app.descendants(matching:.any)["browser-live-page"].firstMatch
+  XCTAssertTrue(page.waitForExistence(timeout:10))
+  // The camera as iOS reports it, upright: a 37 pt circle 29 pt in from the top and right edges.
+  for (name,way) in [("portrait",UIDeviceOrientation.portrait),("left",.landscapeLeft),("right",.landscapeRight)] {
+   XCUIDevice.shared.orientation=way
+   try await Task.sleep(for:.seconds(1.5))
+   capture("closed-duo-"+name,app)
+   let w=app.windows.firstMatch.frame.width, h=app.windows.firstMatch.frame.height, size=CGSize(width:37,height:37)
+   let camera:CGRect = switch way {
+    case .landscapeLeft: CGRect(origin:CGPoint(x:29.3,y:29.3),size:size)
+    case .landscapeRight: CGRect(origin:CGPoint(x:w-66.3,y:h-66.3),size:size)
+    default: CGRect(origin:CGPoint(x:w-66.3,y:29.3),size:size)
+   }
+   XCTAssertEqual(w>h,way != .portrait,"turned")
+   for id in ["Close Agent Browser","browser-viewport-mode","Reload","Saved Sites","Type / Paste","browser-tabs-toggle"] {
+    let button=app.buttons[id].firstMatch
+    XCTAssertTrue(button.exists,id)
+    print("CBTEST \(name) \(id) \(button.frame)")
+    XCTAssertFalse(button.frame.intersects(camera),"\(id) is under the camera, \(name)")
+    XCTAssertTrue(app.windows.firstMatch.frame.contains(button.frame),"\(id) is on the screen, \(name)")
+   }
+  }
+  XCUIDevice.shared.orientation = .portrait
+  try await Task.sleep(for:.seconds(1.5))
+
+  func sent(_ kind:String) async throws -> [[String:Any]] {
+   try await Task.sleep(for:.milliseconds(700))
+   return (try await fixture("browser-actions",method:"GET") as! [[String:Any]]).filter{$0["kind"] as? String==kind}
+  }
+  let whole=page.frame, view=try await fixture("browser-view",method:"GET") as! [Int]
+  var taps:[[String:Any]]
+  // A field near the foot of the page, where the keyboard comes up.
+  page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.8)).tap()
+  taps=try await sent("tap")
+  let field=try XCTUnwrap(taps.last?["y"] as? Double)
+  app.buttons["Type / Paste"].firstMatch.tap()
+  let input=app.textFields["Type, dictate, or AutoFill to page…"].firstMatch
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5) && input.exists)
+  try await Task.sleep(for:.seconds(1))
+  capture("closed-duo-typing",app)
+  let shown=page.frame
+  print("CBTEST whole=\(whole) typing=\(shown) keyboard=\(app.keyboards.firstMatch.frame) input=\(input.frame)")
+  XCTAssertGreaterThan(shown.height,180,"the page stays in view while typing")
+  XCTAssertLessThanOrEqual(shown.maxY,input.frame.minY,"above the box")
+  XCTAssertLessThan(input.frame.maxY,app.keyboards.firstMatch.frame.minY,"which is above the keyboard")
+  let resized=try await fixture("browser-view",method:"GET") as! [Int]
+  XCTAssertEqual(resized,view,"the page isn't laid out again")
+  page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+  taps=try await sent("tap")
+  let middle=try XCTUnwrap(taps.last?["y"] as? Double)
+  XCTAssertEqual(middle,field,accuracy:Double(shown.height)*0.5,"it shows the field tapped before typing")
+  // A slide uncovers the top of the page, then scrolls it.
+  let before=try await sent("scroll").count
+  let center=page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.2))
+  center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:0,dy:100)))
+  let after=try await sent("scroll").count
+  XCTAssertEqual(after,before,"the hidden part comes first")
+  for _ in 0..<5 {center.press(forDuration:0.05,thenDragTo:center.withOffset(CGVector(dx:0,dy:130)))}
+  let scrolled=try await sent("scroll").count
+  XCTAssertGreaterThan(scrolled,before,"then the page scrolls")
+  page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.05)).tap()
+  taps=try await sent("tap")
+  let top=try XCTUnwrap(taps.last?["y"] as? Double)
+  XCTAssertLessThan(top,30,"the page's top can be reached")
+  input.tap(); input.typeText("hello")
+  app.buttons["Send"].firstMatch.tap()
+  var typed=try await sent("insertText")
+  XCTAssertEqual(typed.last?["text"] as? String,"hello")
+  app.buttons["browser-typing-done"].tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1))
+  XCTAssertEqual(page.frame.height,whole.height,accuracy:1,"Done gives the whole page back")
+  // On its side there's far less height: the page still shows, and Done brings the address back.
+  XCUIDevice.shared.orientation = .landscapeLeft
+  try await Task.sleep(for:.seconds(1.5))
+  app.buttons["Type / Paste"].firstMatch.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1))
+  capture("closed-duo-left-typing",app)
+  print("CBTEST side typing=\(page.frame) input=\(input.frame) keyboard=\(app.keyboards.firstMatch.frame)")
+  XCTAssertGreaterThan(page.frame.height,150,"the page stays in view on its side")
+  XCTAssertLessThan(input.frame.maxY,app.keyboards.firstMatch.frame.minY)
+  XCTAssertTrue(app.buttons["Paste"].firstMatch.isHittable && app.buttons["browser-typing-done"].isHittable)
+  input.typeText("side"); app.buttons["Send"].firstMatch.tap()
+  typed=try await sent("insertText")
+  XCTAssertEqual(typed.last?["text"] as? String,"side")
+  app.buttons["browser-typing-done"].tap()
+  XCTAssertTrue(app.buttons["Close Agent Browser"].firstMatch.waitForExistence(timeout:5))
+  XCUIDevice.shared.orientation = .portrait
+  try await Task.sleep(for:.seconds(1.5))
+  // The address box brings up the same keyboard.
+  app.textFields["URL or search…"].firstMatch.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1))
+  XCTAssertGreaterThan(page.frame.height,180)
+  capture("closed-duo-address",app)
+ }
+
  @MainActor func testBrowserVerticalTabs() async throws {
   try await fixture("reset")
   let app=chatterboxHome()

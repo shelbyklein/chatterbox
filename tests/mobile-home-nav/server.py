@@ -930,6 +930,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/space-requests':return self.reply(SPACE_REQUESTS)
   if self.path=='/v1/hubs' and HUB_SPACES:return self.reply(hub_spaces())
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
+  if self.path=='/test/browser-view':return self.reply(BROWSER_VIEW)
   if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
    if BROWSER_LIVE:
