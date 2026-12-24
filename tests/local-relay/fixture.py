@@ -114,7 +114,9 @@ class Fake(http.server.BaseHTTPRequestHandler):
             group = dict(id="projects", kind="projects", title="Projects", chats=project_chats)
             agents = dict(id="agents", kind="agents", title="Agents", chats=[agent_chat])
             rev = 1 + len(Fake.created) + (10 if Fake.chatterbox_enabled else 0)
-            return self.reply({"revision": rev, "groups": [group, agents], "activity": [activity_item]})
+            # The first Mac is on an old version; the Studio is from before versions and says nothing.
+            version = {} if studio else {"version": "2026.12.22.5"}
+            return self.reply({"revision": rev, "groups": [group, agents], "activity": [activity_item], **version})
         for created in Fake.created:
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))

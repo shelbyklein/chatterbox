@@ -73,7 +73,7 @@ import CoreFoundation
                     }
                 }
                 peer.stop()
-                DispatchQueue.main.async { MainActor.assumeIsolated { self?.peers[peer.id]=nil;self?.roles[peer.id]=nil;self?.subscribed.remove(peer.id) } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.peers[peer.id]=nil;self?.roles[peer.id]=nil;CompanionServer.shared.windowVersions[peer.id]=nil;self?.subscribed.remove(peer.id) } }
             }.start()
         }
     }
@@ -95,7 +95,8 @@ import CoreFoundation
                     }
                 }
                 roles[peer.id]=role
-                peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"agentsUI":true,"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
+                if role == "ui" { CompanionServer.shared.windowVersions[peer.id] = r.body["appVersion"]?.string ?? AppVersion.unversioned.text }
+                peer.send(RuntimeReply(id:r.id,result:["version":1,"priorityList":true,"navigationSummaries":true,"generalAutomations":true,"metadataFields":true,"agentsUI":true,"appVersion":.string(AppVersion.current.text),"role":.string(role),"sequence":.number(Double(runtime.state.sequence))]));return
             }
             guard let role=roles[peer.id] else {throw RuntimeFailure("handshake_required")}
             if ["approve","answer","studios","hubs","chatCategories","metadata","delete","settings","remoteControl","restartTools","restartThread","clearGeminiMedia","shell","stopShell","companion","connector","preferences"].contains(r.operation), role != "ui" {

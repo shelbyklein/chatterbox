@@ -34,6 +34,16 @@ extension HomeNavTests {
         settings()
         XCTAssertEqual(app.buttons["current-mac"].label, "Test Studio")
         capture("simultaneous-macs", app)
+        // Both Macs' versions: the first is behind, the Studio is from before versions.
+        let whatsNew = app.descendants(matching: .any)["settings-whats-new"].firstMatch
+        for _ in 0..<8 where !(whatsNew.exists && whatsNew.isHittable) { app.swipeUp() }
+        whatsNew.tap()
+        let versions = app.descendants(matching: .any)["versions-summary"].firstMatch
+        XCTAssertTrue(versions.waitForExistence(timeout: 8))
+        XCTAssertTrue(versions.label.contains("Relay test Mac") && versions.label.contains("Test Studio") && versions.label.contains("need an update"), versions.label)
+        capture("versions-two-macs", app)
+        app.buttons["BackButton"].firstMatch.tap()  // on the Duo it's beside the page, not in the bar
+        for _ in 0..<8 where !app.buttons["settings-add-mac"].isHittable { app.swipeDown() }
         let icon = app.descendants(matching: .any)["chat-machine-icon-Test Studio"].firstMatch
         for _ in 0..<4 where !icon.isHittable { app.swipeUp() }
         XCTAssertTrue(icon.isHittable)

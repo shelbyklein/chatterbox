@@ -434,6 +434,8 @@ targets:
     - path: Core/Shared/RelayPairing.swift
     - path: Core/Shared/MobileSharedMedia.swift
     - path: Core/Shared/PlaceSuggestion.swift
+    - path: Core/Shared/Changelog.swift
+    - path: Core/Shared/AppVersion.swift
     - path: ChatterboxDaemon
     - path: Core/Shared/AppPreferences.swift
     - path: Core/Shared/Flavor.swift

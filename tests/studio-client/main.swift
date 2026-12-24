@@ -30,7 +30,7 @@ private actor Pilot: StudioTransport {
                                          items:[.init(id: id, kind:"assistant",text:"The test workspace is ready.",phase:"final",timestamp:Date())]),
                          running:id == b,revision:1,summary:nil,totalCount:1,pendingItems:nil)
         }
-        return StudioSnapshot(threads:rows,detail:rows.first { $0.id == selected },pressure:.init(level:"ok",cpuPercent:18,memoryPercent:49))
+        return StudioSnapshot(threads:rows,detail:rows.first { $0.id == selected },pressure:.init(level:"ok",cpuPercent:18,memoryPercent:49),version:"2026.12.22.4")
     }
     func send(_ text:String,to id:UUID,operation:UUID) async throws {
         sends.append(operation)
@@ -59,7 +59,10 @@ private actor Pilot: StudioTransport {
         let link = Pilot()
         let cache = URL(fileURLWithPath:CommandLine.arguments[1]).appendingPathComponent("directory.json")
         let index = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
+        check(index.peerVersion == nil, "the other Mac's version isn't known before it's reached")
         await index.refreshDirectory()
+        check(index.peerVersion == "2026.12.22.4", "the other Mac's version arrives with its threads")
+        check(StudioClient(defaults:defaults, cache:cache, makeLink:{ link }).peerVersion == "2026.12.22.4", "and is kept for when it's offline")
         check(index.directory.count == 2 && !index.active && index.detail == nil, "browsing does not open a transcript")
         let localHost = index.directory.first?.computer == "MacBook" ? "Mac Studio" : "MacBook"
         let local = ThreadListing(computer:localHost,label:localHost,chat:link.a,title:"Local brief",backend:"claude",

@@ -1033,6 +1033,44 @@ final class HomeNavTests: XCTestCase {
   capture("closed-duo-address",app)
  }
 
+ /// Settings → What's New: every device's version, and what to do about one that's behind.
+ @MainActor func testVersions() async throws {
+  try await fixture("reset"); try await fixture("version/same/same")
+  let app=chatterboxHome()
+  func open() {
+   XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
+   app.buttons["Connection"].tap()
+   XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout:5))
+   app.buttons["Settings"].tap()
+   let row=app.descendants(matching:.any)["settings-whats-new"].firstMatch
+   for _ in 0..<8 where !(row.exists && row.isHittable) {app.swipeUp()}
+   XCTAssertTrue(row.isHittable)
+  }
+  let summary=app.descendants(matching:.any)["versions-summary"].firstMatch
+  func expect(_ text:String) async {
+   await fulfillment(of:[expectation(for:NSPredicate(format:"label CONTAINS %@",text),evaluatedWith:summary)],timeout:15)
+  }
+  open()
+  capture("versions-settings",app)
+  app.descendants(matching:.any)["settings-whats-new"].firstMatch.tap()
+  XCTAssertTrue(summary.waitForExistence(timeout:5))
+  await expect("All on the same version")
+  XCTAssertTrue(app.descendants(matching:.any)["version-this-phone"].firstMatch.label.contains("Up to date"))
+  capture("versions-same",app)
+  // The Mac's update is installed, and its window still open on the old one.
+  try await fixture("version/same/2026.12.22.5")
+  await expect("Reopen Chatterbox on")
+  capture("versions-reopen",app)
+  try await fixture("version/2026.12.22.5/2026.12.22.5")
+  await expect("needs an update")
+  let missing=app.staticTexts.matching(NSPredicate(format:"label CONTAINS %@","behind")).firstMatch
+  XCTAssertTrue(missing.waitForExistence(timeout:5))
+  missing.tap()
+  let line=app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","Chatterbox now has a version number"))
+  await fulfillment(of:[expectation(for:NSPredicate(format:"count >= 1"),evaluatedWith:line)],timeout:5)
+  capture("versions-behind",app)
+ }
+
  @MainActor func testBrowserVerticalTabs() async throws {
   try await fixture("reset")
   let app=chatterboxHome()

@@ -168,3 +168,6 @@ ChatterboxDaemon/DaemonContext.swift test-hub-spaces-service.sh
 
 # The Mac app quits with the What's New note open.
 Core/Shared/Changelog.swift  test-whats-new-quit.sh
+Core/Shared/AppVersion.swift  test-app-version.sh test-studio-client.sh
+Core/Shared/Changelog.swift  test-app-version.sh
+Core/Shared/ChangelogViews.swift  test-whats-new-quit.sh

@@ -177,7 +177,8 @@ enum ThreadReturn {
         switch r.operation {
         case "hello":
             guard r.body["role"]?.string == "agent" else { throw RuntimeFailure("permission_denied") }
-            return ["version":1, "role":"agent", "navigationSummaries":true, "computer":"MacBook"]
+            return ["version":1, "role":"agent", "navigationSummaries":true, "computer":"MacBook",
+                    "appVersion":.string(AppVersion.current.text)]
         case "health":
             return ["state": .string(runtime.hostsResumed ? "ready" : "starting")]
         case "list":
