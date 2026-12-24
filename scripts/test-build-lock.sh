@@ -227,6 +227,22 @@ own=$(PATH="$fixture/bin:$PATH" bash -c "source '$root/scripts/lib/build-lock.sh
 [[ "$own" == "-jobs $(share 1) build COMPILATION_CACHE_ENABLE_CACHING=NO" ]] || fail "a build's own cache setting overridden: $own"
 pass "compilation cache: on for builds (bash and zsh), off for -exportArchive, a build's own setting and CHATTERBOX_COMPILE_CACHE=0"
 
+echo "== builds are labelled with What's New's newest day; not exports, other projects or a given label"
+mkdir -p "$fixture/labelled/Core/Shared"
+printf '    static let days = [\n        Day(id: "2027-01-05", changes: [\n        Day(id: "2026-12-23", changes: [\n' > "$fixture/labelled/Core/Shared/Changelog.swift"
+label() { PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 "$1" -c "source '$root/scripts/lib/build-lock.sh'; xcodebuild $2"; }
+for shell in bash zsh; do
+  got=$(label $shell "-project '$fixture/labelled/Chatterbox.xcodeproj' build")
+  [[ "$got" == *" MARKETING_VERSION=2027.1.5"* ]] || fail "no version label ($shell): $got"
+done
+got=$(label bash "-project '$fixture/labelled/Chatterbox.xcodeproj' build MARKETING_VERSION=9")
+[[ "$got" != *2027.1.5* ]] || fail "a given label was replaced: $got"
+got=$(label bash "-project Other.xcodeproj build")$(label bash "-exportArchive -project '$fixture/labelled/Chatterbox.xcodeproj'")
+[[ "$got" != *MARKETING_VERSION* ]] || fail "labelled another project or an export: $got"
+got=$(PATH="$fixture/bin:$PATH" CHATTERBOX_COMPILE_CACHE=0 bash -c "set -euo pipefail; source '$root/scripts/lib/build-lock.sh'; xcodebuild -project '$fixture/nowhere/Chatterbox.xcodeproj' build") || fail "no What's New file stopped the build"
+[[ "$got" == *build* && "$got" != *MARKETING_VERSION* ]] || fail "label without What's New: $got"
+pass "version label from What's New"
+
 echo "== xcodebuild test-without-building runs beside a build: no build slot"
 # Another script holds the only slot; running already-built tests neither waits nor takes one.
 mkdir -p "$fixture/lock/slot-1"; echo $$ > "$fixture/lock/slot-1/pid"; echo /elsewhere > "$fixture/lock/slot-1/worktree"

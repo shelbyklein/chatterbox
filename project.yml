@@ -117,6 +117,7 @@ targets:
     info:
       path: Chatterbox/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         ChatterboxFlavor: $(CHATTERBOX_FLAVOR)
         ChatterboxThreadLink: 1
         CFBundleURLTypes:
@@ -136,6 +137,7 @@ targets:
     info:
       path: ChatterboxHost/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleDisplayName: $(CHATTERBOX_APP_NAME) Host
         CFBundleName: $(CHATTERBOX_APP_NAME) Host
         ChatterboxFlavor: $(CHATTERBOX_FLAVOR)
@@ -170,6 +172,7 @@ targets:
     info:
       path: ChatterboxMobile/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: $(CHATTERBOX_APP_NAME)
         CFBundleURLTypes:
@@ -275,6 +278,7 @@ targets:
     info:
       path: ChatterboxWidget/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Chatterbox
         NSExtension:
@@ -302,6 +306,7 @@ targets:
     info:
       path: ChatterboxNotificationService/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDisplayName: Chatterbox Notification Service
         NSExtension:

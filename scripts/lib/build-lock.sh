@@ -287,8 +287,14 @@ xcodebuild() {
   if (( jobs )); then
     while IFS= read -r line; do [[ -n "$line" ]] && cache+=("$line"); done < <(_build_lock_cache_args "$@")
   fi
-  local dd='' prev=''
-  for arg in "$@"; do [[ "$prev" == -derivedDataPath ]] && dd=$arg; prev=$arg; done
+  local dd='' prev='' label=''
+  for arg in "$@"; do
+    [[ "$prev" == -derivedDataPath ]] && dd=$arg
+    [[ "$prev" == -project && "$arg" == *Chatterbox.xcodeproj ]] && label=$(_build_lock_version "$(dirname "$arg")")
+    prev=$arg
+  done
+  # The version TestFlight and About Chatterbox show, unless the caller gives one.
+  if (( jobs )) && [[ -n "$label" && " $* " != *" MARKETING_VERSION="* ]]; then cache+=("MARKETING_VERSION=$label"); fi
   if (( jobs )) && [[ -n "$dd" && "${_build_lock_dd_held:-}" != "$dd" ]]; then
     local rc=0
     _build_lock_dd_take "$dd"
@@ -297,6 +303,12 @@ xcodebuild() {
     return $rc
   fi
   _build_lock_xcodebuild "$(( jobs && ! explicit ))" "$@" ${cache[@]+"${cache[@]}"}
+}
+
+# The app's version for Apple: the newest day in What's New, "2026.12.23" (AppVersion.swift).
+# Apple takes three whole numbers, so the day's change count and leading zeros are left out.
+_build_lock_version() {
+  sed -nE 's/^ *Day\(id: "([0-9]{4})-0?([0-9]+)-0?([0-9]+)".*/\1.\2.\3/p' "$1/Core/Shared/Changelog.swift" 2>/dev/null | sed -n 1p || true  # no label rather than no build
 }
 
 # The build itself, under a slot; `addjobs` 1 sets -jobs to the share of the cores.
