@@ -10,6 +10,6 @@ export CHATTERBOX_HOST_BINARY="$PWD/build/DerivedData/Build/Products/Debug/Chatt
 export CHATTERBOX_HOST_NOTIFY=0 CHATTERBOX_HOST_IDLE_SECONDS=1 CHATTERBOX_HOST_DETACHED_IDLE_SECONDS=1
 export FAKE_PROVIDER="$PWD/tests/fixtures/fake-provider.py"
 mkdir -p "$CHATTERBOX_DATA_DIR"
-# The same service pieces the other service tests build with (DaemonContext needs DeskStore).
+# The same service pieces the other service tests build with (DaemonContext needs AgentStore).
 compile_daemon_engine_test "$task_dir/core" tests/fixtures/daemon-core.swift
 "$task_dir/core"

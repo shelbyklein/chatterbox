@@ -21,7 +21,7 @@
 #   - the file is the test script or under the tests/<dir> it uses;
 #   - the script names the file (scripts/lib/safe-stop.sh, ChatterboxMobile/MobileComposerDraft.swift);
 #   - or the script compiles the file (its find -L folders, runtime-sources.sh, the source paths it
-#     lists) and the test's own code uses a type the file declares (DeskStore, MacPressure), or,
+#     lists) and the test's own code uses a type the file declares (AgentStore, MacPressure), or,
 #     for a file of extensions only, one of the functions it adds.
 # scripts/test-map.txt adds what that can't see (a file a test uses through a built app, say).
 # Paths in Core may be given as Core/… or as the checkout's own path (Chatterbox/Engine/…).

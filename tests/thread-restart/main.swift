@@ -189,7 +189,7 @@ setbuf(stdout,nil)
     print("PASS native chat settings Restart Thread button click and rendered outcome")
     // Verify the actual provider inputs, without logging the user's prompt files.
     func makeAgent(_ session:ChatSession, _ name:String) throws {
-        let agent = try DeskStore.shared.createAgent(.init(name:name, instructions:"Fixture standing rule", existingSessionID:session.id))
+        let agent = try AgentStore.shared.createAgent(.init(name:name, instructions:"Fixture standing rule", existingSessionID:session.id))
         session.record.agentID = agent.id
     }
     let codexAgent = chat(.codex,"agent-thread")

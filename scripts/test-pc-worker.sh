@@ -21,6 +21,6 @@ for name in claude codex; do
   printf '#!/bin/bash\nexec python3 "%s" "$@"\n' "$FAKE_PROVIDER" > "$task_dir/bin/$name"
   chmod +x "$task_dir/bin/$name"
 done
-# The same service pieces the other service tests build with (DaemonContext needs DeskStore).
+# The same service pieces the other service tests build with (DaemonContext needs AgentStore).
 compile_daemon_engine_test "$task_dir/core" tests/pc-worker/main.swift
 "$task_dir/core"
