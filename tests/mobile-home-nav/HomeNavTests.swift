@@ -2688,6 +2688,24 @@ final class HomeNavTests: XCTestCase {
   let mutations=try await fixture("mutations",method:"GET") as? [String]
   XCTAssertEqual(mutations,[],"layout/navigation/dismissal never archive, delete or stop a session")
  }
+ /// A reply read on the Mac stops being new here, without opening it on the phone.
+ @MainActor func testActivityReadOnMac() async throws {
+  try await fixture("reset")
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
+  app.launchArguments=["-deskIntroduced","YES","-mobileChatListPage","activity"]
+  app.launch()
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:15)); tab("Activity",app).tap()
+  setBrowsingCards(true,app)
+  let reply=activity("New reply: Tracker Trapper",app)
+  XCTAssertTrue(reply.waitForExistence(timeout:15))
+  try await Task.sleep(for:.seconds(4))
+  XCTAssertTrue(reply.exists,"still new until it's read somewhere")
+  capture("read-on-mac-before",app)
+  try await fixture("seen-on-mac/Tracker%20Trapper")
+  XCTAssertTrue(reply.waitForNonExistence(timeout:15),"read on the Mac, so not new here")
+  capture("read-on-mac-after",app)
+ }
  /// Reading an Activity reply keeps its thread reachable, without returning to its project.
  @MainActor func testActivityRecentThreads() async throws {
   try await fixture("reset")

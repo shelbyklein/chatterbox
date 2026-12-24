@@ -89,6 +89,22 @@ func check(_ condition: @autoclosure () -> Bool, _ message: String) throws {
     try check(listAfter.seenAt?[aID.uuidString] != nil && listAfter.seenAt?[bID.uuidString] == nil,
               "CompanionMapper.chatList includes seenAt for viewed chat only")
 
+    // What the phone reads from that list: every field the Mac fills in, read marks included.
+    // ChatList has a hand-written decoder, so a field added without a line there is lost.
+    var sent = listAfter
+    sent.pins = [.init(id: UUID(), title: "Site", kind: "website", target: "https://example.com")]
+    sent.activity = [.init(id: UUID(), chatID: aID, title: "A", backend: "claude", endedAt: Date())]
+    sent.viewIcons = ["activity": "bolt"]
+    sent.modelColors = Companion.ModelColors()
+    sent.version = "2026.12.23.1"; sent.windowVersion = "2026.12.23.1"
+    sent.directoryExtras = nil // sent, but the phone doesn't list these yet
+    let wire = try Companion.encoder.encode(sent)
+    let received = try Companion.makeDecoder().decode(Companion.ChatList.self, from: wire)
+    try check(received.seenAt?[aID.uuidString] != nil, "the phone reads which chats were seen")
+    func fields(_ data: Data) throws -> Set<String> { Set((try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]).keys) }
+    let lost = try fields(wire).subtracting(fields(Companion.encoder.encode(received)))
+    try check(lost.isEmpty, "the phone keeps every chat list field; lost: \(lost.sorted())")
+
     // Wait for debounced state persist and verify persistence across restart.
     try await Task.sleep(for: .milliseconds(700))
     for s in runtime.sessions { s.shutdown() }

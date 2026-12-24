@@ -168,6 +168,7 @@ RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
 PRESSURE=None
 # The Mac's version: 'same' answers with the phone's own (testVersions).
 VERSIONS=[]
+SEEN_ON_MAC={}
 def pressure(level):
  if level=='ok':return {'level':'ok','updatedAt':'2099-01-01T00:00:00Z','updated':4070908800,'summary':'load 6.0 on 16 cores','memory':'normal','swapUsedGB':1.0,'swapGrowthGB':0,'load1':6,'load5':6,'load15':6,'cores':16,'thermal':'nominal','holding':[],'waiting':0}
  return {'level':level,'since':'2099-01-01T00:00:00Z','updatedAt':'2099-01-01T00:00:00Z','updated':4070908800,
@@ -231,7 +232,7 @@ def browser_status():
 # Spaces made from the phone (POST /v1/hubs/<id>/spaces), by Hub id, and the requests as sent.
 NEW_SPACES={};SPACE_REQUESTS=[]
 def reset():
- BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear()
+ BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
  ASYNC.clear()
  global VIEW_ICONS, MODEL_COLORS
@@ -654,6 +655,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
   if self.path=='/test/browser-groups':browser_groups();return self.reply({'ok':True})
+  if self.path.startswith('/test/seen-on-mac/'):
+   import urllib.parse
+   SEEN_ON_MAC[cid(urllib.parse.unquote(self.path.split('/')[3])).upper()]=datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ');return self.reply({'ok':True})
   if self.path.startswith('/test/version/'):VERSIONS[:]=self.path.split('/')[3:];return self.reply({'ok':True})
   if self.path=='/test/browser-live':BROWSER_LIVE.append(True);return self.reply({'ok':True})
   if self.path=='/test/tall-question':
@@ -1008,6 +1012,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    b=thumbnail();self.send_response(200);self.send_header('Content-Type','image/png');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
   if self.path.split('?')[0]=='/v1/chats':
    time.sleep(LIST_DELAY);out=chats()
+   if SEEN_ON_MAC:out['seenAt']=dict(SEEN_ON_MAC)
    if VERSIONS:
     # /test/version/<service>[/<window>], "same" for the phone's own.
     mine=[self.headers.get('X-Chatterbox-Version') if v=='same' else v for v in VERSIONS]
