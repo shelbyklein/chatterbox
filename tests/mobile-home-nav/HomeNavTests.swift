@@ -1034,6 +1034,44 @@ final class HomeNavTests: XCTestCase {
  }
 
  /// Settings → What's New: every device's version, and what to do about one that's behind.
+ /// A secret goes from its Edit page (a button you can see) or a swipe; both ask first.
+ @MainActor func testDeleteSecret() async throws {
+  try await fixture("reset"); try await fixture("secrets")
+  let app=chatterboxHome()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5));app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout:5));app.buttons["Settings"].tap()
+  let secrets=app.buttons["Secrets"].firstMatch
+  for _ in 0..<8 where !(secrets.exists && secrets.isHittable) {
+   app.coordinate(withNormalizedOffset:CGVector(dx:0.4,dy:0.7)).press(forDuration:0.05,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.4,dy:0.5)))
+  }
+  secrets.tap()
+  func row(_ name:String)->XCUIElement {app.buttons.matching(NSPredicate(format:"label CONTAINS %@",name)).firstMatch}
+  XCTAssertTrue(row("Old key").waitForExistence(timeout:8))
+  row("Old key").tap()
+  let delete=app.buttons["secret-delete"].firstMatch
+  for _ in 0..<5 where !(delete.exists && delete.isHittable) {app.swipeUp()}
+  XCTAssertTrue(delete.isHittable)
+  capture("secret-delete-button",app)
+  delete.tap()
+  XCTAssertTrue(app.alerts.buttons["Cancel"].waitForExistence(timeout:4))
+  app.alerts.buttons["Cancel"].tap()
+  XCTAssertTrue(delete.waitForExistence(timeout:4),"Cancel keeps it")
+  delete.tap()
+  XCTAssertTrue(app.alerts.buttons["Delete"].waitForExistence(timeout:4))
+  capture("secret-delete-confirm",app)
+  app.alerts.buttons["Delete"].tap()
+  XCTAssertTrue(delete.waitForNonExistence(timeout:8),"the page closes")
+  XCTAssertTrue(row("Old key").waitForNonExistence(timeout:8))
+  // The swipe: the row stays until it's confirmed.
+  row("Spare key").swipeLeft()
+  XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout:4));app.buttons["Delete"].firstMatch.tap()
+  XCTAssertTrue(app.alerts.buttons["Delete"].waitForExistence(timeout:4))
+  XCTAssertTrue(row("Spare key").exists)
+  app.alerts.buttons["Delete"].tap()
+  XCTAssertTrue(row("Spare key").waitForNonExistence(timeout:8))
+  XCTAssertTrue(row("Good key").exists)
+  capture("secret-deleted",app)
+ }
  @MainActor func testVersions() async throws {
   try await fixture("reset"); try await fixture("version/same/same")
   let app=chatterboxHome()

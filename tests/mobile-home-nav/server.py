@@ -160,6 +160,7 @@ UPLOADS={}
 # Which of a chat's sent messages asked to be queued (index into SENT[id]): shown as queued.
 QUEUED={}
 SEND_NEXT={}
+SECRETS=[]  # Settings → Secrets, filled by /test/secrets
 # /test/tall-question: Tracker Trapper asks three questions at once (the question card's height).
 TALL_QUESTION=False
 ASYNC={}
@@ -587,6 +588,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.lower()=='/v1/chats/'+cid('Chatterbox')+'/answers/'+cid('async-question'):
    ASYNC.update(state='answered' if body.get('answers') else 'dismissed',answers=body.get('answers'),posts=ASYNC['posts']+1,revision=ASYNC['revision']+1)
    return self.reply(detail(cid('Chatterbox')))
+  if self.path=='/test/secrets':
+   SECRETS[:]=[dict(id=cid('secret-'+name).lower(),name=name,variable=name.upper().replace(' ','_'),note='',username='',projects=[],studios=[],hasValue=True,created='2026-12-01T12:00:00Z') for name in ['Old key','Spare key','Good key']]
+   return self.reply({'ok':True})
   if self.path=='/test/reset':reset();return self.reply({'ok':True})
   global WIDGET_NEW,WIDGET_FAIL
   if self.path=='/test/widget-new-chats':WIDGET_NEW=True;return self.reply({'ok':True})
@@ -922,8 +926,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.startswith('/v1/chats/'):
    if FAIL:return self.reply({'error':'Fixture delete failed. Try again.'},503)
    REMOVED.add(self.path.split('/')[3].lower());MUTATIONS.append('delete');return self.reply({'ok':True})
+  if self.path.startswith('/v1/secrets/'):
+   gone=self.path.split('/')[3].lower()
+   if gone not in [s['id'] for s in SECRETS]:return self.reply({'error':'That secret is gone.'},404)
+   SECRETS[:]=[s for s in SECRETS if s['id']!=gone];return self.reply(dict(secrets=SECRETS,projects=[],studios=[]))
   self.send_error(404)
  def do_GET(self):
+  if self.path=='/v1/secrets':return self.reply(dict(secrets=SECRETS,projects=[],studios=[]))
   if self.path=="/test/model-colors":return self.reply(MODEL_COLORS or {})
   if self.path=="/test/async-question":return self.reply(ASYNC)
   global USAGE_READS,USAGE_REFRESHES
