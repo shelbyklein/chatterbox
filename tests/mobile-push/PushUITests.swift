@@ -10,8 +10,13 @@ final class PushUITests: XCTestCase {
   XCTAssertTrue(app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","I reviewed the layout")).firstMatch.waitForExistence(timeout:20))
   capture("push-opens-target-chat",app)
   // Back to the list: the back button is named after the tab now, not the Mac.
-  let back=app.navigationBars.buttons.element(boundBy:0)
-  if back.exists { back.tap() }
+  // On the Duo it's beside the page, not in the bar.
+  func goBack() {
+   let beside=app.buttons["BackButton"].firstMatch
+   let back=beside.exists ? beside : app.navigationBars.buttons.element(boundBy:0)
+   if back.exists { back.tap() }
+  }
+  goBack()
   // Notifications live in Settings, from the ⋯ menu.
   XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5));app.buttons["Connection"].tap()
   XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout:5));app.buttons["Settings"].tap()
@@ -21,7 +26,7 @@ final class PushUITests: XCTestCase {
   XCTAssertTrue(app.buttons["Reconnect Notifications"].exists)
   capture("mobile-notification-settings",app)
   // Notifications is pushed inside Settings: back to Settings, whose Done closes it.
-  app.navigationBars.buttons.element(boundBy:0).tap()
+  goBack()
   XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout:5));app.buttons["Done"].tap()
   XCTAssertTrue(app.buttons["chat-33333333-3333-3333-3333-333333333333"].exists)
  }

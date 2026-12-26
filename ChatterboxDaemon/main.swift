@@ -82,7 +82,7 @@ Task { @MainActor in
         // notification (Usage.swift; once per level per window).
         UsageLimits.shared.onWarning={warning in
             RuntimeHooks.note("Usage warning: \(warning.title). \(warning.body)")
-            MobilePush.shared.post(title:warning.title,body:warning.body,chat:nil,kind:"usage")
+            MobilePush.shared.post(title:warning.title,body:warning.body,chat:nil,kind:"usage",identity:warning.pushIdentity)
             runtime.publishUIRequest("usage.warning",payload:["title":.string(warning.title),"body":.string(warning.body)])
         }
         // Gemini's limits come from agy on request (Codex and Claude report theirs as they run).

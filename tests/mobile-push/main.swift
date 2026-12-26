@@ -43,6 +43,36 @@ app.setActivationPolicy(.accessory)
     precondition(richMedia?.count == 1 && richMedia?.first?["id"] as? String == imgID.uuidString && richMedia?.first?["max"] as? Int == 540)
     let privateMedia = try JSONSerialization.jsonObject(with: MobilePush.payload(mediaEvent, previews: false, sound: true)) as! [String: Any]
     precondition((privateMedia["aps"] as! [String: Any])["mutable-content"] == nil && privateMedia["media"] == nil)
+    // Two Macs, one phone: each alert says which Mac, and only the same news replaces itself.
+    let named = try JSONSerialization.jsonObject(with: MobilePush.payload(event, previews: true, sound: true, host: "primary", label: "Studio")) as! [String: Any]
+    precondition(named["host"] as? String == "primary")
+    precondition(((named["aps"] as! [String: Any])["alert"] as! [String: Any])["subtitle"] as? String == "Studio")
+    precondition(redacted["host"] == nil && (aps["alert"] as! [String: Any])["subtitle"] == nil, "older phones get what they did")
+    var numbered = event; numbered.id = "event-7"
+    let macA = MobilePush.collapseID(numbered, host: "primary"), macB = MobilePush.collapseID(numbered, host: UUID().uuidString)
+    precondition(macA != macB && macA == MobilePush.collapseID(numbered, host: "primary") && macA.utf8.count <= 64)
+    precondition(MobilePush.collapseID(numbered, host: nil) == "event-7")
+    let reset = Date(timeIntervalSince1970: 1_800_000_000)
+    func warning(_ left: Double, _ resets: Date) -> UsageWarning {
+        UsageWarning(backend: .claude, window: UsageWindow(id: "five_hour", label: "5-hour", utilization: 1 - left, resetsAt: resets), left: left)
+    }
+    let usage = warning(0.2, reset).pushIdentity
+    precondition(usage == warning(0.2, reset.addingTimeInterval(40)).pushIdentity && usage.utf8.count <= 64)
+    precondition(usage != warning(0.05, reset).pushIdentity && usage != warning(0.2, reset.addingTimeInterval(18_000)).pushIdentity)
+    let limit = MobilePush.Event(title: "t", body: "b", chat: nil, kind: "usage", id: usage)
+    precondition(MobilePush.collapseID(limit, host: "primary") == MobilePush.collapseID(limit, host: UUID().uuidString))
+    // A phone paired twice with this Mac gets one alert, through the pairing it used last.
+    func phone(_ name: String, _ token: String, seen: TimeInterval) throws -> CompanionServer.Device {
+        var device = try JSONDecoder().decode(CompanionServer.Device.self, from: JSONSerialization.data(withJSONObject:
+            ["id": UUID().uuidString, "name": name, "tokenHash": "hash", "pairedAt": 0, "lastSeen": seen]))
+        device.push = Companion.PushRegistration(token: String(repeating: token, count: 64), environment: "sandbox", enabled: true)
+        return device
+    }
+    let phones = try [phone("old", "a", seen: 10), phone("new", "a", seen: 20), phone("duo", "c", seen: 5)]
+    precondition(MobilePush.targets(phones, for: event).map(\.name) == ["new", "duo"])
+    var toOld = event; toOld.target = phones[0].id
+    precondition(MobilePush.targets(phones, for: toOld).map(\.name) == ["old"])
+    print("PASS alerts from two Macs: who sent it, what replaces what, one per phone")
     // Binary batch framing round-trip (in-memory and streaming disk reader >64 KB + 0-byte skip).
     let f1 = UUID(), f2 = UUID(), f3 = UUID()
     let bigPayload = Data((0..<140_000).map { UInt8($0 & 0xFF) })
@@ -78,6 +108,12 @@ app.setActivationPolicy(.accessory)
     let invalid=try await call("/v1/push",body:Data("{\"token\":\"bad\",\"environment\":\"production\",\"enabled\":true}".utf8),token:pair.token);precondition(invalid.1==400)
     let accepted=try await call("/v1/push",body:encoded,token:pair.token);precondition(accepted.1==200)
     precondition(CompanionServer.shared.devices.first!.push==registration)
+    let answer=try Companion.decoder.decode(Companion.PushReply.self,from:accepted.0);precondition(answer.ok && answer.sends==false,"no push key here, and the phone is told")
+    var hosted=registration;hosted.host="primary";hosted.label=String(repeating:"n",count:90)
+    let withHost=try await call("/v1/push",body:JSONEncoder().encode(hosted),token:pair.token);precondition(withHost.1==200)
+    precondition(CompanionServer.shared.devices.first!.push?.host=="primary" && CompanionServer.shared.devices.first!.push?.label?.count==60)
+    hosted.host="not a key!"
+    let badHost=try await call("/v1/push",body:JSONEncoder().encode(hosted),token:pair.token);precondition(badHost.1==400)
     var disabled=registration;disabled.enabled=false
     let off=try await call("/v1/push",body:JSONEncoder().encode(disabled),token:pair.token);precondition(off.1==200 && CompanionServer.shared.devices.first!.push?.enabled==false)
     let oldData=try JSONSerialization.data(withJSONObject:["id":UUID().uuidString,"name":"Old phone","tokenHash":"hash","pairedAt":0])

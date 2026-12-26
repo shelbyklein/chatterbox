@@ -111,14 +111,15 @@ struct ChatterboxMobileApp: App {
             }
             // On cold launch the notification can arrive before pairing finishes.
             // Keep the destination pending until its Mac is available.
-            .onChange(of: hosts.primary == nil ? nil : MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
-                guard let id, let primary = hosts.primary else { return }
-                MobilePushNotifications.shared.pendingChat = nil
-                hosts.select(primary)
-                primary.pendingChat = id
+            .onChange(of: hosts.paired.isEmpty ? nil : MobilePushNotifications.shared.pendingChat, initial: true) { _, id in
+                guard let id, !hosts.paired.isEmpty else { return }
+                let push = MobilePushNotifications.shared
+                let host = push.pendingHost
+                push.pendingChat = nil; push.pendingHost = nil
+                Task { await hosts.openAlert(id, from: host) }
             }
             .onChange(of: MobilePushNotifications.shared.tokenRevision) { _, _ in
-                Task { await hosts.primary?.syncPushRegistration(force: true) }
+                for mac in hosts.paired { Task { await mac.syncPushRegistration(force: true) } }
             }
             .onChange(of: MobileAppState.shared.isActive) { _, active in
                 guard active, !hosts.paired.isEmpty else { return }

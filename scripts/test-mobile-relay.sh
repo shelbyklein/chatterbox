@@ -22,6 +22,7 @@ scanner="$PWD/build/DerivedData-Dev/relay-scan-fixture"
 swiftc -D CHATTERBOX_RELAY Core/Shared/Flavor.swift Core/Shared/RelayPairing.swift tests/local-relay/ScanFixture.swift -o "$scanner"
 start_test_server "$artifacts/studio.log" python3 tests/local-relay/fixture.py "$helper" --studio
 export TEST_RUNNER_STUDIO_PORT="$test_port"
+export TEST_RUNNER_STUDIO_HTTP_PORT=$(sed -n '5p' "$artifacts/studio.log.test")
 export TEST_RUNNER_STUDIO_INTERNET_PORT=$(sed -n '6p' "$artifacts/studio.log.test")
 TEST_RUNNER_STUDIO_INVITE=$(sed -n '2p' "$artifacts/studio.log.test" | "$scanner")
 export TEST_RUNNER_STUDIO_INVITE
@@ -44,7 +45,8 @@ status=0
 case "${1:-}" in
   "") test_name=testDevRelayPairAndRestore ;;
   --cards) test_name=testChatComputerCards ;;
-  *) echo "Usage: scripts/test-mobile-relay.sh [--cards]" >&2; exit 2 ;;
+  --alerts) test_name=testAlertsFromBothMacs ;;
+  *) echo "Usage: scripts/test-mobile-relay.sh [--cards|--alerts]" >&2; exit 2 ;;
 esac
 xcodebuild -testProductsPath "$products" -destination "platform=iOS Simulator,id=$simulator" \
   -resultBundlePath "$artifacts/results.xcresult" \

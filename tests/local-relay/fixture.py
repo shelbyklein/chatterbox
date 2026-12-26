@@ -59,6 +59,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
     paired = False
     upgraded = False
     chatterbox_enabled = False
+    push = []  # every /v1/push registration, for /test/push
 
     def log_message(self, *args):
         pass
@@ -78,8 +79,15 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if self.path == "/test/chatterbox-off":
             Fake.chatterbox_enabled = False
             return self.reply({"ok": True})
+        if self.path == "/test/only-here":  # a chat the other Mac doesn't have
+            Fake.created.append(dict(chat, id="22222222-2222-2222-2222-222222222222", title="Only here"))
+            return self.reply({"ok": True})
         gateway = self.headers.get("X-Chatterbox-Gateway") == access
         valid = (gateway and self.headers.get("X-Chatterbox-Token") == token)
+        if valid and self.path == "/v1/push":
+            Fake.push.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            # The Studio has no push key yet; the first Mac can send.
+            return self.reply({"ok": True, "sends": not studio})
         if valid and self.path == "/v1/browser/detach":
             return self.reply({"ok": True})
         if valid and self.path == "/v1/browser/viewport":
@@ -101,7 +109,15 @@ class Fake(http.server.BaseHTTPRequestHandler):
                 return self.reply(dict(token=token, macName=name, addresses=[address]))
         self.reply({}, 403)
 
+    def do_DELETE(self):
+        if self.path == "/v1/push" and self.headers.get("X-Chatterbox-Gateway") == access and self.headers.get("X-Chatterbox-Token") == token:
+            Fake.push.append({"deleted": True})
+            return self.reply({"ok": True})
+        self.reply({}, 403)
+
     def do_GET(self):
+        if self.path == "/test/push":
+            return self.reply(Fake.push)
         gateway = self.headers.get("X-Chatterbox-Gateway") == access
         valid = (gateway and self.headers.get("X-Chatterbox-Token") == token)
         if not valid and (gateway or self.headers.get("X-Chatterbox-Token") != legacy or Fake.upgraded):

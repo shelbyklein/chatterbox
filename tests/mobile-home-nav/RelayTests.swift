@@ -202,6 +202,98 @@ extension HomeNavTests {
         capture("new-space-synced", app)
     }
 
+    /// Every paired Mac gets this phone's Apple address, Settings says which can send, and a
+    /// tapped alert opens on the Mac that sent it (both Macs have a chat with the same id).
+    @MainActor func testAlertsFromBothMacs() throws {
+        executionTimeAllowance = 400  // two pairings and five cold starts
+        let app = XCUIApplication()
+        let env = ProcessInfo.processInfo.environment
+        continueAfterFailure = false
+        let laptop = try XCTUnwrap(env["LEGACY_PORT"]), studio = try XCTUnwrap(env["STUDIO_HTTP_PORT"])
+        func fixture(_ port: String, _ path: String, post: Bool = false) -> Any? {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)\(path)")!)
+            request.httpMethod = post ? "POST" : "GET"
+            let done = DispatchSemaphore(value: 0)
+            var body: Data?
+            URLSession.shared.dataTask(with: request) { data, _, _ in body = data; done.signal() }.resume()
+            _ = done.wait(timeout: .now() + 5)
+            return body.flatMap { try? JSONSerialization.jsonObject(with: $0) }
+        }
+        func registrations(_ port: String) -> [[String: Any]] { fixture(port, "/test/push") as? [[String: Any]] ?? [] }
+        func wait(_ what: String, _ check: () -> Bool) {
+            let end = Date().addingTimeInterval(15)
+            while !check(), Date() < end { RunLoop.current.run(until: Date().addingTimeInterval(0.3)) }
+            XCTAssertTrue(check(), what)
+        }
+        let address = String(repeating: "ab", count: 32)
+        app.launchEnvironment = ["RESET_TEST_IDENTITY":"yes", "CHATTERBOX_TEST_HOST":"127.0.0.1",
+            "TEST_DIRECT":fixturePort, "TEST_RELAY":try XCTUnwrap(env["RELAY_PORT"]),
+            "TEST_INTERNET":try XCTUnwrap(env["INTERNET_PORT"]), "TEST_INVITE":try XCTUnwrap(env["RELAY_INVITE"]),
+            "TEST_STUDIO":try XCTUnwrap(env["STUDIO_PORT"]), "TEST_STUDIO_INTERNET":try XCTUnwrap(env["STUDIO_INTERNET_PORT"]),
+            "CHATTERBOX_PREFERENCES_SUITE":"relay-test-" + UUID().uuidString]
+        app.launchArguments = ["-mobileChatListPage","projects","-deskIntroduced","YES","-pushEnabled","YES","-apnsToken",address]
+        app.launch()
+        XCTAssertTrue(app.buttons["scan-dev-code"].waitForExistence(timeout: 12))
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 18))
+        wait("the only Mac is registered, without a name") {
+            registrations(laptop).last.map { $0["token"] as? String == address && $0["host"] as? String == "primary" && $0["label"] == nil } ?? false
+        }
+        app.terminate()
+        app.launchEnvironment["RESET_TEST_IDENTITY"] = nil
+        app.launchEnvironment["TEST_INVITE"] = try XCTUnwrap(env["STUDIO_INVITE"])
+        app.launch()
+        func settings() {
+            XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout: 14))
+            app.buttons["Connection"].tap()
+            XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 6))
+            app.buttons["Settings"].tap()
+            XCTAssertTrue(app.buttons["settings-add-mac"].waitForExistence(timeout: 8))
+        }
+        settings()
+        app.buttons["settings-add-mac"].tap()
+        app.buttons["scan-dev-code"].tap()
+        XCTAssertTrue(app.buttons["chat-11111111-1111-1111-1111-111111111111"].waitForExistence(timeout: 14))
+        wait("the second Mac is registered too, with its name") {
+            registrations(studio).last.map { $0["token"] as? String == address && $0["label"] as? String == "Test Studio" } ?? false
+        }
+        let studioKey = try XCTUnwrap(registrations(studio).last?["host"] as? String)
+        XCTAssertNotNil(UUID(uuidString: studioKey))
+
+        settings()
+        let notifications = app.buttons["Notifications"].firstMatch
+        // Short drags: a swipe can carry the row under the title bar, where a tap scrolls to the top.
+        for _ in 0..<8 where !(notifications.exists && notifications.isHittable) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.7))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5)))
+        }
+        notifications.tap()
+        let first = app.descendants(matching: .any)["push-mac-Relay test Mac"].firstMatch
+        let second = app.descendants(matching: .any)["push-mac-Test Studio"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8) && second.waitForExistence(timeout: 4))
+        wait("the first Mac sends: \(first.label)") { first.label.contains("Sends alerts") }
+        wait("the Studio has no key: \(second.label)") { second.label.contains("Not set up to send") }
+        wait("the first Mac now has its name") { registrations(laptop).last?["label"] as? String == "Relay test Mac" }
+        capture("alerts-from-both-macs", app)
+
+        func tapAlert(_ chat: String, from host: String?, opensOn mac: String) {
+            app.terminate()
+            app.launchEnvironment["TEST_INVITE"] = nil
+            app.launchEnvironment["CHATTERBOX_TEST_PUSH_CHAT"] = chat
+            app.launchEnvironment["CHATTERBOX_TEST_PUSH_HOST"] = host
+            app.launch()
+            XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 18), "alert from \(host ?? "an older Mac") opens its chat")
+            XCTAssertEqual(app.buttons["chat-title"].value as? String, mac)
+        }
+        let shared = "11111111-1111-1111-1111-111111111111"
+        tapAlert(shared, from: studioKey, opensOn: "Test Studio")
+        tapAlert(shared, from: "primary", opensOn: "Relay test Mac")
+        // An older Mac doesn't say who it is: the chat is only on the Studio.
+        _ = fixture(studio, "/test/only-here", post: true)
+        tapAlert("22222222-2222-2222-2222-222222222222", from: nil, opensOn: "Test Studio")
+        capture("alert-opens-on-its-mac", app)
+    }
+
     @MainActor func testDevRelayPairAndRestore() throws {
         // Includes multiple cold starts for two identities, route fallback and upgrade.
         executionTimeAllowance = 480
