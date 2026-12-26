@@ -25,7 +25,7 @@ engine_key=$({ swiftc --version 2>/dev/null; printf '%s\n' "$opt_flag"; cat "$te
 engine_dir="/tmp/chatterbox-test-engine-cache${cache_suffix}.${engine_key}"
 if [[ ! -f build/DerivedData/Build/Products/Debug/SwiftTerm.o ]]; then
   xcodebuild -project Chatterbox.xcodeproj -scheme Chatterbox -configuration Debug \
-    -derivedDataPath build/DerivedData build -quiet
+    -derivedDataPath build/DerivedData build -quiet >&2  # stdout is the folder's path, for the caller
 fi
 if [[ ! -f "$engine_dir/libChatterboxTestEngine.dylib" || ! -f "$engine_dir/ChatterboxTestEngine.swiftmodule" ]]; then
   mkdir -p "$test_dir/out"
