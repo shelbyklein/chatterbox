@@ -250,6 +250,7 @@
 		8FAA61278AA8C61C56D9AB11 /* MobilePDFCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = C60A797A1C8AE593D0C0188A /* MobilePDFCache.swift */; };
 		8FD50A86B332AEA5CCEBC1C5 /* ChatSession+Status.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7786246032F89E4E0C70184 /* ChatSession+Status.swift */; };
 		910798F02610E2C691E0A1D4 /* AppVersion.swift in Sources */ = {isa = PBXBuildFile; fileRef = C724692417FACBD248FA530E /* AppVersion.swift */; };
+		91D4842632A80A04551713D9 /* ThreadPlace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9014315450F2C2F3E8C76751 /* ThreadPlace.swift */; };
 		91D67C3BBBB54F4E0B9A17FB /* ChatListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 975B4C8301A9C31E898E446F /* ChatListView.swift */; };
 		9202E0EEF1FCB5F0FBA6E8CE /* MobileSharedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2B2D3E6F1ABF2A0AC365A5 /* MobileSharedMedia.swift */; };
 		931CA2B4D3D160CDFB1605D8 /* HTTPFileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF8586E6B8EC11E44FC2BF92 /* HTTPFileTransfer.swift */; };
@@ -455,10 +456,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -478,10 +479,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1896,6 +1897,7 @@
 				6A5D50627121DE9F653C56E5 /* SkillCatalog.swift in Sources */,
 				C5D8C1885A4B6CB4DFF3490F /* SlashCommands.swift in Sources */,
 				BCD376F8E08A9FC2CA16DC5E /* Studio.swift in Sources */,
+				91D4842632A80A04551713D9 /* ThreadPlace.swift in Sources */,
 				C34BC53C259D9EEAC12DCCA4 /* ThreadReturn.swift in Sources */,
 				6ACB960DAB96B847AE48AAEC /* ThreadTools.swift in Sources */,
 				6F1087DA6F2516846B351A03 /* ToolDiscovery.swift in Sources */,
