@@ -44,7 +44,7 @@
  *   agent-browser downloads
  *   agent-browser cookies [--domain <host>]
  *   agent-browser site list
- *   agent-browser site add <id> --url <url> --secret <VAR> [--name <label>] [--login-url <url>] [--totp <VAR>] [--user-selector <css>] [--pass-selector <css>] [--submit-selector <css>] [--logged-in-selector <css>]
+ *   agent-browser site add <id> --url <url> --secret <VAR> [--name <label>] [--login-url <url>] [--totp <VAR>] [--user-selector <css>] [--pass-selector <css>] [--submit-selector <css>] [--logged-in-selector <css>] [--remember | --remember false]
  *   agent-browser site remove <id>
  *   agent-browser mcp
  */
@@ -308,6 +308,7 @@ function saveSite(id, spec) {
     ...(spec.passwordSelector || existing.passwordSelector ? { passwordSelector: spec.passwordSelector || existing.passwordSelector } : {}),
     ...(spec.submitSelector || existing.submitSelector ? { submitSelector: spec.submitSelector || existing.submitSelector } : {}),
     ...(spec.loggedInSelector || existing.loggedInSelector ? { loggedInSelector: spec.loggedInSelector || existing.loggedInSelector } : {}),
+    ...(spec.rememberMe ?? existing.rememberMe ? { rememberMe: true } : {}),
     ...(spec.loggedOutUrlPatterns || existing.loggedOutUrlPatterns ? { loggedOutUrlPatterns: spec.loggedOutUrlPatterns || existing.loggedOutUrlPatterns } : {}),
   };
   if (!next.url) throw new Error('Site --url is required.');
@@ -362,6 +363,7 @@ function listSitesWithStatus() {
       usernamePresent: creds.hasUsername,
       passwordPresent: creds.hasPassword,
       totpPresent: creds.hasTotp,
+      rememberMe: Boolean(site.rememberMe),
       ...(site.note ? { note: site.note } : {}),
     };
   });
@@ -2671,6 +2673,24 @@ async function fillAndSubmitLoginStep(cdp, site, { username, password, otp }) {
       // Find submit button inside the same form first, then globally
       const form = focusEl?.closest('form') || document.querySelector('form');
       const scope = form || document;
+
+      // "Remember me", only for sites set to use it. The box itself is often drawn by its label,
+      // so it doesn't have to be visible.
+      let remembered = false;
+      if (spec.rememberMe && !otpVal) {
+        const says = (el) => [
+          ...[...(el.labels || [])].map((l) => l.textContent),
+          ...(el.getAttribute('aria-labelledby') || '').split(/\\s+/).map((id) => (id && document.getElementById(id)?.textContent) || ''),
+          el.getAttribute('aria-label'), el.name, el.id, el.getAttribute('role') ? el.textContent : '',
+        ].join(' ').replace(/[\\s_-]+/g, ' ');
+        const means = (t) => /remember|(stay|keep me|keep) (signed|logged) ?in/i.test(t) && !/\\b(don.?t|do not|never|forget)\\b/i.test(t);
+        const box = [...scope.querySelectorAll('input[type="checkbox"], [role="checkbox"], [role="switch"]')].find((el) => means(says(el)));
+        const isOn = () => (box.type === 'checkbox' ? box.checked : box.getAttribute('aria-checked') === 'true');
+        if (box) {
+          if (!isOn()) box.click();
+          remembered = isOn();
+        }
+      }
       let submitEl = null;
       const customSels = [spec.submitSelector, 'button[type="submit"]', 'input[type="submit"]'].filter(Boolean);
       for (const s of customSels) {
@@ -2692,7 +2712,7 @@ async function fillAndSubmitLoginStep(cdp, site, { username, password, otp }) {
         clickedSubmit = true;
       }
 
-      return { filledUser, filledPass, filledOtp, clickedSubmit };
+      return { filledUser, filledPass, filledOtp, clickedSubmit, remembered };
     }`,
     [site, username || null, password || null, otp || null]
   );
@@ -2779,6 +2799,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
           password: auth.hasPasswordField ? creds.password : null,
           otp: null,
         });
+        let remembered = step1.remembered;
         if (!step1.clickedSubmit) {
           await dispatchKey(cdp, 'Enter');
         }
@@ -2804,6 +2825,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
             password: creds.password,
             otp: null,
           });
+          remembered = remembered || step2.remembered;
           if (!step2.clickedSubmit) {
             await dispatchKey(cdp, 'Enter');
           }
@@ -2869,6 +2891,7 @@ async function cmdLogin({ site, url = null, secret = null, totpSecret = null, ta
             site: siteSpec.id,
             loggedIn: true,
             status: 'auto_logged_in',
+            ...(siteSpec.rememberMe ? { rememberMe: remembered ? 'ticked' : 'no such box found' } : {}),
             url: auth.url,
             title: auth.title,
           };
@@ -3156,6 +3179,7 @@ const MCP_TOOLS = [
         passwordSelector: { type: 'string' },
         submitSelector: { type: 'string' },
         loggedInSelector: { type: 'string' },
+        rememberMe: { type: 'boolean', description: "Tick the site's Remember me box when signing in. Off unless the user wants it for this site." },
       },
       required: ['id', 'url', 'secret'],
     },
@@ -3355,7 +3379,7 @@ function runMcpServer() {
 
 // These never take a value, so what follows them is left alone.
 const SWITCHES = new Set(['interactive', 'compact', 'diff', 'diff-new', 'all', 'urls', 'no-content-boundaries', 'no-changes',
-  'force', 'accept-dialog', 'submit', 'clear', 'no-clear', 'full-page', 'new-tab', 'visible', 'no-auto-login', 'bail', 'keep-going', 'changes', 'reload', 'headers']);
+  'force', 'accept-dialog', 'submit', 'clear', 'no-clear', 'full-page', 'new-tab', 'visible', 'no-auto-login', 'bail', 'keep-going', 'changes', 'reload', 'headers', 'remember']);
 const SNAPSHOT_SHORT = { '-i': 'interactive', '-c': 'compact', '-u': 'urls', '-d': 'depth', '-s': 'selector' };
 
 function parseArgs(argv) {
@@ -3443,6 +3467,7 @@ Commands:
   cookies [--domain HOST]        List cookie metadata (never prints values)
   site list                      List built-in & saved sites + secret readiness
   site add <id> --url URL --secret VAR [--name LABEL] [--login-url URL] [--totp VAR]
+                                 [--remember] ticks the site's Remember me box at sign-in (--remember false: off)
   site remove <id>               Remove a saved site recipe
   mcp                            Run as an MCP stdio server (for Settings -> Tools)
 `);
@@ -3694,6 +3719,7 @@ async function runCommand(argv, { brief = false } = {}) {
           passwordSelector: flags['pass-selector'],
           submitSelector: flags['submit-selector'],
           loggedInSelector: flags['logged-in-selector'],
+          rememberMe: flags.remember,
         });
       } else if (sub === 'remove' || sub === 'rm') {
         result = removeSite(positionals[2]);

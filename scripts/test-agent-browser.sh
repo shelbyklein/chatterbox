@@ -61,6 +61,7 @@ let activeTokens = new Set();
 let active2faTokens = new Set();
 let strictSessions = new Map();
 let loginCount = 0;
+let lastBoxes = null; // the boxes ticked at the last sign-in
 
 function parseCookies(req) {
   const out = {};
@@ -85,12 +86,13 @@ const server = http.createServer(async (req, res) => {
 
   if (url.pathname === '/health') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, loginCount }));
+    res.end(JSON.stringify({ ok: true, loginCount, lastBoxes }));
     return;
   }
 
   if (url.pathname === '/expire-session') {
     activeTokens.clear();
+    active2faTokens.clear();
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ expired: true }));
     return;
@@ -107,6 +109,9 @@ const server = http.createServer(async (req, res) => {
         <input id="email" name="email" type="email" autocomplete="username" required>
         <label for="pw">Password</label>
         <input id="pw" name="password" type="password" required>
+        <label><input type="checkbox" name="news" value="1"> Email me news</label>
+        <label><input type="checkbox" name="public" value="1"> Don't remember me here</label>
+        <input id="keep" type="checkbox" name="persist" value="1" style="position:absolute;opacity:0;width:0;height:0"><label for="keep">Remember me</label>
         <button type="submit">Sign In</button>
       </form>
     </body></html>`);
@@ -117,6 +122,7 @@ const server = http.createServer(async (req, res) => {
     const body = new URLSearchParams(await readBody(req));
     if (body.get('email') === EXPECT_USER && body.get('password') === EXPECT_PASS) {
       loginCount += 1;
+      lastBoxes = ['news', 'public', 'persist'].filter((n) => body.has(n)).join(',');
       const tok = crypto.randomBytes(12).toString('hex');
       activeTokens.add(tok);
       const next = body.get('next') || '/app';
@@ -324,6 +330,20 @@ curl -fsS "$BASE_URL/expire-session" >/dev/null
 LOGIN3=$(bin/agent-browser login mockrs --url "$BASE_URL/app/project/42")
 echo "$LOGIN3" | grep -q '"status": "auto_logged_in"' || { echo "FAIL: auto-relogin after expiry failed: $LOGIN3" >&2; exit 1; }
 
+echo "6b. Remember me is ticked only for sites set to use it, and nothing else is..."
+boxes() { curl -fsS "$BASE_URL/health" | "$NODE_BIN" -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).lastBoxes'; }
+relogin() { curl -fsS "$BASE_URL/expire-session" >/dev/null; bin/agent-browser login mockrs --url "$BASE_URL/app/project/42"; }
+[[ -z "$(boxes)" ]] || { echo "FAIL: ticked a box without being asked: $(boxes)" >&2; exit 1; }
+if echo "$LOGIN3" | grep -q rememberMe; then echo "FAIL: mentioned Remember me for a site not using it" >&2; exit 1; fi
+bin/agent-browser site add mockrs --remember >/dev/null
+bin/agent-browser site add mockrs --name "Mock ReviewStudio" | grep -q '"rememberMe": true' || { echo "FAIL: another change to the site lost Remember me" >&2; exit 1; }
+LOGIN_KEPT=$(relogin)
+echo "$LOGIN_KEPT" | grep -q '"rememberMe": "ticked"' || { echo "FAIL: Remember me not reported: $LOGIN_KEPT" >&2; exit 1; }
+[[ "$(boxes)" == persist ]] || { echo "FAIL: expected only Remember me, got: $(boxes)" >&2; exit 1; }
+bin/agent-browser site add mockrs --remember false >/dev/null
+relogin | grep -q '"status": "auto_logged_in"' || { echo "FAIL: sign-in with Remember me off" >&2; exit 1; }
+[[ -z "$(boxes)" ]] || { echo "FAIL: still ticked after turning it off" >&2; exit 1; }
+
 echo "7. Testing snapshot, type, click, local file upload, and screenshot..."
 SNAP=$(bin/agent-browser snapshot)
 echo "$SNAP" | grep -q 'Project 42: USA Archery Brochure' || { echo "FAIL: snapshot text missing: $SNAP" >&2; exit 1; }
@@ -346,6 +366,12 @@ echo "8. Testing two-step + TOTP 2FA auto-login..."
 LOGIN_2FA=$(bin/agent-browser login portal2fa --url "$BASE_URL/app-2fa" --secret MOCKRS --totp MOCKRS_TOTP)
 echo "$LOGIN_2FA" | grep -q '"status": "auto_logged_in"' || { echo "FAIL: 2FA login failed: $LOGIN_2FA" >&2; exit 1; }
 echo "$LOGIN_2FA" | grep -q '2FA Portal Dashboard' || { echo "FAIL: did not reach 2FA dashboard: $LOGIN_2FA" >&2; exit 1; }
+
+bin/agent-browser site add portalkeep --url "$BASE_URL/app-2fa" --secret MOCKRS --totp MOCKRS_TOTP --remember >/dev/null
+curl -fsS "$BASE_URL/expire-session" >/dev/null
+KEEP_2FA=$(bin/agent-browser login portalkeep)
+echo "$KEEP_2FA" | grep -q '"status": "auto_logged_in"' && echo "$KEEP_2FA" | grep -q '"rememberMe": "no such box found"' || { echo "FAIL: a site without the box should sign in and say so: $KEEP_2FA" >&2; exit 1; }
+bin/agent-browser site list | "$NODE_BIN" -e 'const s=JSON.parse(require("node:fs").readFileSync(0,"utf8")).sites; const on=(id)=>s.find((x)=>x.id===id).rememberMe; if (!on("portalkeep") || on("mockrs")) process.exit(1)' || { echo "FAIL: site list Remember me" >&2; exit 1; }
 
 echo "9. Testing CAPTCHA detection (must refuse to bypass and ask for human handoff)..."
 CAP_OUT=$(bin/agent-browser login captchasite --url "$BASE_URL/captcha" --secret MOCKRS)
