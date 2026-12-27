@@ -196,9 +196,10 @@ import CoreFoundation
                 result = .object(status)
             case "authorizePush":
                 // Push notifications are signed here, so this process needs its own Keychain
-                // access to the APNs key: the key's ACL lists programs by signing identity,
-                // and the app's "Always Allow" doesn't cover chatterboxd. This read may show
-                // the system Keychain prompt, so it runs off the main thread (other chats keep
+                // access to the APNs key: the key's ACL lists programs by signing identity. The
+                // window has just saved the key again with chatterboxd on that list
+                // (PushCredentials.store), so this read normally asks nothing. If it does show
+                // the system Keychain prompt, it runs off the main thread (other chats keep
                 // being answered while it's open). Only Chatterbox's signed window may ask; the
                 // reply carries the outcome, never key material. Reading changes nothing, so
                 // there's no command receipt.
@@ -206,7 +207,7 @@ import CoreFoundation
                 let outcome=await Task.detached(priority:.userInitiated) { () -> (authorized:Bool,status:String) in
                     do {
                         _ = try PushCredentials.read(allowInteraction:true)
-                        return (true,"Keychain access verified for the background service. If the system asked, Always Allow keeps future pushes automatic.")
+                        return (true,"Chatterbox and its background service can both use the key.")
                     } catch {
                         return (false,error.localizedDescription)
                     }

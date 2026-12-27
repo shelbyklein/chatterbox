@@ -43,6 +43,59 @@ app.setActivationPolicy(.accessory)
     precondition(richMedia?.count == 1 && richMedia?.first?["id"] as? String == imgID.uuidString && richMedia?.first?["max"] as? Int == 540)
     let privateMedia = try JSONSerialization.jsonObject(with: MobilePush.payload(mediaEvent, previews: false, sound: true)) as! [String: Any]
     precondition((privateMedia["aps"] as! [String: Any])["mutable-content"] == nil && privateMedia["media"] == nil)
+    // The key's access list, on a throwaway keychain: exactly the programs named, over an entry
+    // anyone could read, and a failed save leaves the old key alone.
+    do {
+        let file = root.appendingPathComponent("push-test.keychain-db").path
+        var made: SecKeychain?
+        precondition(SecKeychainCreate(file, 4, "test", false, nil, &made) == errSecSuccess)
+        let keychain = made!
+        defer { SecKeychainDelete(keychain) }
+        let entry: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: PushCredentials.service, kSecAttrAccount: "provider"]
+        func readersOfKey() -> [String]? {
+            var find = entry; find[kSecMatchSearchList] = [keychain]; find[kSecReturnRef] = true
+            var item: CFTypeRef?, access: SecAccess?
+            precondition(SecItemCopyMatching(find as CFDictionary, &item) == errSecSuccess)
+            precondition(SecKeychainItemCopyAccess(item as! SecKeychainItem, &access) == errSecSuccess)
+            let acl = (SecAccessCopyMatchingACLList(access!, kSecACLAuthorizationDecrypt) as! [SecACL])[0]
+            var programs: CFArray?, about: CFString?, prompt = SecKeychainPromptSelector()
+            precondition(SecACLCopyContents(acl, &programs, &about, &prompt) == errSecSuccess)
+            return (programs as? [SecTrustedApplication])?.map { program in
+                var path: CFData?; SecTrustedApplicationCopyData(program, &path)
+                return String(decoding: (path! as Data).filter { $0 != 0 }, as: UTF8.self)
+            }
+        }
+        func value() -> String? {
+            var find = entry; find[kSecMatchSearchList] = [keychain]; find[kSecReturnData] = true
+            var data: CFTypeRef?
+            _ = KeychainQuietly.run { SecItemCopyMatching(find as CFDictionary, &data) }
+            return (data as? Data).map { String(decoding: $0, as: UTF8.self) }
+        }
+        // As Keychain Access leaves it after "Allow all applications".
+        var open: SecAccess?; SecAccessCreate("open" as CFString, nil, &open)
+        for acl in SecAccessCopyMatchingACLList(open!, kSecACLAuthorizationDecrypt) as! [SecACL] {
+            precondition(SecACLSetContents(acl, nil, "open" as CFString, SecKeychainPromptSelector()) == errSecSuccess)
+        }
+        var add = entry; add[kSecUseKeychain] = keychain; add[kSecValueData] = Data("old".utf8); add[kSecAttrAccess] = open!
+        precondition(SecItemAdd(add as CFDictionary, nil) == errSecSuccess)
+        precondition(readersOfKey() == nil, "anyone")
+        let me = Bundle.main.executableURL!.path
+        do { try PushCredentials.store(Data("bad".utf8), readers: [me, "/nowhere/chatterboxd"], in: keychain); preconditionFailure("saved for a missing program") }
+        catch { precondition(value() == "old") }
+        try PushCredentials.store(Data("new".utf8), readers: [me, "/bin/ls"], in: keychain)
+        precondition(readersOfKey() == [Bundle.main.bundlePath, "/bin/ls"],  // an app goes by its bundle
+                     "\(String(describing: readersOfKey()))")
+        precondition(value() == "new")
+        let bin = root.appendingPathComponent("Fake.app/Contents/MacOS")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        precondition(PushCredentials.readers(executable: bin.appendingPathComponent("Chatterbox")).isEmpty)
+        let daemon = bin.appendingPathComponent(Flavor.current.daemonName)
+        try FileManager.default.copyItem(atPath: "/bin/ls", toPath: daemon.path)
+        for program in ["Chatterbox", Flavor.current.daemonName] {
+            precondition(PushCredentials.readers(executable: bin.appendingPathComponent(program)) == [root.appendingPathComponent("Fake.app").path, daemon.path])
+        }
+        print("PASS the push key is readable by the app and its service only, and a failed save keeps the old one")
+    }
     // Two Macs, one phone: each alert says which Mac, and only the same news replaces itself.
     let named = try JSONSerialization.jsonObject(with: MobilePush.payload(event, previews: true, sound: true, host: "primary", label: "Studio")) as! [String: Any]
     precondition(named["host"] as? String == "primary")
