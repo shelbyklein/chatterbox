@@ -152,6 +152,31 @@ do {
     let video = Data([0, 1, 2, 3])
     let clip = try Attachments.importUploadData(video, name: "Video.mov")
     try check(Data(contentsOf: clip.url) == video, "video changed")
+    // Any other type from the phone arrives as it was sent, under its own name.
+    for (name, bytes, kind) in [
+        ("Contract.pdf", Data("%PDF-1.7 phone fixture".utf8), Attachment.Kind.pdf),
+        ("Brief.docx", Data([0x50, 0x4B, 3, 4, 0, 1, 2]), .document),
+        ("Budget.xlsx", Data([0x50, 0x4B, 3, 4, 0, 1, 2]), .other),
+        ("Assets.zip", Data([0x50, 0x4B, 3, 4, 0, 1, 2]), .other),
+        ("notes.txt", Data("Plain notes".utf8), .text),
+        ("Logo.svg", Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), .text),
+        ("Artwork.ai", Data("%PDF-1.6 Illustrator".utf8), .other),
+        ("backup.zzfixture", Data([0, 9, 8, 7, 255, 0]), .other),
+        ("README", Data("No extension".utf8), .text),
+        ("empty.dat", Data(), .other),
+    ] {
+        let sent = try Attachments.importUploadData(bytes, name: name)
+        try check(sent.name == name && sent.url.lastPathComponent == name, "\(name) was renamed: \(sent.name)")
+        try check(Data(contentsOf: sent.url) == bytes, "\(name) changed")
+        try check(sent.kind != .image && (bytes.isEmpty || kind == .other || sent.kind == kind), "\(name) came in as \(sent.kind)")
+        let blocks = Attachments.claudeContent(for: UserMessage(text: "", attachments: [sent]))
+        try check(blocks.last?["text"]?.string?.contains(sent.path) == true, "\(name): the agent isn't given its path")
+    }
+    let photo = try Attachments.importUploadData(pngBytes, name: "Photo")
+    try check(photo.kind == .image && photo.name == "Photo.png", "a phone photo stopped being a picture")
+    let dotted = try Attachments.importUploadData(pngBytes, name: "Proof v1.2")
+    try check(dotted.kind == .image && dotted.name == "Proof v1.2.png", "a dotted picture name was taken for a file type")
+    print("Phone uploads: any type kept as sent; pictures still pictures.")
     let usage = Attachments.usage([mac, phone, clip])
     try check(usage.bytes == 2 * original.count + video.count && !usage.isOver, "incorrect prompt total")
     try check(!PromptUpload(bytes: 55_000_000).isOver && PromptUpload(bytes: 55_000_001).isOver, "limit boundary")

@@ -26,7 +26,9 @@ xcrun simctl ui "$simulator" appearance dark
 # The test device is reused run to run (test-hygiene.sh), and the app's saved PDFs with it: a
 # saved copy is never downloaded, so the download and cancel checks would see nothing. Start clean.
 xcrun simctl uninstall "$simulator" "$CHATTERBOX_MOBILE_TEST_BUNDLE_ID" 2>/dev/null || true
+selection=("-only-testing:PDFTests")
+if [[ -n "${MOBILE_PDF_ONLY:-}" ]]; then selection=("-only-testing:PDFTests/PDFTests/$MOBILE_PDF_ONLY"); fi
 xcodebuild -testProductsPath "$products" -destination "platform=iOS Simulator,id=$simulator" \
-  -resultBundlePath "$artifacts/results.xcresult" test-without-building || status=$?
+  -resultBundlePath "$artifacts/results.xcresult" "${selection[@]}" test-without-building || status=$?
 xcrun xcresulttool export attachments --path "$artifacts/results.xcresult" --output-path "$artifacts/screenshots"
 exit "${status:-0}"

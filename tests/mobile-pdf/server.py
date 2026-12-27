@@ -35,22 +35,39 @@ samples=[
  ('Download all assets','art assets.zip','application/zip',archive.getvalue()),
  ('Removed file','missing.txt','text/plain',None)]
 linked={str(uuid.uuid5(uuid.NAMESPACE_URL,name)):(label,name,mime,data) for label,name,mime,data in samples}
+# Two files to save on the phone, then pick and send back (testAnyFileTypeCanBeSent).
+keepable={str(uuid.uuid5(uuid.NAMESPACE_URL,'keep '+name)):(name,name,mime,data) for name,mime,data in
+          [('Send proof.pdf','application/pdf',PDF),('Send assets.zip','application/zip',archive.getvalue())]}
+shown=dict(linked);linked.update(keepable)
 def linked_item():
  links=[];files=[]
- for key,(label,name,mime,data) in linked.items():
+ for key,(label,name,mime,data) in (keepable if mode=='files' else shown).items():
   links.append(f'[{label}](chatterbox-document://{key})')
   files.append(dict(id=key,name=name,mediaType=mime,isImage=mime=='image/png',byteCount=len(data or b'')))
  return dict(id='88888888-8888-8888-8888-888888888888',kind='assistant',text=' · '.join(links),isStreaming=False,isCommentary=False,isPending=False,attachments=files,isQueued=False)
+sent=[];received=[]
+def detail():
+ mine=sent if mode=='files' else []
+ return dict(revision=2+len(mine),summary=summary,settings='Codex',items=[linked_item()]+mine,earlierCount=0)
 class Handler(http.server.BaseHTTPRequestHandler):
  def reply(self,x):
   b=json.dumps(x).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
  def do_POST(self):
-  self.rfile.read(int(self.headers.get('Content-Length',0)))
+  body=self.rfile.read(int(self.headers.get('Content-Length',0)))
   if self.path=='/v1/pair':return self.reply({'token':'fixture-only','macName':'PDF Regression Mac','addresses':['127.0.0.1']})
+  if self.path.endswith('/messages'):
+   request=json.loads(body);files=[]
+   for upload in request.get('images') or []:
+    data=base64.b64decode(upload['data']);key=str(uuid.uuid4());mime='application/pdf' if upload['name'].endswith('.pdf') else 'application/zip'
+    linked[key]=(upload['name'],upload['name'],mime,data)
+    files.append(dict(id=key,name=upload['name'],mediaType=mime,isImage=False));received.append([upload['name'],len(data),data[:4].decode('latin-1')])
+   sent.append(dict(id=str(uuid.uuid4()),kind='user',text=request['text'],isStreaming=False,isCommentary=False,isPending=False,attachments=files,isQueued=False))
+   return self.reply(detail())
   self.send_error(400)
  def do_GET(self):
   global offline,mode
   if self.path=='/test/offline':offline=True;return self.reply({'ok':True})
+  if self.path=='/test/received':return self.reply(received)
   if self.path=='/test/log':return self.reply(logs)
   if self.path.startswith('/test/mode/'):
    mode=self.path.rsplit('/',1)[-1];return self.reply({'ok':True})
@@ -74,7 +91,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path.split('?')[0]=='/v1/chats':return self.reply({'revision':1,'groups':[{'id':'chats','kind':'chats','title':'Chats','chats':[summary]}]})
   if self.path=='/v1/addresses':return self.reply({'addresses':['127.0.0.1']})
   if self.path.startswith('/v1/chats/'+CHAT+'?since=1'):return self.reply({'unchanged':True,'revision':1})
-  if mode=='links' and self.path.startswith('/v1/chats/'+CHAT):return self.reply(dict(revision=2,summary=summary,settings='Codex',items=[linked_item()],earlierCount=0))
+  if mode in ('links','files') and self.path.startswith('/v1/chats/'+CHAT):return self.reply(detail())
   if self.path.startswith('/v1/chats/'+CHAT):return self.reply({'revision':1,'summary':summary,'settings':'Codex','items':[{'id':'44444444-4444-4444-4444-444444444444','kind':'assistant','text':f'Your proof is ready. [Review PDF](chatterbox-document://{FILE})','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[file],'isQueued':False}],'earlierCount':0})
   self.send_error(404)
 # The port: CHATTERBOX_TEST_PORT, or 0 for a free one (start_test_server, test-hygiene.sh);

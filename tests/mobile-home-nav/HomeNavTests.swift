@@ -3588,6 +3588,42 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(created.count,1)
  }
 
+ /// New Chat takes a document from Files, and it goes with the first message.
+ @MainActor func testNewChatFile() async throws {
+  guard let name = ProcessInfo.processInfo.environment["CHATTERBOX_TEST_FILE"] else { throw XCTSkip("No Files folder on this device yet") }
+  try await fixture("reset")
+  let app = chatterboxHome()
+  openChatOptions(app)
+  let attach = app.buttons["new-chat-attach"]
+  XCTAssertTrue(attach.waitForExistence(timeout: 6)); attach.tap()
+  XCTAssertTrue(app.buttons["Files"].waitForExistence(timeout: 4)); app.buttons["Files"].tap()
+  let cell = app.cells.containing(NSPredicate(format: "label CONTAINS %@", name)).firstMatch
+  if !cell.waitForExistence(timeout: 8) {
+   if app.buttons["Browse"].firstMatch.exists { app.buttons["Browse"].firstMatch.tap() }
+   let local = app.cells.containing(NSPredicate(format: "label CONTAINS 'On My iPhone'")).firstMatch
+   if local.waitForExistence(timeout: 4) { local.tap() }
+  }
+  XCTAssertTrue(cell.waitForExistence(timeout: 8))
+  try await Task.sleep(for: .milliseconds(700))
+  cell.tap()
+  let open = app.buttons["Open"].firstMatch
+  XCTAssertTrue(open.waitForExistence(timeout: 4) && open.isEnabled, "a document can be chosen"); open.tap()
+  XCTAssertTrue(app.buttons["Remove \(name).docx"].waitForExistence(timeout: 8), "it waits in the message box")
+  XCTAssertFalse(app.buttons["Annotate \(name).docx"].exists, "only pictures can be marked up")
+  capture("new-chat-file", app)
+  app.buttons["new-chat-start"].tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout: 12))
+  var uploads: [String: [[String: Any]]] = [:]
+  for _ in 0..<20 {
+   uploads = try await fixture("uploads", method: "GET") as! [String: [[String: Any]]]
+   if !uploads.isEmpty { break }
+   try await Task.sleep(for: .milliseconds(350))
+  }
+  let sent = uploads.values.flatMap { $0 }
+  XCTAssertEqual(sent.map { $0["name"] as? String }, ["\(name).docx"])
+  XCTAssertEqual(sent.first?["bytes"] as? Int, 17, "the document's own bytes arrived")
+ }
+
  @MainActor func testChatOptionsMessage() async throws {
   try await fixture("reset")
   let app = chatterboxHome()

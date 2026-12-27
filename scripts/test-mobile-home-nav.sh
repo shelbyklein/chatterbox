@@ -26,6 +26,15 @@ mobile_test_build HomeNavTests "$products"
 simulator=$(test_simulator "$kind")
 printf '%s' "$simulator" > "$artifacts/simulator"
 xcrun simctl ui "$simulator" appearance dark
+# A document in the simulated phone's own Files, for testNewChatFile to pick. The folder is there once
+# Files has been used on the device; without it that test skips.
+for group in "$HOME/Library/Developer/CoreSimulator/Devices/$simulator/data/Containers/Shared/AppGroup"/*/; do
+  id=$(plutil -extract MCMMetadataIdentifier raw "$group/.com.apple.mobile_container_manager.metadata.plist" 2>/dev/null || true)
+  if [[ "$id" == group.com.apple.FileProvider.LocalStorage && -d "$group/File Provider Storage" ]]; then
+    printf 'Quarterly numbers' > "$group/File Provider Storage/Fixture report.docx"
+    export TEST_RUNNER_CHATTERBOX_TEST_FILE="Fixture report"
+  fi
+done
 # Comma-separated identifiers allow focused phone/tablet runs. Always keep a filter
 # so macOS Bash 3's nounset handling cannot reject an empty array.
 IFS=',' read -r -a test_ids <<< "${MOBILE_TEST_ONLY:-HomeNavTests}"
