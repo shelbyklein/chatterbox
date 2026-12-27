@@ -78,7 +78,9 @@ bin/work                         test-work-threads.sh
 Core/Chatterbox/Views/AccountUsageView.swift  test-account-usage.sh
 Core/ChatterboxRuntime/ChatSession+Media.swift  test-turn-outputs.sh
 Core/Chatterbox/Views/MediaViews.swift  test-turn-outputs.sh
-bin/agent-browser                       test-agent-browser.sh
+bin/agent-browser                       test-agent-browser.sh test-agent-browser-driving.sh
+bin/agent-browser-lib/                  test-agent-browser-driving.sh test-agent-browser.sh
+tests/agent-browser/driving.js          test-agent-browser-driving.sh
 Core/ChatterboxRuntime/ConversationRuntime.swift  test-lazy-daemon-startup.sh
 Core/ChatterboxRuntime/ConversationIndex.swift    test-lazy-daemon-startup.sh
 ChatterboxRuntime/ConversationRuntime.swift       test-lazy-daemon-startup.sh
