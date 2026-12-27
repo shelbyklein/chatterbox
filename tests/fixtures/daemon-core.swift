@@ -87,6 +87,29 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
         try check(created.record.hubID == hub.id && created.record.studioWorkingFolder == RuntimePaths.normalize(folder)
             && created.record.backend == .codex && created.title == "Posters" && !created.isRunning && created.items.isEmpty,
             "new thread uses the selected host’s own Space and stays empty")
+        // Where each thread belongs, as the other Mac is told: the grouping the phone gets.
+        func made(_ title: String, _ edit: (inout ConversationRecord) -> Void) throws -> ChatSession {
+            var record = ConversationRecord(model:"default",effort:"",personality:.neutral)
+            record.title = title
+            edit(&record)
+            return try runtime!.insert(record)
+        }
+        let loose = try made("Loose") { _ in }
+        let looseSide = try made("Loose sidechat") { $0.sidechatOf = loose.id }
+        let quest = try made("Hub sidequest") { $0.sidequestOf = created.id }
+        let spaceProject = try made("Space project") { $0.projectFolder = folder }
+        let places = DaemonContext(runtime!).threadPlaces()
+        let home = (RuntimePaths.normalize(folder) as NSString).abbreviatingWithTildeInPath
+        try check(places[loose.id] == .init(chat:true,nested:false) && places[looseSide.id] == .init(chat:true,nested:true),
+                  "an independent chat and its Sidechat belong in Chats")
+        try check(places[created.id] == .init(chat:false,nested:false,hubID:hub.id,folder:home), "a Hub thread belongs in its Hub and Space")
+        try check(places[quest.id]?.chat == false && places[quest.id]?.nested == true && places[quest.id]?.hubID == hub.id,
+                  "a Hub thread's sidequest goes with it, not in Chats")
+        try check(places[spaceProject.id] == .init(chat:false,nested:false,folder:home), "a Space's project is in no Chats list")
+        let rows = try ThreadReturn.respond(.init(operation:"list",body:["summaryOnly":true]),runtime:runtime!).array ?? []
+        let sent = Dictionary(uniqueKeysWithValues: try rows.map { ($0["record"]?["id"]?.string ?? "", try $0["place"]?.decode(ThreadPlace.self)) })
+        try check(rows.count == places.count && places.allSatisfy { sent[$0.key.uuidString] == $0.value }, "every row the other Mac gets says where it belongs")
+        for chat in [loose, looseSide, quest, spaceProject] { chat.setArchived(true) }
     }
     // Companion-created Studio chats persist unrestricted modes for both agents.
     do {

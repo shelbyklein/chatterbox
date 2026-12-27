@@ -418,6 +418,16 @@ func check(_ ok: Bool, _ label: String) {
     try await render(previewShell.environment(model), NSSize(width: 1120, height: 820), root + "/hubs-view.png")
     check(fm.fileExists(atPath: root + "/hubs-view.png"), "HubsView rendered screenshot")
 
+    // The other Mac's threads sit in the same Hub and Spaces, with their computer's icon.
+    func remote(_ title: String, _ folder: String?, waiting: Bool = false) -> ThreadListing {
+        ThreadListing(computer: Flavor.otherComputer, label: Flavor.otherComputer, chat: UUID(), title: title, backend: "codex",
+                      date: Date(), running: false, waiting: waiting,
+                      place: .init(chat: false, hubID: folder == nil ? playcaseHub.id : nil, folder: folder))
+    }
+    let peers = [remote("Checkout copy, from the other Mac", webFolder), remote("Hub notes, from the other Mac", nil, waiting: true)]
+    try await render(HubsSidebarView(peers: peers).environment(model), NSSize(width: 550, height: 820), root + "/hubs-both-macs.png")
+    check(fm.fileExists(atPath: root + "/hubs-both-macs.png"), "The Hubs page renders both Macs' threads")
+
     // Move from another sidebar, including a context-menu move of an unselected chat.
     let moved = model.newChat()
     moved.setTitle("Launch checklist")

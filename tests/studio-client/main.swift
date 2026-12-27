@@ -190,6 +190,18 @@ private actor Pilot: StudioTransport {
                                           date:Date(),running:false,waiting:false,agentID:nil)
         check([agentListing, normalListing].filter { $0.agentID == nil }.map(\.chat) == [link.a],
               "ThreadListing.agentID excludes remote agent threads from Chats sidebar")
+        // Each row says where it belongs; a list saved before that has no answer, so isn't in Chats.
+        let row = try JSONDecoder().decode(StudioThread.self, from: Data("""
+            {"record":{"id":"\(UUID().uuidString)","updatedAt":0,"items":[]},"running":false,"revision":1,
+             "place":{"chat":false,"nested":false,"hubID":"\(agentID.uuidString)","folder":"~/Hubs/SKD"}}
+            """.utf8))
+        check(row.place?.chat == false && row.place?.hubID == agentID && row.place?.localFolder == NSHomeDirectory() + "/Hubs/SKD",
+              "a peer thread's Hub and Space folder decode, under this Mac's home folder")
+        var chatRow = normalListing
+        check(!chatRow.isIndependentChat, "a row without a place isn't taken for an independent chat")
+        chatRow.place = .init(chat: true)
+        let saved = try JSONDecoder().decode(ThreadListing.self, from: JSONEncoder().encode(chatRow))
+        check(saved == chatRow && saved.isIndependentChat, "an independent chat stays one when the list is saved")
         let agentClient = StudioClient(defaults:defaults, cache:cache, makeLink:{ link })
         await link.change(.online)
         let agentsReply = try await agentClient.agents(.object(["action": .string("get")]))

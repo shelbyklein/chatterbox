@@ -158,6 +158,8 @@ Core/ChatterboxRuntime/ChatSession+ContextEdits.swift test-turn-outputs.sh test-
 Core/Shared/ContextEdit.swift test-turn-outputs.sh test-studio-client.sh test-mobile-home-nav.sh
 ChatterboxDaemon/ThreadReturn.swift test-chatterbox-daemon.sh
 Core/Shared/ThreadDirectory.swift test-studio-client.sh test-mobile-relay.sh
+Core/Shared/ThreadPlace.swift test-chatterbox-daemon.sh test-studio-client.sh test-mac-home.sh
+ChatterboxDaemon/DaemonContext.swift test-chatterbox-daemon.sh
 Core/ChatterboxMobile/MobileThreadDirectory.swift test-mobile-relay.sh
 Core/Chatterbox/Views/AllMacThreads.swift test-mac-home.sh test-studio-client.sh
 scripts/studio-run.sh test-studio-run.sh

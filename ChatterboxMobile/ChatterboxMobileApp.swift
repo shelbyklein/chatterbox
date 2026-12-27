@@ -347,7 +347,9 @@ struct ChatterboxTabs: View {
             ForEach(pages) { page in
                 Group {
                     if page == .chats {
-                        ChatListView(fixedPage: (store.hosts?.paired.count ?? 0) > 1 || chatsScope == Page.all.rawValue ? .all : .chats, isSelected: selectedTab == page.rawValue,
+                        // Chats: only those in no Hub or project. One Mac can switch to All; with
+                        // several, the Macs' filter takes that place.
+                        ChatListView(fixedPage: (store.hosts?.paired.count ?? 0) <= 1 && chatsScope == Page.all.rawValue ? .all : .chats, isSelected: selectedTab == page.rawValue,
                                      scopes: [.chats, .all], scope: $chatsScope)
                     } else {
                         ChatListView(fixedPage: page, isSelected: selectedTab == page.rawValue)
@@ -424,7 +426,8 @@ struct ChatterboxTabs: View {
                 let isAgent = group?.kind == .agents
                     || group?.chats.first(where: { $0.id == id })?.agentID != nil
                     || targetStore.latestAgents?.agents.contains(where: { $0.sessionID == id }) == true
-                if tab == Page.activity.rawValue || ((!isAgent || (store.hosts?.paired.count ?? 0) > 1) && tab == Page.chats.rawValue && ((store.hosts?.paired.count ?? 0) > 1 || chatsScope == Page.all.rawValue)) { return }
+                if tab == Page.activity.rawValue { return }
+                if !isAgent, tab == Page.chats.rawValue, chatsScope == Page.all.rawValue, (store.hosts?.paired.count ?? 0) <= 1 { return }
                 if isAgent {
                     tab = Self.agents
                 } else {
@@ -458,7 +461,7 @@ struct ChatterboxTabs: View {
     }
 
     private func waiting(on page: ChatListView.Page) -> Int {
-        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all || page == .agents || page == .projects)
+        let stores: [MobileStore] = (page == .activity || page == .chats || page == .all || page == .agents || page == .projects || page == .hubs)
             ? (store.hosts?.paired ?? [store])
             : [store]
         return stores.reduce(0) { total, mac in

@@ -94,7 +94,40 @@ app.setActivationPolicy(.accessory)
                  "A regular project should never be chosen to fill an empty dock")
     let directoryURL = root.appendingPathComponent("test-directory.json")
     let peer = ThreadListing(computer:Flavor.otherComputer, label:Flavor.otherComputer,chat:regular.id,
-        title:"Studio review", backend:"codex", date:Date().addingTimeInterval(1),running:false,waiting:false)
+        title:"Studio review", backend:"codex", date:Date().addingTimeInterval(1),running:false,waiting:false,
+        place:.init(chat:true))
+    // Chats lists independent chats only: no project, Hub or Studio thread, nor their children.
+    precondition(peer.isIndependentChat)
+    var hubbed = ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
+    let hub = Hub(name:"SKD", folder:root.appendingPathComponent("SKD").path)
+    model.hubs.append(hub)
+    hubbed.title = "Hub thread"; hubbed.hubID = hub.id
+    let hubThread = model.insertSession(hubbed)
+    var hubQuestRecord = ConversationRecord(model:"opus",effort:"medium",personality:.pragmatic)
+    hubQuestRecord.title = "Hub sidequest"; hubQuestRecord.sidequestOf = hubThread.id
+    let hubQuest = model.insertSession(hubQuestRecord)
+    let listed = Set(model.independentChats.map(\.id))
+    precondition(listed.contains(regular.id), "an independent chat is in Chats")
+    precondition(listed.isDisjoint(with: [parent.id, other.id, branch.id, side.id, studioChat.id, hubThread.id, hubQuest.id]),
+                 "Chats must not list project, Studio or Hub threads, nor their children")
+    // The other Mac's threads land in the same Hub and Space, whatever its home folder.
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let spaces = [(key:"agency", folder:home + "/Chatterbox/Hubs/SKD/agency")]
+    func remote(_ title: String, _ place: ThreadPlace?) -> ThreadListing {
+        ThreadListing(computer:Flavor.otherComputer, label:Flavor.otherComputer, chat:UUID(), title:title, backend:"codex",
+                      date:Date(), running:false, waiting:false, place:place)
+    }
+    let inSpace = remote("In the Space", .init(chat:false, hubID:hub.id, folder:"~/Chatterbox/Hubs/SKD/agency/site"))
+    let inHub = remote("In the Hub", .init(chat:false, hubID:hub.id))
+    let spaceProject = remote("The Space's project", .init(chat:false, folder:"~/Chatterbox/Hubs/SKD/agency"))
+    let entries = PeerHubThreads.entries([inSpace, inHub, spaceProject, peer,
+        remote("Nested", .init(chat:false, nested:true, hubID:hub.id)),
+        remote("Another Hub", .init(chat:false, hubID:UUID(), folder:"~/Chatterbox/Hubs/SKD/agency-two")),
+        remote("Older service", nil)], in:hub, spaces:spaces)
+    precondition(entries.map(\.space) == ["agency","hub","agency"] && entries.map(\.id) == [inSpace.id, inHub.id, spaceProject.id],
+                 "Hub entries: \(entries.map { $0.row.title + " → " + $0.space })")
+    model.delete(hubQuest, selectingReplacement:false); model.delete(hubThread, selectingReplacement:false)
+    model.hubs.removeAll { $0.id == hub.id }
     try JSONEncoder().encode([peer]).write(to:directoryURL)
     let directoryClient = StudioClient(defaults:.standard,cache:directoryURL)
     let merged = MacChatEntry.merge([regular], directoryClient.directory, sort:.recent, fixed:[])

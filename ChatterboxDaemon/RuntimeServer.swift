@@ -260,7 +260,14 @@ import CoreFoundation
                 result = try .value(resultState)
             case "list":
                 let working=r.body["workingOnly"]?.bool == true
-                result=r.body["summaryOnly"]?.bool == true ? try runtime.navigationList(workingOnly:working) : try .value(runtime.snapshots(workingOnly:working))
+                let listed:JSON=r.body["summaryOnly"]?.bool == true ? try runtime.navigationList(workingOnly:working) : try .value(runtime.snapshots(workingOnly:working))
+                // The other Mac's window asks where each thread belongs (Chats, or a Hub and Space).
+                if r.body["places"]?.bool == true, let rows = listed.array {
+                    let places = DaemonContext(runtime).threadPlaces()
+                    result = .array(try rows.map { row in
+                        try row.adding("place", row["record"]?["id"]?.string.flatMap(UUID.init(uuidString:)).flatMap { places[$0] })
+                    })
+                } else { result = listed }
             case "get":
                 let s=try chat(r.body)
                 if r.body["summaryOnly"]?.bool == true { result = try .value(runtime.navigationSnapshot(s)); break }
@@ -421,8 +428,9 @@ import CoreFoundation
             guard ProcessInfo.processInfo.environment[Flavor.current.studioServiceMarker] == "1" else {
                 throw RuntimeFailure("wrong_host")
             }
-            let session = try DaemonContext(runtime).createStudioThread(r.body)
-            return try .value(runtime.navigationSnapshot(session))
+            let context = DaemonContext(runtime)
+            let session = try context.createStudioThread(r.body)
+            return try JSON.value(runtime.navigationSnapshot(session)).adding("place", context.threadPlaces()[session.id])
         case "create":
             guard let raw=r.body["record"] else{throw RuntimeFailure("invalid_record")}
             let record=try raw.decode(ConversationRecord.self)

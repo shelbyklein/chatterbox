@@ -17,6 +17,28 @@ typealias AppModel=DaemonContext
         return family().agents.contains(id)
     }
     var sidebarChats:[ChatSession]{activeSessions.filter{$0.record.agentID==nil && $0.record.projectFolder==nil && $0.record.studioID==nil && $0.record.hubID==nil && ($0.record.sidechatOf==nil || isAgentWork($0))}}
+    /// Where each open thread belongs, for the other Mac's Chats and Hubs: the grouping this
+    /// service gives the phone (sidebarChats), so there's one rule. A nested thread belongs
+    /// where the thread it sits under does. Folders are home-relative; the Macs' homes differ.
+    func threadPlaces() -> [UUID: ThreadPlace] {
+        let active = Dictionary(activeSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let chats = Set(sidebarChats.map(\.id)), hubs = Set(activeHubs.map(\.id))
+        return active.mapValues { session in
+            var root = session, seen: Set<UUID> = [session.id]
+            while !isAgentWork(root) {
+                let id = root.record.workOf ?? root.record.sidequestOf ?? root.record.sidechatOf
+                guard let parent = id.flatMap({ active[$0] }) ?? worktreeParent(of: root),
+                      seen.insert(parent.id).inserted else { break }
+                root = parent
+            }
+            let r = root.record
+            let folder = (r.worktreeOf ?? r.threadFolder ?? r.projectFolder)
+                .map { (RuntimePaths.normalize($0) as NSString).abbreviatingWithTildeInPath }
+            return .init(chat: chats.contains(root.id),
+                         nested: root.id != session.id || session.record.automationID != nil,
+                         hubID: r.hubID.flatMap { hubs.contains($0) ? $0 : nil }, folder: folder)
+        }
+    }
     var sidebarAgents:[ChatSession]{activeSessions.filter{$0.record.agentID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}
     var activeStudios:[Studio]{Studio.ordered(runtime.studios.filter{$0.archivedAt==nil})}
     func studio(_ id:UUID)->Studio?{runtime.studios.first{$0.id==id}}

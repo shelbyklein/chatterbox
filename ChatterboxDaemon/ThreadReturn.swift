@@ -183,7 +183,10 @@ enum ThreadReturn {
             return ["state": .string(runtime.hostsResumed ? "ready" : "starting")]
         case "list":
             guard r.body["summaryOnly"]?.bool == true else { throw RuntimeFailure("summaries_only") }
-            return .array(try runtime.sessions.filter { $0.record.archivedAt == nil }.map { try project($0, runtime: runtime) })
+            let places = DaemonContext(runtime).threadPlaces()
+            return .array(try runtime.sessions.filter { $0.record.archivedAt == nil }.map {
+                try project($0, runtime: runtime).adding("place", places[$0.id])
+            })
         case "get":
             let limit = r.body["summaryOnly"]?.bool == true ? 0 : min(500, max(40, r.body["limit"]?.int ?? 100))
             return try project(active(), runtime: runtime, limit: limit)
@@ -191,8 +194,9 @@ enum ThreadReturn {
             let fingerprint = SHA256.hash(data:try r.body.encoded()).map { String(format:"%02x",$0) }.joined()
             return try runtime.execute(id:r.id, operation:"threadLink." + r.operation, fingerprint:fingerprint) {
                 if r.operation == "studio.newChat" {
-                    let chat = try DaemonContext(runtime).createStudioThread(r.body)
-                    return try project(chat, runtime:runtime)
+                    let context = DaemonContext(runtime)
+                    let chat = try context.createStudioThread(r.body)
+                    return try project(chat, runtime:runtime).adding("place", context.threadPlaces()[chat.id])
                 }
                 let session = try active()
                 guard let text = r.body["text"]?.string?.trimmingCharacters(in:.whitespacesAndNewlines),
@@ -230,5 +234,14 @@ enum ThreadReturn {
             result["pendingItems"] = [["id":.string(s.id.uuidString),"kind":"pending","text":"Waiting for you"]]
         }
         return .object(result)
+    }
+}
+
+extension JSON {
+    /// A thread's row with one more field (its place), leaving the row alone when there's none.
+    func adding(_ key: String, _ value: ThreadPlace?) throws -> JSON {
+        guard let value, case .object(var row) = self else { return self }
+        row[key] = try JSON.value(value)
+        return .object(row)
     }
 }

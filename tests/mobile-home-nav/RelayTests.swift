@@ -71,9 +71,14 @@ extension HomeNavTests {
         XCTAssertTrue(chatsFilter.waitForExistence(timeout: 6))
         XCTAssertFalse(app.segmentedControls["chat-computers"].exists, "Computer filter moved out of top segmented bar")
         XCTAssertEqual(chatsFilter.value as? String, "All")
-        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
-        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Studio Box")).firstMatch
+        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Loose chat, Relay test Mac")).firstMatch
+        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Loose chat, Studio Box")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout:12) && studio.waitForExistence(timeout:8))
+        // Only independent chats: a project, a Hub thread and that thread's sidequest live elsewhere.
+        for title in ["Test project", "Hub thread", "Hub sidequest"] {
+            XCTAssertFalse(app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", title)).firstMatch.exists, "\(title) must not be in Chats")
+        }
+        XCTAssertFalse(app.segmentedControls["tab-scopes"].exists, "No Chats/All switch with several Macs")
         XCTAssertTrue(app.buttons["layout-cards"].waitForExistence(timeout:5))
         app.buttons["layout-cards"].tap()
         let deadline = Date().addingTimeInterval(5)
@@ -196,6 +201,22 @@ extension HomeNavTests {
         let hub = app.buttons["hub-card-Synced Hub"]
         XCTAssertTrue(hub.waitForExistence(timeout: 15))
         hub.tap()
+        // Both Macs' threads, though they share an ID and their home folders differ; one Space.
+        let hubLaptop = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Hub thread", "Relay test Mac")).firstMatch
+        let hubStudio = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Hub thread", "Studio Box")).firstMatch
+        XCTAssertTrue(hubLaptop.waitForExistence(timeout: 12) && hubStudio.waitForExistence(timeout: 8), "The Hub lists both Macs' threads")
+        let spaces = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "hub-space-project:"))
+        XCTAssertEqual(spaces.count, 1, "The same Space on both Macs is one Space")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "family-BBBBBBBB-1111-1111-1111-111111111111").count, 2,
+                       "Each Hub thread's sidequest sits inside its own card")
+        capture("hub-both-macs", app)
+        spaces.firstMatch.tap()
+        XCTAssertTrue(hubLaptop.waitForExistence(timeout: 6) && hubStudio.exists, "The Space lists both Macs' threads")
+        capture("space-both-macs", app)
+        hubLaptop.tap()
+        XCTAssertTrue(app.buttons["chat-title"].waitForExistence(timeout: 14))
+        XCTAssertEqual(app.buttons["chat-title"].value as? String, "Relay test Mac", "A Hub thread opens on the Mac it's on")
+        app.buttons["BackButton"].firstMatch.tap()  // in the closed Duo's rail, not the bar
         XCTAssertTrue(app.buttons["hub-new-space"].waitForExistence(timeout: 6))
         app.buttons["hub-new-space"].tap()
         XCTAssertTrue(app.staticTexts["Makes a folder with its own CONTEXT.md in Synced Hub, synced between your Macs."].waitForExistence(timeout: 6))
@@ -288,6 +309,12 @@ extension HomeNavTests {
         let shared = "11111111-1111-1111-1111-111111111111"
         tapAlert(shared, from: studioKey, opensOn: "Test Studio")
         tapAlert(shared, from: "primary", opensOn: "Relay test Mac")
+        // A Hub thread's alert, from the Mac not in use, goes to Hubs. (No starting tab: a launch
+        // argument would hold the app on it.)
+        app.launchArguments.removeAll { $0 == "-mobileChatListPage" || $0 == "projects" }
+        tapAlert("bbbbbbbb-1111-1111-1111-111111111111", from: studioKey, opensOn: "Test Studio")
+        if app.buttons["BackButton"].firstMatch.exists { app.buttons["BackButton"].firstMatch.tap() }
+        XCTAssertTrue(app.buttons["hub-card-Synced Hub"].waitForExistence(timeout: 8), "it opened in the Hubs tab")
         // An older Mac doesn't say who it is: the chat is only on the Studio.
         _ = fixture(studio, "/test/only-here", post: true)
         tapAlert("22222222-2222-2222-2222-222222222222", from: nil, opensOn: "Test Studio")
@@ -419,16 +446,25 @@ extension HomeNavTests {
         // The two hosts deliberately use the same thread UUID. Check the actual
         // composer after a cold launch to catch both store and disk key collisions.
         func checkDraft(_ expected: String? = nil, write: String? = nil) {
-            let chat = app.buttons["chat-11111111-1111-1111-1111-111111111111"]
-            XCTAssertTrue(chat.waitForExistence(timeout: 14))
+            let copies = app.buttons.matching(identifier: "chat-11111111-1111-1111-1111-111111111111")
+            XCTAssertTrue(copies.firstMatch.waitForExistence(timeout: 14))
+            // The tab lists both Macs' copies once both have answered.
+            let mac = (expected ?? write ?? "").hasPrefix("Studio") ? "Test Studio" : "Relay test Mac"
+            let named = copies.matching(NSPredicate(format: "label CONTAINS %@", mac)).firstMatch
+            let chat = named.waitForExistence(timeout: 6) ? named : copies.firstMatch
             chat.tap()
             let composer = app.descendants(matching: .any)["messageComposer"].firstMatch
             XCTAssertTrue(composer.waitForExistence(timeout: 10))
-            if let expected { XCTAssertEqual(composer.value as? String, expected) }
+            if let expected {
+                let end = Date().addingTimeInterval(5)
+                while composer.value as? String != expected, Date() < end { Thread.sleep(forTimeInterval: 0.2) }
+                XCTAssertEqual(composer.value as? String, expected, "on \(app.buttons["chat-title"].value as? String ?? "?")")
+            }
             if let write {
                 composer.tap()
                 composer.typeText(write)
                 XCTAssertEqual(composer.value as? String, write)
+                Thread.sleep(forTimeInterval: 1.5)  // typing is saved a moment after it stops; terminate() is a force quit
             }
             app.terminate()
             app.launch()
@@ -504,13 +540,14 @@ extension HomeNavTests {
             filter.tap()
             let choice = app.buttons[option].firstMatch
             XCTAssertTrue(choice.waitForExistence(timeout: 5), "Filter menu should list \(option)")
+            Thread.sleep(forTimeInterval: 0.6)  // a tap while the menu is still opening is lost
             choice.tap()
         }
         let filterButton = app.buttons["chat-computers"].firstMatch
         XCTAssertTrue(filterButton.waitForExistence(timeout: 6))
         XCTAssertEqual(filterButton.value as? String, "All", "Both computers are visible by default")
-        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
-        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Test Studio")).firstMatch
+        let laptop = app.buttons.matching(NSPredicate(format:"label == %@", "Loose chat, Relay test Mac")).firstMatch
+        let studio = app.buttons.matching(NSPredicate(format:"label == %@", "Loose chat, Test Studio")).firstMatch
         XCTAssertTrue(laptop.waitForExistence(timeout: 12) && studio.waitForExistence(timeout: 8))
         XCTAssertFalse(app.staticTexts["All Threads"].exists)
         capture("all-computers", app)
@@ -522,7 +559,12 @@ extension HomeNavTests {
         XCTAssertTrue(laptop.waitForExistence(timeout: 6))
         pickComputerFilter("All")
         XCTAssertTrue(studio.waitForExistence(timeout: 6))
-        laptop.tap()
+        // The drafts are in the project, which is in the Chatterbox tab, not Chats.
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format:"label BEGINSWITH %@", "Test project")).firstMatch.exists)
+        tab("Chatterbox",app).tap()
+        let project = app.buttons.matching(NSPredicate(format:"label == %@", "Test project, Relay test Mac")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 8))
+        project.tap()
         let field = app.descendants(matching:.any)["messageComposer"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 12))
         XCTAssertEqual(field.value as? String,"Laptop draft")

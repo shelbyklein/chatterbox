@@ -26,6 +26,17 @@ chatterbox_chat = dict(id="88888888-8888-8888-8888-888888888888", title="Chatter
 chatterbox_sidechat = dict(id="99999999-9999-9999-9999-999999999999", title="Sidechat · Studio migration",
                            subtitle="Nested sidechat", backend="claude", isRunning=False,
                            isWaitingOnYou=False, updatedAt=earlier, sidechatOf=chatterbox_chat["id"])
+# The same three on both Macs, with the same IDs: an independent chat, a Hub thread, and a
+# sidequest of that Hub thread, which the service files under Chats.
+hub_id = "77777777-7777-7777-7777-777777777777"
+home = "/Users/studio-user" if studio else "/Users/laptop-user"
+loose_chat = dict(id="aaaaaaaa-1111-1111-1111-111111111111", title="Loose chat", backend="claude",
+                  isRunning=False, isWaitingOnYou=False, updatedAt=now)
+hub_thread = dict(id="bbbbbbbb-1111-1111-1111-111111111111", title="Hub thread", backend="codex",
+                  isRunning=False, isWaitingOnYou=False, updatedAt=now, hubID=hub_id, hubName="Synced Hub",
+                  spaceName="Agency", threadFolder=home + "/Chatterbox/Hubs/Synced/agency")
+hub_quest = dict(id="cccccccc-1111-1111-1111-111111111111", title="Hub sidequest", backend="claude",
+                 isRunning=False, isWaitingOnYou=False, updatedAt=now, sidequestOf=hub_thread["id"])
 activity_item = dict(id="33333333-3333-3333-3333-333333333333", chatID=chat["id"], title=chat["title"],
                      backend=chat["backend"], endedAt=now)
 agent_chat = dict(id="44444444-4444-4444-4444-444444444444", title="Archie", backend="claude",
@@ -129,13 +140,18 @@ class Fake(http.server.BaseHTTPRequestHandler):
             project_chats = [chat] + ([chatterbox_chat, chatterbox_sidechat] if (not studio and Fake.chatterbox_enabled) else []) + Fake.created
             group = dict(id="projects", kind="projects", title="Projects", chats=project_chats)
             agents = dict(id="agents", kind="agents", title="Agents", chats=[agent_chat])
+            hubs = dict(id="hub-" + hub_id, kind="studio", title="Synced Hub", hubID=hub_id, chats=[hub_thread])
+            loose = dict(id="chats", kind="chats", title="Chats", chats=[loose_chat, hub_quest])
             rev = 1 + len(Fake.created) + (10 if Fake.chatterbox_enabled else 0)
             # The first Mac is on an old version; the Studio is from before versions and says nothing.
             version = {} if studio else {"version": "2026.12.22.5"}
-            return self.reply({"revision": rev, "groups": [group, agents], "activity": [activity_item], **version})
+            return self.reply({"revision": rev, "groups": [group, hubs, loose, agents], "activity": [activity_item], **version})
         for created in Fake.created:
             if path == "/v1/chats/" + created["id"]:
                 return self.reply(dict(revision=1, summary=created, settings="Codex", items=[], earlierCount=0))
+        for row in (loose_chat, hub_thread, hub_quest):
+            if path == "/v1/chats/" + row["id"]:
+                return self.reply(dict(revision=1, summary=row, settings="Codex", items=[], earlierCount=0))
         if path == "/v1/chats/" + chat["id"]:
             return self.reply(dict(revision=1, summary=chat, settings="Codex", items=[browser_reply], earlierCount=0))
         if not studio and path == "/v1/chats/" + chatterbox_chat["id"]:
@@ -158,8 +174,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if path == "/v1/agents":
             return self.reply(dict(revision=1, agents=[agent_record] if studio else []))
         if path == "/v1/hubs":
-            return self.reply({"hubs": [dict(id="77777777-7777-7777-7777-777777777777", name="Synced Hub", kind="vertical",
-                                             folder="/Users/fixture/Synced", spaces=[], threadIDs=[])]})
+            folder = home + "/Chatterbox/Hubs/Synced"
+            space = dict(id="project:" + folder + "/agency", name="Agency", folder=folder + "/agency", threadIDs=[hub_thread["id"]])
+            return self.reply({"hubs": [dict(id=hub_id, name="Synced Hub", kind="vertical", folder=folder,
+                                             spaces=[space], threadIDs=[hub_thread["id"]])]})
         self.reply({}, 404)
 
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
