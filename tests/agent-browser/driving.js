@@ -59,25 +59,47 @@ const PAGES = {
     <iframe id="cross" title="Card form" src="http://localhost:${port}/inner?n=2" width="300" height="120"></iframe>`),
   '/inner': (q) => page('Inner', `<button id="pay" onclick="this.textContent='Paid ${q.get('n')}'">Pay ${q.get('n')}</button><input aria-label="Name on card">`),
   '/shadow': () => page('Shadow', `<x-box></x-box><script>customElements.define('x-box',class extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<button onclick="this.textContent=\\'Shadow done\\'">Shadow button</button>'}})</script>`),
+  '/form': () => page('Order', `<h1>Order</h1><form id="f" onsubmit="event.preventDefault();fetch('/api/approve',{method:'POST',body:new FormData(this)}).then(()=>{document.getElementById('done').textContent='Thanks '+this.name.value+', '+this.size.value+', '+(this.gift.checked?'gift':'plain')})">
+      <label for="n">Name</label><input id="n" name="name" required>
+      <label for="s">Size</label><select id="s" name="size"><option>Small</option><option>Large</option></select>
+      <label><input type="checkbox" name="gift"> Gift wrap</label>
+      <fieldset><legend>Delivery</legend><label><input type="radio" name="d" value="p" checked> Post</label><label><input type="radio" name="d" value="c"> Collect</label></fieldset>
+      <label for="cc">Card number</label><input id="cc" autocomplete="cc-number" value="4111111111111111">
+      <input name="qty" aria-label="Quantity" aria-invalid="true" aria-describedby="qe" value="0"><small id="qe">Must be at least 1</small>
+      <input name="ghost" aria-label="Ghost" style="display:none" value="g">
+      <button>Place order</button></form><button>Elsewhere</button><div id="done"></div>`),
+  '/table': () => page('Table', `<table><thead><tr><th colspan="2">Who</th><th>Status</th></tr><tr><th>Name</th><th>Name</th><th>Status</th></tr></thead>
+      <tr><td>Ann</td><td>Lee</td><td>Open</td></tr><tr><td>Bo</td><td>Ray</td><td>Done</td></tr></table>
+      <table id="span"><tr><th>Day</th><th>Start</th><th>Event</th><th>Room</th></tr><tr><td rowspan="3">Mon</td><td>9:00</td><td rowspan="2">Final</td><td>A</td></tr><tr><td>14:15</td><td>B</td></tr><tr><td>16:00</td><td colspan="2">Party</td></tr><tr><td>Tue</td><td>8:00</td><td>Clean up</td><td>C</td></tr></table>
+      <div class="card"><h2>Brochure</h2><b class="price">$5</b><a href="/other">See</a></div><div class="card"><h2>Poster</h2><b class="price">$9</b><a href="/main">See</a></div>`),
+  '/drawn': () => page('Drawn', `<div id="r"></div><script>setTimeout(()=>{r.innerHTML='<h1>Drawn late</h1><p>'+'Words made by a script. '.repeat(12)+'</p>'},500)</script>`),
+  '/noisy': () => page('Noisy', `<script>console.log('hello', {a: 1}); console.error('Bad thing Bearer abcdef1234567890 at https://x.test/p?token=zzz');
+      setTimeout(()=>{throw new Error('kaboom')},5); fetch('/api/approve?key=hush',{method:'POST',headers:{Authorization:'Bearer sekrit-value-1','X-Api-Key':'sekrit-value-2','X-Plain':'fine'}}); fetch('/nothere?sig=abc');</script>`),
   '/big': () => page('Big', Array.from({ length: 300 }, (_, i) => `<p>Paragraph ${i} with some words in it.</p><button>Item ${i}</button>`).join('')),
 };
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (url.pathname.startsWith('/private/')) { // only for the signed-in
+    const inside = /sid=yes/.test(req.headers.cookie || '');
+    res.writeHead(inside ? 200 : 302, { 'Content-Type': 'text/html', ...(inside ? {} : { Location: '/other' }) });
+    res.end(page(`Private ${url.pathname.slice(-1)}`, `<nav>Menu junk</nav><main><h1>Page ${url.pathname.slice(-1)}</h1><p>${'Kept for members. '.repeat(15)}</p><ul><li>One</li><li>Two</li></ul></main><footer>Footer junk</footer>`));
+    return;
+  }
   if (url.pathname === '/api/approve') { res.writeHead(200); res.end('{}'); return; }
   const make = PAGES[url.pathname];
   res.writeHead(make ? 200 : 404, { 'Content-Type': 'text/html' });
   res.end(make ? make(url.searchParams) : '');
 });
 
-function run(chat, args, ok = true) {
+function run(chat, args, ok = true, answer = ok) {
   return new Promise((resolve, reject) => {
     execFile('bin/agent-browser', args, { env: { ...env, CHATTERBOX_CHAT_ID: chat }, maxBuffer: 1e7 }, (err, out, errOut) => {
       const said = out + errOut;
       try {
         assert.ok(!said.includes(SECRET) && !said.includes('hunter2'), `private value in output of ${args.join(' ')}`);
         if (Boolean(err) === ok) throw new Error(`${args.join(' ')}: ${said}`);
-        resolve(JSON.parse(ok ? out : errOut));
+        resolve(JSON.parse(answer ? out : errOut));
       } catch (e) { reject(e); }
     });
   });
@@ -279,7 +301,7 @@ const GROUPS = {
     const tool = async (name, args = {}) => { const r = await ask('tools/call', { name, arguments: args }); return r.isError ? { error: r.content[0].text } : JSON.parse(r.content[0].text); };
     try {
       const { tools } = await ask('tools/list', {});
-      assert.equal(tools.length, 19, 'no new tools in this milestone');
+      assert.equal(tools.length, 22, 'three new tools, no more');
       await tool('browser_open', { url: `${base}/main` });
       const snap = await tool('browser_snapshot', { interactive: true });
       const ref = Number(refOf(snap.snapshot, 'Approve').slice(1));
@@ -289,7 +311,132 @@ const GROUPS = {
       assert.equal((await tool('browser_press', { key: 'Tab', locator: '#em' })).pressed, 'Tab');
       assert.match((await tool('browser_snapshot', { selector: 'h1', maxChars: 50 })).text, /Proofs/);
       assert.match((await tool('browser_click', { locator: 'text=Nope' })).error, /not found/);
+      // Two calls at once: the batch's connection is its own.
+      const [b, look] = await Promise.all([
+        tool('browser_batch', { steps: [`open ${base}/form`, 'fill label=Name Kim', 'click "text=Place order"'] }), tool('browser_status')]);
+      assert.ok(b.ok && look.running, JSON.stringify(b));
+      assert.match(b.steps[2].changes.page, /Thanks Kim/);
+      assert.equal((await tool('browser_form')).fields.find((f) => f.label === 'Name').value, 'Kim');
+      assert.match((await tool('browser_notes', { action: 'append', site: 'mcp.example.com', text: 'Save is top right' })).notes, /Save is top right/);
     } finally { p.kill(); }
+  },
+
+  async batches(ab, base) {
+    // Five steps, the last a submit, in one call.
+    const b = await ab('batch', `open ${base}/form`, 'fill label=Name "Sam Fox"', 'select label=Size Large', 'check text="Gift wrap"', 'click role=button[name="Place order"]');
+    assert.equal(b.ok, true);
+    assert.equal(b.title, 'Order');
+    assert.equal(b.steps.length, 5);
+    assert.match(b.steps[4].changes.page, /Thanks Sam Fox, Large, gift/);
+    assert.deepEqual(b.steps[4].changes.requests, ['POST /api/approve -> 200']);
+    assert.ok(!b.steps[1].changes && !b.steps[1].url, 'filling answers briefly');
+    assert.ok(!JSON.stringify(b.steps.map((s) => s.do)).includes('Sam Fox'), "a step's name leaves out what was typed");
+    // Stops before anything is sent half-filled.
+    const stop = await ab.answers('batch', 'fill label=Nope x', 'click text="Place order"');
+    assert.deepEqual([stop.ok, stop.failed, stop.notRun, stop.steps[0].step], [false, 1, 1, 1]);
+    assert.match(stop.steps[0].error, /not found/);
+    const on = await ab.answers('batch', '--keep-going', 'fill label=Nope x', 'fill label=Name Jo', 'eval n.value');
+    assert.equal(on.steps[2].value, 'Jo');
+    assert.match((await ab.fails('batch', 'fill #n A', 'stop')).error, /Step 2: "stop" can't be used/);
+    assert.equal((await ab('eval', 'n.value')).value, 'Jo', 'a bad batch does nothing at all');
+    assert.match((await ab.fails('batch', 'fill #n "A')).error, /quote isn't closed/);
+    const blocked = await ab.answers('batch', `open ${base}/modal`, 'click #save');
+    assert.equal(blocked.steps[1].covered_by.name, 'Confirm');
+    const words = await ab('batch', JSON.stringify([['open', `${base}/form`], ['fill', '#n', `it's "5" > 4`], 'eval n.value']));
+    assert.equal(words.steps[2].value, `it's "5" > 4`);
+    const inside = await ab('batch', '--frame', '#same', 'click text="Pay 1"', 'eval document.title').catch((e) => e);
+    assert.match(String(inside), /No frame matches/);
+  },
+
+  async forms(ab, base) {
+    await ab('open', `${base}/form`);
+    const f = await ab('form');
+    const by = Object.fromEntries(f.fields.map((x) => [x.label, x]));
+    assert.deepEqual(Object.keys(by), ['Name', 'Size', 'Gift wrap', 'Post', 'Collect', 'Card number', 'Quantity', 'Place order']);
+    assert.equal(by.Name.required, true);
+    assert.deepEqual(by.Size.options, ['Small', 'Large']);
+    assert.deepEqual([by.Post.checked, by.Collect.checked, by.Post.group], [true, false, 'Delivery']);
+    assert.equal(by['Card number'].value, '[redacted]');
+    assert.equal(by.Quantity.problem, 'Must be at least 1');
+    assert.match((await ab('fill', `@${by.Name.ref}`, 'Lu')).url, /form/);
+    const every = await ab('form', '--all');
+    assert.ok(every.fields.find((x) => x.label === 'Ghost').hidden && every.fields.find((x) => x.label === 'Elsewhere'));
+    await ab('open', `${base}/table`);
+    assert.deepEqual((await ab('query', '#span')).rows.map((r) => Object.values(r).join('/')),
+      ['Mon/9:00/Final/A', 'Mon/14:15/Final/B', 'Mon/16:00/Party/', 'Tue/8:00/Clean up/C'], 'cells that span rows keep the rest in place');
+    assert.deepEqual((await ab('query', 'table >> nth=0')).rows, [{ Name: 'Ann', 'Name 2': 'Lee', Status: 'Open' }, { Name: 'Bo', 'Name 2': 'Ray', Status: 'Done' }]);
+    const cards = await ab('query', '.card', '--fields', 'name=h2,price=.price,url=a@href,none=i');
+    assert.deepEqual(cards.rows[0], { name: 'Brochure', price: '$5', url: `${base}/other`, none: null });
+    assert.equal((await ab('query', '.card', '--limit', '1')).shown, 1);
+    assert.match((await ab.fails('query', '.nope')).error, /Nothing on the page matches/);
+  },
+
+  async reading(ab, base) {
+    await ab('open', `${base}/table`);
+    await ab('eval', "document.cookie='sid=yes';1");
+    const count = async () => (await (await fetch(`http://127.0.0.1:${process.env.CHATTERBOX_BROWSER_PORT}/json/list`)).json()).filter((t) => t.type === 'page').length;
+    const before = await count();
+    const cross = `http://localhost:${port}/drawn`;
+    const r = await ab('read-urls', '/private/1', `${base}/private/2`, `${base}/private/3`, `${base}/drawn`, cross, `${base}/gone`);
+    assert.equal(r.pages.length, 6);
+    for (const i of [0, 1, 2]) assert.match(r.pages[i].text, new RegExp(`# Page ${i + 1}\\n+Kept for members[\\s\\S]*- One\\n- Two`));
+    assert.ok(!JSON.stringify(r).includes('junk'), 'menus and footers are left out');
+    assert.match(r.pages[3].text, /# Drawn late/, 'a page that draws itself is opened to read it');
+    assert.match(r.pages[4].text, /# Drawn late/, 'so is one from another site');
+    assert.equal(r.pages[5].status, 404);
+    assert.match(r.pages[0].text, /^<page-data nonce=/);
+    assert.equal(await count(), before, 'no tabs left behind');
+    assert.deepEqual(fs.readdirSync(path.join(ROOT, 'reading-tabs')), []);
+    assert.equal((await ab('eval', 'document.title')).value, 'Table', 'the open page stayed put');
+    assert.match((await ab('read-urls', '/private/1', '-s', 'li')).pages[0].text, /- One\n- Two/);
+    assert.match((await ab.fails('read-urls', 'file:///etc/hosts')).error, /Only web pages/);
+  },
+
+  async notes(ab, base) {
+    const site = `localhost:${port}`;
+    assert.equal((await ab('notes', 'set', 'Export is under the menu')).site, site);
+    await ab('notes', 'append', 'Password reset is in Settings');
+    const again = await ab('notes', 'append', 'Password reset is in Settings');
+    assert.match(again.notes, /^Export is under the menu\n- Password reset is in Settings \(\d{4}-\d\d-\d\d\)$/, 'the same tip is kept once');
+    assert.ok(!(await ab('snapshot', '-i')).siteNotes, "the chat that wrote it isn't told again");
+    const other = (...args) => run(chatFor(90), args);
+    const first = await other('open', `${base}/main`);
+    assert.match(first.siteNotes.text, /Export is under the menu/);
+    assert.ok(!(await other('snapshot', '-i')).siteNotes, 'shown once');
+    for (const bad of ['The password is hunter22x', 'token: abc', `Use ${SECRET} to get in`, 'eyJhbGciOiJIUzI1.x', 'Key AbC123def456GHI789jkl012MNO']) {
+      const said = await new Promise((r) => { execFile('bin/agent-browser', ['notes', 'append', bad], { env: { ...env, CHATTERBOX_CHAT_ID: ab.chat } }, (e, o, x) => r(e ? x : 'accepted')); });
+      assert.match(said, /looks like it holds a password/, bad);
+      assert.ok(!said.includes(SECRET));
+    }
+    assert.match((await ab.fails('notes', 'append', 'x', '--site', 'http://example.com')).error, /https sites and localhost only/);
+    assert.match((await ab.fails('notes', 'append', 'é'.repeat(5000), '--site', 'example.com')).error, /up to 8 KB/);
+    assert.equal((await ab('notes', 'append', 'Tip', '--site', 'https://www.Example.com/deep?x=1')).site, 'example.com');
+    assert.ok((await ab('notes', 'list')).sites.some((s) => s.site === site && s.lines === 2));
+    assert.equal(fs.statSync(path.join(ROOT, 'notes', 'example.com.txt')).mode & 0o777, 0o600);
+    assert.equal((await ab('notes', 'rm', 'example.com')).removed, true);
+    await ab('notes', 'rm');
+    assert.equal((await ab('notes', 'get')).notes, '(none yet)');
+  },
+
+  async diagnostics(ab, base) {
+    await ab('open', `${base}/noisy`);
+    const c = await ab('console');
+    assert.match(c.console, /log: hello \{a: 1\}/);
+    assert.match(c.console, /error: Bad thing Bearer \[token\] at https:\/\/x\.test\/p\?token=/);
+    const e = await ab('errors');
+    assert.ok(/kaboom/.test(e.console) && /404/.test(e.console) && !/hello/.test(e.console));
+    const past = await ab('network');
+    assert.equal(past.requests[0].status, 404, 'failures first');
+    assert.ok(past.requests.some((r) => r.url === `${base}/api/approve?key=…`));
+    const live = await ab('network', '--reload', '--headers');
+    const post = live.requests.find((r) => r.method === 'POST');
+    assert.equal(post.status, 200);
+    assert.equal(post.requestHeaders['X-Plain'], 'fine');
+    assert.equal(post.requestHeaders['X-Api-Key'], '[redacted]');
+    const said = JSON.stringify([c, e, past, live]);
+    for (const leak of ['hush', 'sekrit', 'zzz', 'abcdef1234567890', '"Cookie"', '"Authorization"']) assert.ok(!said.includes(leak), `leaked ${leak}`);
+    await ab('console', '--clear');
+    assert.equal((await ab('errors')).total, 0);
   },
 
   async guards(ab, base) {
@@ -298,9 +445,12 @@ const GROUPS = {
     fs.mkdirSync(path.join(ROOT, 'watcher-tabs'), { recursive: true });
     fs.writeFileSync(path.join(ROOT, 'watcher-tabs', tabId), 'x');
     for (const cmd of [['snapshot', '-i'], ['click', '#combo'], ['select', '#size', 'Large'], ['check', '#news'], ['hover', '#hov'],
-      ['scroll', 'down'], ['fill-otp', '123456'], ['frame', '#x'], ['frame', 'main'], ['wait', '#size'], ['press', 'Tab']]) {
+      ['scroll', 'down'], ['fill-otp', '123456'], ['frame', '#x'], ['frame', 'main'], ['wait', '#size'], ['press', 'Tab'],
+      ['form'], ['query', 'li'], ['read-urls', '/other'], ['console'], ['network'], ['notes', 'get']]) {
       assert.match((await ab.fails(...cmd, '--tab', tabId)).error, /belongs to a watcher/, cmd.join(' '));
     }
+    const b = await ab.answers('batch', '--tab', tabId, 'select #size Large');
+    assert.match(b.steps[0].error, /belongs to a watcher/, 'nor does a batch get around it');
     fs.rmSync(path.join(ROOT, 'watcher-tabs', tabId));
   },
 };
@@ -321,6 +471,7 @@ const GROUPS = {
       const chat = chatFor(Object.keys(GROUPS).indexOf(name) + 1);
       const ab = (...args) => run(chat, args);
       ab.fails = (...args) => run(chat, args, false);
+      ab.answers = (...args) => run(chat, args, false, true);
       ab.chat = chat;
       const began = Date.now();
       try { await GROUPS[name](ab, base); console.log(`PASS ${name} (${((Date.now() - began) / 1000).toFixed(1)}s)`); } catch (err) { failed += 1; console.error(`FAIL ${name}: ${err.stack}`); }

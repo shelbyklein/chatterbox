@@ -3,8 +3,8 @@
 const { capture, fence, diffLines, fit, show } = require('./snapshot.js');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MAX_LINES = 40;
-const MAX_CHARS = 2500;
+const FULL = { lines: 40, chars: 2500 };
+const BRIEF = { lines: 12, chars: 800 };
 
 /** `POST /api/comments`: never the query's values, which can carry tokens. */
 function requestLabel(method, url, pageUrl) {
@@ -19,8 +19,9 @@ function requestLabel(method, url, pageUrl) {
  * Does something on the page and reports what came of it: where the page went, which elements and
  * text appeared, changed or left, the requests it sent, and any pop-up it raised.
  */
-async function withChanges(scope, { report = true, minWait = 350, boundaries = true, acceptDialog = false, scrub, waitForPageReady }, action) {
+async function withChanges(scope, { report = true, brief = false, minWait = 350, boundaries = true, acceptDialog = false, scrub, waitForPageReady }, action) {
   const { root } = scope;
+  const room = brief ? BRIEF : FULL;
   const off = [];
   const dialogs = [];
   const requests = new Map();
@@ -85,8 +86,8 @@ async function withChanges(scope, { report = true, minWait = 350, boundaries = t
         if (after.url !== start.url) changes.url = after.url;
         if (after.title !== start.title) changes.title = after.title;
         if (navigated || !before) {
-          const { kept, left } = fit(after.lines, MAX_CHARS, { newPage: true });
-          const lines = kept.slice(0, MAX_LINES);
+          const { kept, left } = fit(after.lines, room.chars, { newPage: true });
+          const lines = kept.slice(0, room.lines);
           changes.newPage = true;
           changes.page = fence(lines.map(show).join('\n'), boundaries);
           const more = left + kept.length - lines.length;
@@ -96,7 +97,7 @@ async function withChanges(scope, { report = true, minWait = 350, boundaries = t
           const lines = [];
           let used = 0;
           for (const l of [...added, ...removed]) {
-            if (lines.length >= MAX_LINES || used + l.length > MAX_CHARS) break;
+            if (lines.length >= room.lines || used + l.length > room.chars) break;
             lines.push(l);
             used += l.length + 1;
           }

@@ -190,6 +190,49 @@ function engine(op, ...args) {
     ? el.checked : (el.getAttribute('aria-checked') ?? el.getAttribute('aria-pressed') ?? el.getAttribute('aria-selected')) === 'true');
   const isDisabled = (el) => el.matches(':disabled') || Boolean(closest(el, '[aria-disabled="true"]'));
 
+  // What an open modal limits the page to: the dialog, and any menus drawn outside it. Or [].
+  const openModals = () => {
+    const open = all(document, DIALOG).filter(visible);
+    const mid = deepPoint(innerWidth / 2, innerHeight / 2);
+    const top = open.filter((el) => el.matches('dialog:modal') || el.getAttribute('aria-modal') === 'true' || (mid && inside(el, mid)));
+    if (!top.length) return [];
+    const front = top.filter((el) => mid && inside(el, mid)).pop() || top[top.length - 1];
+    const lists = all(document, '[role="listbox"],[role="menu"]').filter((el) => visible(el) && !inside(front, el) && ['fixed', 'absolute'].includes(style(el).position));
+    return [front, ...lists];
+  };
+
+  // Readable text of a document, on screen or just fetched: headings, lists and table rows keep their lines.
+  const BLOCK = /^(address|article|blockquote|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|ol|p|pre|section|summary|table|tr|ul)$/;
+  const TIGHT = /^(li|tr|dt|dd|div|summary|figcaption)$/; // one line each, no gap between
+  const readable = (root, live) => {
+    const skip = new Set(['script', 'style', 'noscript', 'template', 'svg', 'nav', 'footer', 'aside', 'iframe', 'select', 'head']);
+    let out = '';
+    const walk = (n) => {
+      if (n.nodeType === 3) { out += n.data.replace(/\s+/g, ' '); return; }
+      if (n.nodeType !== 1) return;
+      const t = n.tagName.toLowerCase();
+      if (t === 'ul' && n !== root && n.querySelectorAll('a[hreflang]').length > 4) return; // the page in other languages
+      if (n !== root && (skip.has(t) || n.hidden || n.getAttribute('aria-hidden') === 'true' || (live && getComputedStyle(n).display === 'none'))) return;
+      if (t === 'br') { out += '\n'; return; }
+      const block = BLOCK.test(t);
+      const line = () => { if (block && !(TIGHT.test(t) && /\n ?$/.test(out))) out += '\n'; };
+      line();
+      if (/^h[1-6]$/.test(t)) out += `${'#'.repeat(Number(t[1]))} `;
+      if (t === 'li') out += '- ';
+      for (const c of (n.shadowRoot || n).childNodes) walk(c);
+      if (t === 'td' || t === 'th') out += ' | ';
+      line();
+    };
+    walk(root);
+    return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/(\|)\s*\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  };
+  const readDoc = (doc, selector, live) => {
+    if (selector) return [...doc.querySelectorAll(selector)].map((el) => readable(el, live)).filter(Boolean).join('\n');
+    const main = doc.querySelector('main,[role="main"],article');
+    const text = main ? readable(main, live) : '';
+    return text.length > 200 || !doc.body ? text : readable(doc.body, live);
+  };
+
   switch (op) {
     case 'query': { // (elements to look in or null, segment) -> elements
       const [from, seg] = args;
@@ -346,16 +389,7 @@ function engine(op, ...args) {
       box.scrollTo({ top, behavior: 'instant' });
       return { y: Math.round(box.scrollTop), max: Math.max(0, Math.round(box.scrollHeight - box.clientHeight)) };
     }
-    case 'modals': { // -> what an open modal limits the page to, or []
-      const open = all(document, DIALOG).filter(visible);
-      const mid = deepPoint(innerWidth / 2, innerHeight / 2);
-      const top = open.filter((el) => el.matches('dialog:modal') || el.getAttribute('aria-modal') === 'true' || (mid && inside(el, mid)));
-      if (!top.length) return [];
-      const front = top.filter((el) => mid && inside(el, mid)).pop() || top[top.length - 1];
-      // Menus and lists a dialog opens are often drawn outside it.
-      const lists = all(document, '[role="listbox"],[role="menu"]').filter((el) => visible(el) && !inside(front, el) && ['fixed', 'absolute'].includes(style(el).position));
-      return [front, ...lists];
-    }
+    case 'modals': return openModals();
     case 'clickables': { // things that act like buttons but don't say so
       const out = [];
       for (const root of rootsUnder(document)) {
@@ -420,6 +454,148 @@ function engine(op, ...args) {
       const text = (root.innerText || '').replace(/\n{3,}/g, '\n\n').trim();
       return { url: location.href, title: document.title, text: text.slice(0, limit), truncated: text.length > limit, elements };
     }
+    case 'form': { // (element or null, everything) -> one entry per control
+      const [from, every] = args;
+      const starts = from ? [from] : (every ? [document] : (openModals().length ? openModals() : [document]));
+      const KIND = 'input:not([type="hidden"]),select,textarea,button,[contenteditable=""],[contenteditable="true"],[role="checkbox"],[role="radio"],[role="switch"],[role="combobox"],[role="textbox"],[role="spinbutton"],[role="slider"],[role="listbox"]';
+      const isButton = (el) => tagOf(el) === 'button' || ['button', 'submit', 'reset', 'image'].includes(typeOf(el));
+      const found = [...new Set(starts.flatMap((r) => (r.matches?.(KIND) ? [r, ...all(r, KIND)] : all(r, KIND))))]
+        .filter((el) => isField(el) || !el.querySelector('input:not([type="hidden"]),select,textarea')) // a wrapper's own field speaks for it
+        .filter((el) => every || ((visible(el) || typeOf(el) === 'file')
+          && (!isButton(el) || el.getAttribute('role') || (el.form && el.type === 'submit'))));
+      const refs = tag(found);
+      return found.map((el, i) => {
+        const role = el.getAttribute('role');
+        const type = isField(el) ? (tagOf(el) === 'input' ? typeOf(el) : tagOf(el)) : role || (tagOf(el) === 'button' ? 'button' : 'textbox');
+        const secret = sensitive(el);
+        const on = ['checkbox', 'radio'].includes(typeOf(el)) || ['checkbox', 'radio', 'switch'].includes(role);
+        const item = { ref: `e${refs[i]}`, label: nameOf(el), type };
+        const legend = norm(el.closest('fieldset')?.querySelector('legend')?.innerText) || (type === 'radio' ? el.name : '');
+        if (legend) item.group = legend.slice(0, 80);
+        if (on) item.checked = isOn(el);
+        else if (!isButton(el)) {
+          const v = tagOf(el) === 'select' ? [...el.selectedOptions].map((o) => norm(o.label)).join(', ')
+            : typeOf(el) === 'file' ? [...el.files].map((f) => f.name).join(', ')
+              : isField(el) ? el.value : el.innerText;
+          item.value = secret ? (v ? '[redacted]' : '') : norm(v).slice(0, 200);
+        }
+        if (tagOf(el) === 'select') {
+          item.options = [...el.options].slice(0, 30).map((o) => norm(o.label).slice(0, 60));
+          if (el.options.length > 30) item.moreOptions = el.options.length - 30;
+          if (el.multiple) item.multiple = true;
+        }
+        if (el.required || el.getAttribute('aria-required') === 'true') item.required = true;
+        if (isDisabled(el)) item.disabled = true;
+        if (el.readOnly) item.readOnly = true;
+        if (el.getAttribute('aria-invalid') === 'true' || el.matches(':user-invalid')) {
+          const says = norm((el.getAttribute('aria-errormessage') || el.getAttribute('aria-describedby') || '').split(/\s+/)
+            .map((id) => (id && el.getRootNode().getElementById?.(id)?.innerText) || '').join(' '));
+          item.problem = (says || el.validationMessage || 'invalid').slice(0, 160);
+        }
+        if (!visible(el)) item.hidden = true;
+        return item;
+      });
+    }
+    case 'rows': { // (elements, [[key, selector, attribute]…] or null, limit) -> { rows, total }
+      const [els, fields, limit] = args;
+      const read = (el, attr) => {
+        if (!el) return null;
+        if (attr) {
+          if (attr === 'value' && isField(el)) return sensitive(el) ? (el.value ? '[redacted]' : '') : el.value;
+          if (['href', 'src'].includes(attr) && el.getAttribute(attr) !== null) return String(el[attr] ?? el.getAttribute(attr));
+          return el.getAttribute(attr);
+        }
+        return norm(isField(el) ? (sensitive(el) ? '[redacted]' : el.value) : el.innerText ?? el.textContent).slice(0, 500);
+      };
+      const tables = els.length && els.every((el) => el.matches('table,[role="table"],[role="grid"]'));
+      if (tables && !fields) {
+        const out = [];
+        for (const t of els) {
+          const native = tagOf(t) === 'table' && t.rows.length > 0;
+          const rows = native ? [...t.rows] : all(t, '[role="row"]');
+          const cells = (r) => (native ? [...r.cells] : all(r, '[role="columnheader"],[role="rowheader"],[role="cell"],[role="gridcell"]'));
+          const isHead = (r) => (native && r.closest('thead')) || (cells(r).length > 0 && cells(r).every((c) => tagOf(c) === 'th' || c.getAttribute('role') === 'columnheader'));
+          const heads = rows.filter(isHead);
+          const head = heads[heads.length - 1] || null;
+          // Each row's values by column. A cell that spans rows counts for every row it covers, so
+          // the ones after it stay under their own headings; one that spans columns fills the first.
+          const grid = new Map();
+          let below = [];
+          for (const r of rows) {
+            const own = cells(r);
+            const line = [];
+            const next = [];
+            const carry = () => {
+              for (let up = below[line.length]; up; up = below[line.length]) {
+                if (up.left > 1) next[line.length] = { ...up, left: up.left - 1 };
+                line.push(up.value);
+              }
+            };
+            for (const c of own) {
+              carry();
+              const down = native ? (c.rowSpan === 0 ? rows.length : c.rowSpan) : Number(c.getAttribute('aria-rowspan')) || 1;
+              const wide = Math.min((native ? c.colSpan : Number(c.getAttribute('aria-colspan'))) || 1, 50);
+              for (let k = 0; k < wide; k += 1) {
+                const value = k ? '' : read(c);
+                if (down > 1) next[line.length] = { value, left: down - 1 };
+                line.push(value);
+              }
+            }
+            carry();
+            below = next;
+            grid.set(r, line);
+          }
+          const spread = (r) => grid.get(r);
+          const names = [];
+          for (const [i, n] of (head ? spread(head) : []).entries()) {
+            const base = n || `column ${i + 1}`;
+            let name = base;
+            for (let k = 2; names.includes(name); k += 1) name = `${base} ${k}`;
+            names.push(name);
+          }
+          for (const r of rows) {
+            if (heads.includes(r) || (native && r.closest('tfoot')) || !cells(r).length) continue;
+            const values = spread(r);
+            out.push(Object.fromEntries(values.map((v, i) => [names[i] || `column ${i + 1}`, v])));
+          }
+        }
+        return { total: out.length, rows: out.slice(0, limit) };
+      }
+      const seen = els.filter((el) => visible(el) || fields);
+      return {
+        total: seen.length,
+        rows: seen.slice(0, limit).map((el) => {
+          if (!fields) {
+            const link = el.matches('a[href]') ? el : el.querySelector('a[href]');
+            return { text: read(el), ...(link ? { url: link.href } : {}) };
+          }
+          return Object.fromEntries(fields.map(([key, sel, attr]) => [key, read(sel && sel !== '.' ? el.querySelector(sel) : el, attr)]));
+        }),
+      };
+    }
+    case 'read': { // (selector, limit) -> this page as text
+      const text = document.contentType.includes('html') ? readDoc(document, args[0], true) : (document.body?.innerText || '');
+      return { url: location.href, title: document.title, type: document.contentType, length: text.length, text: text.slice(0, args[1]) };
+    }
+    case 'fetch': { // (urls, selector, limit) -> the same for pages of this site, without leaving this one
+      const [urls, selector, limit] = args;
+      return Promise.all(urls.map(async (url) => {
+        try {
+          const res = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(15000) });
+          const type = (res.headers.get('content-type') || '').split(';')[0];
+          if (!/html|xml|json|^text\//.test(type)) return { url: res.url, status: res.status, type, text: '', length: 0 };
+          const body = await res.text();
+          if (!type.includes('html')) return { url: res.url, status: res.status, type, length: body.length, text: body.slice(0, limit) };
+          const doc = new DOMParser().parseFromString(body, 'text/html');
+          const text = readDoc(doc, selector, false);
+          // Nearly empty but full of scripts: the page draws itself, so it has to be opened.
+          const drawn = text.length < 200 && doc.scripts.length > 0;
+          return { url: res.url, status: res.status, title: doc.title, type, length: text.length, text: text.slice(0, limit), ...(drawn ? { drawn } : {}) };
+        } catch (err) { return { url, failed: String(err?.message || err) }; }
+      }));
+    }
+    case 'timings': return performance.getEntriesByType('resource')
+      .map((e) => ({ url: e.name, kind: e.initiatorType, status: e.responseStatus || null, ms: Math.round(e.duration), size: e.transferSize || 0 }));
     case 'info': return { url: location.href, title: document.title };
     case 'bodyHas': return low(document.body?.innerText).includes(low(args[0]));
     case 'quiet': { // resolves once the page has stopped changing for a moment
