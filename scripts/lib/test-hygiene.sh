@@ -24,6 +24,11 @@
 # macOS runs these with bash 3.2: no BASHPID, and empty arrays trip `set -u`, hence the
 # `${a[@]+…}` forms. Temp folders are recorded in a file, because `d=$(mktemp -d …)` runs
 # mktemp in a subshell that can't add to an array here.
+# A chat on the Studio passes on its service's "I'm the Studio host" marker, and a test that
+# inherits it runs as that host: no Claude connector, and other helper paths. A test that wants
+# the marker sets it itself.
+unset CHATTERBOX_STUDIO_HOST CHATTERBOX_DEV_PILOT
+
 _hygiene_exit_cmds=()
 _hygiene_list=$(command mktemp /tmp/test-hygiene.XXXXXX)
 _hygiene_simulators=''   # UDIDs this run booted, space-separated

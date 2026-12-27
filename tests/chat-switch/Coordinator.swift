@@ -44,6 +44,17 @@ import SwiftUI
         await older.value
         precondition(settled(b),"latest mounted: settled")
 
+        // Away and straight back before the other chat mounts: b never left the screen, so it won't
+        // mount again. It unlocks by itself instead of staying locked.
+        let away=Task { await s.show(a,reduceMotion:false,waitForMount:true) }
+        try await Task.sleep(for:.milliseconds(30))
+        precondition(s.displayedID==a && s.switching,"away: waiting for the other chat")
+        let back=Task { await s.show(b,reduceMotion:false,waitForMount:true) }
+        try await Task.sleep(for:.milliseconds(60))
+        precondition(settled(b),"straight back: typing works without a second mount")
+        await back.value
+        await away.value
+
         // Cancelled while waiting, then back to that same chat: recovers, unlocked.
         let cancelled=Task { await s.show(c,reduceMotion:false,waitForMount:true) }
         try await Task.sleep(for:.milliseconds(40))

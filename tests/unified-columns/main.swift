@@ -17,8 +17,7 @@ app.setActivationPolicy(.accessory)
         UserDefaults.standard.set(value,forKey:key)
     }
     let model = AppModel()
-    let chats = model.sessions.filter { $0.record.projectFolder == "/Users/shelbyklein/Vibes/Chatterbox" }
-    precondition(chats.count >= 2,"Fixture needs two Chatterbox project chats")
+    let chats = projectChats(model)
     let first = chats[0], project = chats[1]
     model.selectedID = first.id
     let panel = NSPanel(contentRect:NSRect(x:20,y:80,width:1600,height:820),styleMask:[.titled,.closable,.resizable,.nonactivatingPanel],backing:.buffered,defer:false)

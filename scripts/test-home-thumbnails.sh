@@ -1,8 +1,9 @@
 #!/bin/bash
 source "$(dirname "$0")/lib/test-hygiene.sh"
 source "$(dirname "$0")/lib/compile-engine-test.sh"
-# Renders Home's Studios page against copies of your chats (read-only) and checks thread image thumbnails.
-# Usage: scripts/test-chat-switch-perf.sh [conversations dir]
+# Renders the Studios page against copies of your chats (read-only) and checks thread image thumbnails,
+# on a sample Studio whose threads all have an image. THUMB_STUDIO="Name" opens one of yours instead.
+# Usage: scripts/test-home-thumbnails.sh [conversations dir]
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source_dir="${1:-$HOME/Library/Application Support/Chatterbox/Conversations}"
@@ -25,8 +26,6 @@ for path in glob.glob(os.path.join(src, "*.json")):
         json.dump(r, out)
 PY
 cp "$source_dir/../Studios.json" "$CHATTERBOX_DATA_DIR/" 2>/dev/null || true
-products=build/DerivedData/Build/Products/Debug
-  -derivedDataPath build/DerivedData build -quiet
 compile_mac_engine_test "$test_dir/test" tests/home-thumbnails/main.swift
 mkdir -p "$HOME/Chatterbox/Screenshots/home-thumbnails"
 THUMB_OUT="$HOME/Chatterbox/Screenshots/home-thumbnails" "$test_dir/test"

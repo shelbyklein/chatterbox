@@ -16,6 +16,10 @@ app.setActivationPolicy(.accessory)
     try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:root+"/"+name))
     window.orderOut(nil)
 }
+// Keeps the height asked for on any screen: rows below the window's edge have no accessibility elements.
+final class TallWindow: NSWindow {
+    override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
+}
 // Exercise the shared grid through the three real Settings tabs in the isolated fixture.
 @MainActor func checkScopeGrids(_ model: AppModel, _ root: String) async throws {
     let tags = [("wordpress", "WordPress"), ("oxygen", "Oxygen Builder"), ("ios-app", "iOS App"), ("meta-ads", "Meta Ads")]
@@ -51,7 +55,7 @@ app.setActivationPolicy(.accessory)
         _ = model.insertSession(thread)
     }
 
-    let window = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 1520, height: 980),
+    let window = TallWindow(contentRect: NSRect(x: 40, y: 40, width: 1520, height: 1200),
                           styleMask: [.titled, .resizable], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.appearance = NSAppearance(named: .darkAqua)
@@ -134,6 +138,16 @@ app.setActivationPolicy(.accessory)
         let b = $1.convert($1.bounds, to: window.contentView)
         return (a.midY, a.midX) < (b.midY, b.midX)
     }!
+    // A switch only takes the key in the active app's key window, and a test started from a
+    // background session isn't active. Go in front for this step, then hand focus back.
+    let front = NSWorkspace.shared.frontmostApplication
+    app.activate(ignoringOtherApps: true)
+    window.makeKeyAndOrderFront(nil)
+    let deadline = Date().addingTimeInterval(5)
+    while !(app.isActive && window.isKeyWindow) {
+        precondition(Date() < deadline, "The test's window never became active, so the Space key can't be checked")
+        try await Task.sleep(for: .milliseconds(20))
+    }
     precondition(window.makeFirstResponder(first))
     for type in [NSEvent.EventType.keyDown, .keyUp] {
         window.sendEvent(NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
@@ -142,6 +156,7 @@ app.setActivationPolicy(.accessory)
     }
     try await Task.sleep(for: .milliseconds(250))
     precondition(ToolScopes.load()["tag:wordpress"]?.skills == [skill.id])
+    if let front, front != .current { front.activate() }
     _ = try await change(.tag("wordpress"))
 
     let site = ToolScope.project(website.normalizedTarget)
@@ -153,7 +168,7 @@ app.setActivationPolicy(.accessory)
     precondition(ToolScopes.load() == initial)
     precondition(toggle(site)!.accessibilityFrame!().midY > toggle(event)!.accessibilityFrame!().midY)
     for (width, count) in [(1200, 3), (920, 2), (760, 1), (1520, 4)] {
-        window.setContentSize(NSSize(width: width, height: 980))
+        window.setContentSize(NSSize(width: width, height: 1200))
         try await Task.sleep(for: .milliseconds(250))
         checkLayout(count)
         precondition(button("Hide PlayCase Spaces") != nil && button("Hide USA Archery Spaces") != nil)

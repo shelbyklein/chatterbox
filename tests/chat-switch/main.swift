@@ -18,8 +18,7 @@ app.setActivationPolicy(.accessory)
         UserDefaults.standard.set(value,forKey:key)
     }
     let model = AppModel()
-    let chats = model.sessions.filter { $0.record.projectFolder == "/Users/shelbyklein/Vibes/Chatterbox" }
-    precondition(chats.count >= 2,"Fixture needs two Chatterbox project chats")
+    let chats = projectChats(model)
     let first = chats[0], project = chats[1]
     first.draft = "Unsent first draft"
     project.draft = "Unsent project draft"
@@ -79,7 +78,11 @@ app.setActivationPolicy(.accessory)
     panel.setContentSize(NSSize(width:800,height:820))
     try await Task.sleep(for:.milliseconds(400))
     snap("07-narrow")
-    for probe in all(panel.contentView!).compactMap({$0 as? ColumnProbe.Probe}) {
+    // The chat just left stays in the window for a moment, fully transparent; only what shows counts.
+    func shows(_ view:NSView)->Bool { sequence(first:view,next:{$0.superview}).allSatisfy { $0.alphaValue > 0 } }
+    let visible=all(panel.contentView!).compactMap({$0 as? ColumnProbe.Probe}).filter(shows)
+    precondition(visible.contains {$0.role=="chat"},"No visible chat column")
+    for probe in visible {
         let f=probe.convert(probe.bounds,to:nil)
         precondition(f.minX >= -0.5 && f.maxX<=800.5,"Animated pane outside window")
     }
