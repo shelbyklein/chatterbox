@@ -47,10 +47,66 @@ function engine(op, ...args) {
     if (aria) return aria;
     return norm([...(el.labels || [])].map((l) => l.innerText || l.textContent).join(' '));
   };
+  // What an icon-only control seems to be: a tooltip on it or its picture, else words from the
+  // icon's own name (`#icons-search`, `bell.svg`, `fa-trash`) and where a link goes.
+  const NOT_WORDS = /^(icons?|ico|ic|svg|png|gif|jpe?g|webp|imgs?|images?|glyphs?|glyphicons?|octicons?|fa|fas|far|fal|fab|fad|bi|mdi|ti|ri|ph|lucide|feather|material|symbols?|outlined?|round(ed)?|solid|regular|light|duotone|filled?|sprites?|btns?|buttons?|links?|wrapper|container|inner|svgr?epo|com|xs|sm|md|lg|xl|fw|spin|small|medium|large|default|react|aria|radix|ember|mui|root|\d+x?|\d+px)$/;
+  const iconWords = (s) => {
+    const out = [];
+    for (const part of String(s ?? '').split(/[^A-Za-z0-9]+/)) {
+      if ((/\d/.test(part) && part.length >= 5) || /^[0-9a-f]{8,}$/i.test(part)) continue; // a build's fingerprint
+      const bits = part.replace(/([a-z\d])([A-Z])/g, '$1 $2').split(' ');
+      if (bits.length > 2 && part.length / bits.length < 3) continue;
+      out.push(...bits.map((b) => b.toLowerCase()).filter((b) => b.length > 1 && !NOT_WORDS.test(b)));
+    }
+    return [...new Set(out)].slice(0, 5).join(' ').slice(0, 40);
+  };
+  const ICON_CLASS = /(^|[-_])(icons?|ico|fa|bi|mdi|ti|ri|ph|lucide|feather|glyphicon|octicon)([-_]|$)|[a-z]Icon|^Icon[A-Z]/;
+  const ACTS = /(^|[-_])(close|dismiss|menu|hamburger|search|next|prev|previous|play|pause|delete|remove|edit|share|settings|more|expand|collapse|back|forward)([-_]|$)/i;
+  const hintOf = (el) => {
+    if (isField(el) && typeOf(el) !== 'image') return {};
+    const under = [...el.querySelectorAll('*')].slice(0, 60);
+    const inner = under.some((c) => c.matches(INTERACTIVE)) ? [] : under.filter((c) => visible(c.ownerSVGElement || c) && style(c).display !== 'none'); // controls inside speak for themselves
+    const parts = [el, ...inner];
+    const TIPS = ['title', 'aria-label', 'alt', 'data-tooltip', 'data-tip', 'data-title', 'data-original-title', 'data-bs-original-title', 'data-tippy-content', 'data-tooltip-content'];
+    for (const n of parts) {
+      const tip = TIPS.map((a) => norm(n.getAttribute(a))).find((t) => t && !/^[#.]/.test(t));
+      if (tip) return { tip: tip.slice(0, 80) };
+      const title = tagOf(n) === 'svg' && norm(n.querySelector('title')?.textContent);
+      if (title) return { tip: title.slice(0, 80) };
+    }
+    const classes = (n, like) => [...n.classList].filter((c) => like.test(c)).join(' ');
+    const picture = (n) => {
+      const t = tagOf(n);
+      const ref = t === 'use' ? n.getAttribute('href') || n.getAttribute('xlink:href') : '';
+      const src = ['img', 'input'].includes(t) ? n.getAttribute('src') || '' : '';
+      return [ref.split('#')[1], ...['data-icon', 'data-lucide', 'data-feather'].map((a) => n.getAttribute(a)),
+        /^(data|blob):/.test(src) ? '' : src.split(/[?#]/)[0].split('/').pop(),
+        ['svg', 'img', 'i'].includes(t) ? n.id : '', classes(n, ICON_CLASS)];
+    };
+    let icon = '';
+    for (const n of [...inner, el]) {
+      icon = picture(n).map(iconWords).find(Boolean) || '';
+      if (icon) break;
+    }
+    icon = icon || iconWords(classes(el, ACTS)) || iconWords(el.id);
+    const out = icon ? { icon } : {};
+    const href = tagOf(el) === 'a' ? el.getAttribute('href') || '' : '';
+    if (href && !/^(#|javascript:)/i.test(href)) {
+      try {
+        const u = new URL(href, document.baseURI);
+        const to = !/^https?:$/.test(u.protocol) ? u.protocol.slice(0, -1)
+          : u.origin !== location.origin ? u.host + u.pathname
+            : u.pathname === location.pathname && u.search ? u.search : u.pathname;
+        out.to = to.replace(/[\s"'()[\]<>]+/g, ' ').slice(0, 48);
+      } catch { /* not an address */ }
+    }
+    return out;
+  };
   const nameOf = (el) => (labelText(el) || norm(el.placeholder)
     || norm(['button', 'submit', 'reset'].includes(typeOf(el)) ? el.value : '')
     || norm(isField(el) ? '' : el.innerText || el.textContent)
-    || norm(el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('name'))).slice(0, 80);
+    || norm(el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('name'))
+    || (({ tip, icon }) => tip || icon || '')(hintOf(el))).slice(0, 80);
   // Passwords, one-time codes and card details: their values never leave the page.
   const sensitive = (el) => {
     if (typeOf(el) === 'password') return true;
@@ -201,18 +257,20 @@ function engine(op, ...args) {
     return [front, ...lists];
   };
 
-  // Readable text of a document, on screen or just fetched: headings, lists and table rows keep their lines.
+  // Readable text of a document (`live`: it's laid out, so what's hidden is left out): headings, lists and table rows keep their lines.
   const BLOCK = /^(address|article|blockquote|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|li|main|ol|p|pre|section|summary|table|tr|ul)$/;
   const TIGHT = /^(li|tr|dt|dd|div|summary|figcaption)$/; // one line each, no gap between
   const readable = (root, live) => {
     const skip = new Set(['script', 'style', 'noscript', 'template', 'svg', 'nav', 'footer', 'aside', 'iframe', 'select', 'head']);
     let out = '';
+    const checks = live && style(root).visibility === 'visible'; // asked for by name, a hidden part is read anyway
     const walk = (n) => {
+      if (n.nodeType === 3 && checks && n.parentElement && style(n.parentElement).visibility !== 'visible') return;
       if (n.nodeType === 3) { out += n.data.replace(/\s+/g, ' '); return; }
       if (n.nodeType !== 1) return;
       const t = n.tagName.toLowerCase();
       if (t === 'ul' && n !== root && n.querySelectorAll('a[hreflang]').length > 4) return; // the page in other languages
-      if (n !== root && (skip.has(t) || n.hidden || n.getAttribute('aria-hidden') === 'true' || (live && getComputedStyle(n).display === 'none'))) return;
+      if (n !== root && (skip.has(t) || n.hidden || n.getAttribute('aria-hidden') === 'true' || (live && style(n).display === 'none'))) return;
       if (t === 'br') { out += '\n'; return; }
       const block = BLOCK.test(t);
       const line = () => { if (block && !(TIGHT.test(t) && /\n ?$/.test(out))) out += '\n'; };
@@ -227,10 +285,46 @@ function engine(op, ...args) {
     return out.replace(/[ \t\u00a0]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/(\|)\s*\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   };
   const readDoc = (doc, selector, live) => {
-    if (selector) return [...doc.querySelectorAll(selector)].map((el) => readable(el, live)).filter(Boolean).join('\n');
-    const main = doc.querySelector('main,[role="main"],article');
+    // Parts on show first; hidden ones only when there's nothing else.
+    const find = (sel) => {
+      const found = [...doc.querySelectorAll(sel)];
+      const on = live ? found.filter((el) => el.checkVisibility({ visibilityProperty: true })) : found;
+      return on.length ? on : found;
+    };
+    if (selector) return find(selector).map((el) => readable(el, live)).filter(Boolean).join('\n');
+    const [main] = find('main,[role="main"],article');
     const text = main ? readable(main, live) : '';
     return text.length > 200 || !doc.body ? text : readable(doc.body, live);
+  };
+
+  // Reads a fetched page the way it would look: laid out with its own styles in an off-screen frame
+  // where nothing can run, so closed menus and dialogs are left out. Null when it can't be done.
+  const readLaidOut = async (doc, url, selector) => {
+    const copy = doc.cloneNode(true);
+    copy.querySelectorAll('script,noscript,iframe,frame,object,embed,img,picture,video,audio,meta[http-equiv],link:not([rel~="stylesheet" i])').forEach((n) => n.remove());
+    if (!copy.querySelector('base[href]')) {
+      const base = copy.createElement('base');
+      base.href = url;
+      copy.head.prepend(base);
+    }
+    // This page's rules cover the frame too: its styles need this page's pass, not their own.
+    const pass = [...document.querySelectorAll('style[nonce],link[nonce],script[nonce]')].find((n) => n.nonce)?.nonce;
+    if (pass) copy.querySelectorAll('style,link').forEach((n) => n.setAttribute('nonce', pass));
+    const frame = document.createElement('iframe');
+    frame.setAttribute('sandbox', 'allow-same-origin'); // and no allow-scripts
+    frame.setAttribute('aria-hidden', 'true');
+    frame.tabIndex = -1;
+    frame.style.cssText = `position:fixed!important;left:-20000px!important;top:0!important;width:${innerWidth}px!important;height:${innerHeight}px!important;border:0!important;pointer-events:none!important`;
+    try {
+      const loaded = new Promise((resolve) => { frame.onload = resolve; setTimeout(resolve, 4000); });
+      frame.srcdoc = `<!doctype html>${copy.documentElement.outerHTML}`;
+      document.documentElement.append(frame);
+      await loaded;
+      const shown = frame.contentDocument;
+      // Strict pages ignore styles written on an element unless a script sets them.
+      shown?.querySelectorAll('[style]').forEach((n) => { if (n.style && !n.style.length) n.style.cssText = n.getAttribute('style'); });
+      return shown?.body && shown.URL === 'about:srcdoc' ? readDoc(shown, selector, true) : null;
+    } catch { return null; } finally { frame.remove(); }
   };
 
   switch (op) {
@@ -424,6 +518,7 @@ function engine(op, ...args) {
         if (t === 'select') out.options = [...el.options].slice(0, 12).map((o) => norm(o.label).slice(0, 40)), (out.more = Math.max(0, el.options.length - 12));
         if (t === 'a') out.href = el.getAttribute('href') || '';
         out.text = norm(isField(el) ? '' : el.innerText).slice(0, 80);
+        if (!out.text && !labelText(el)) out.hint = hintOf(el);
         return out;
       });
     }
@@ -445,6 +540,11 @@ function engine(op, ...args) {
           || parentLabel?.innerText
           || el.innerText || (sensitive(el) ? '' : el.value) || el.title || el.name || '';
         const item = { ref: refs[i], tag: t, ...(type ? { type } : {}), label: norm(label).slice(0, 80) };
+        if (!item.label) {
+          const { tip, icon } = hintOf(el);
+          if (tip) item.label = tip;
+          else if (icon) item.icon = icon;
+        }
         if (t === 'a' && el.getAttribute('href')) item.href = el.getAttribute('href');
         if (el.name) item.name = el.name;
         if (el.id) item.id = el.id;
@@ -587,7 +687,7 @@ function engine(op, ...args) {
           const body = await res.text();
           if (!type.includes('html')) return { url: res.url, status: res.status, type, length: body.length, text: body.slice(0, limit) };
           const doc = new DOMParser().parseFromString(body, 'text/html');
-          const text = readDoc(doc, selector, false);
+          const text = await readLaidOut(doc, res.url, selector) ?? readDoc(doc, selector, false);
           // Nearly empty but full of scripts: the page draws itself, so it has to be opened.
           const drawn = text.length < 200 && doc.scripts.length > 0;
           return { url: res.url, status: res.status, title: doc.title, type, length: text.length, text: text.slice(0, limit), ...(drawn ? { drawn } : {}) };

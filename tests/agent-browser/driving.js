@@ -75,9 +75,26 @@ const PAGES = {
   '/drawn': () => page('Drawn', `<div id="r"></div><script>setTimeout(()=>{r.innerHTML='<h1>Drawn late</h1><p>'+'Words made by a script. '.repeat(12)+'</p>'},500)</script>`),
   '/noisy': () => page('Noisy', `<script>console.log('hello', {a: 1}); console.error('Bad thing Bearer abcdef1234567890 at https://x.test/p?token=zzz');
       setTimeout(()=>{throw new Error('kaboom')},5); fetch('/api/approve?key=hush',{method:'POST',headers:{Authorization:'Bearer sekrit-value-1','X-Api-Key':'sekrit-value-2','X-Plain':'fine'}}); fetch('/nothere?sig=abc');</script>`),
+  '/icons': () => page('Icons', `<main>
+      <a href="/inbox?x=1"><svg id="icons-notifications" width="16" height="16"></svg></a>
+      <a href="/icons?view_as=card"><svg width="16" height="16"><use href="#icons-card-view"></use></svg></a>
+      <button onclick="document.title='Binned'"><img src="/img/trash-3f9ab2c1.svg" width="16" height="16"></button>
+      <button><i class="fa-solid fa-magnifying-glass fa-fw" style="display:inline-block;width:9px;height:9px"></i></button>
+      <button data-tooltip="Share this proof"><svg class="css-1x2y3z" width="16" height="16"></svg></button>
+      <button class="btn-close" style="width:20px;height:20px"></button>
+      <button><svg class="css-1x2y3z" width="16" height="16"></svg></button>
+      <button aria-label="Real label"><svg id="icons-info" width="16" height="16"></svg></button>
+      <button><svg id="icons-archive" width="16" height="16"></svg> Put away</button>
+      <div style="cursor:pointer;width:16px" onclick="document.title='opened'"><svg id="iconsCaretDown" width="16" height="16"></svg></div></main>`),
+  '/menus': () => page('Menus', `<link rel="stylesheet" href="/menus.css"><style nonce="abc">.soft{visibility:hidden}</style>
+      <div class="menu"><h3>Filter junk</h3><a href="#">Trash junk</a></div><div class="soft">Profile junk <b style="visibility:visible">Kept word</b></div>
+      <h1>Reviews</h1>${['Brochure', 'Poster'].map((n) => `<div class="card"><h2>${n}</h2><p>${'Words about it. '.repeat(10)}</p><ul class="menu"><li>Archive junk</li></ul></div>`).join('')}
+      <img src="/api/approve?picture"><img src="x" onerror="fetch('/api/approve?ran')"><script>fetch('/api/approve?ran');top.document.title='Taken over'</script>`),
+  '/strict': () => page('Strict', '<style nonce="abc">p{color:red}</style><p>Only styles with a pass</p>'),
   '/big': () => page('Big', Array.from({ length: 300 }, (_, i) => `<p>Paragraph ${i} with some words in it.</p><button>Item ${i}</button>`).join('')),
 };
 
+const asked = []; // what pages called /api/approve with
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname.startsWith('/private/')) { // only for the signed-in
@@ -86,6 +103,9 @@ const server = http.createServer((req, res) => {
     res.end(page(`Private ${url.pathname.slice(-1)}`, `<nav>Menu junk</nav><main><h1>Page ${url.pathname.slice(-1)}</h1><p>${'Kept for members. '.repeat(15)}</p><ul><li>One</li><li>Two</li></ul></main><footer>Footer junk</footer>`));
     return;
   }
+  if (url.pathname === '/menus.css') { res.writeHead(200, { 'Content-Type': 'text/css' }); res.end('.menu{display:none}'); return; }
+  if (url.pathname === '/strict') { res.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': "style-src 'self' 'nonce-abc'" }); res.end(PAGES['/strict']()); return; }
+  if (url.pathname === '/api/approve' && url.search) asked.push(url.search);
   if (url.pathname === '/api/approve') { res.writeHead(200); res.end('{}'); return; }
   const make = PAGES[url.pathname];
   res.writeHead(make ? 200 : 404, { 'Content-Type': 'text/html' });
@@ -369,6 +389,34 @@ const GROUPS = {
     assert.deepEqual(cards.rows[0], { name: 'Brochure', price: '$5', url: `${base}/other`, none: null });
     assert.equal((await ab('query', '.card', '--limit', '1')).shown, 1);
     assert.match((await ab.fails('query', '.nope')).error, /Nothing on the page matches/);
+  },
+
+  async icons(ab, base) {
+    await ab('open', `${base}/icons`);
+    const { snapshot } = await ab('snapshot', '-i');
+    for (const line of ['link (icon: notifications, to /inbox)', 'link (icon: card view, to ?view_as=card)', 'button (icon: trash)',
+      'button (icon: magnifying glass)', 'button "Share this proof"', 'button (icon: close)', 'button "Real label"', 'button "Put away"', 'clickable (icon: caret down)']) {
+      assert.ok(snapshot.includes(`- ${line} [e`), `${line} in:\n${snapshot}`);
+    }
+    assert.match(snapshot, /- button \[e\d+\]/, "a picture that says nothing isn't given a name");
+    await ab('click', 'text=trash');
+    assert.equal((await ab('eval', 'document.title')).value, 'Binned', 'an icon can be clicked by its name');
+    const old = await ab('snapshot');
+    assert.ok(old.elements.some((e) => e.icon === 'trash') && old.elements.some((e) => e.label === 'Share this proof'));
+  },
+
+  async menus(ab, base) {
+    for (const from of ['/table', '/strict']) {
+      await ab('open', `${base}${from}`);
+      const kept = await ab('eval', 'document.documentElement.outerHTML.length');
+      const [{ text }] = (await ab('read-urls', '/menus')).pages;
+      assert.ok(!text.includes('junk'), `closed menus are left out, from ${from}:\n${text}`);
+      assert.match(text, /Kept word[\s\S]*# Reviews[\s\S]*## Brochure[\s\S]*## Poster/);
+      assert.equal((await ab('eval', 'document.documentElement.outerHTML.length')).value, kept.value, 'nothing left in the open page');
+      assert.equal((await ab('eval', 'document.title')).value, from === '/table' ? 'Table' : 'Strict');
+    }
+    assert.deepEqual(asked.filter((q) => /ran|picture/.test(q)), [], 'nothing on the pages read ran or loaded');
+    assert.match((await ab('read-urls', '/menus', '-s', '.menu h3')).pages[0].text, /Filter junk/, 'a hidden part asked for by name is read');
   },
 
   async reading(ab, base) {

@@ -112,8 +112,10 @@ async function capture(scope, { selector = null, all = false, urls = false, scru
     if (f && (f.shown || f.type === 'file')) {
       const shownRole = CONTROLS.has(role) && role !== 'iframepresentational' ? (role === 'popupbutton' ? 'combobox' : role)
         : prop(n, 'editable') ? 'textbox' : role === 'iframepresentational' ? 'iframe' : 'clickable';
-      const label = cut(name || f.text || '', 160);
-      const bits = [`${shownRole}${label ? ` "${label.replace(/"/g, "'")}"` : ''} [e${f.ref}]`];
+      const label = cut(name || f.text || f.hint?.tip || '', 160);
+      // An icon with no label: what its picture is called and where it goes, set apart from real labels.
+      const hint = label ? '' : [f.hint?.icon && `icon: ${f.hint.icon}`, f.hint?.to && `to ${f.hint.to}`].filter(Boolean).join(', ');
+      const bits = [`${shownRole}${label ? ` "${label.replace(/"/g, "'")}"` : ''}${hint ? ` (${hint})` : ''} [e${f.ref}]`];
       if (f.value !== undefined && f.value !== label) bits.push(`value="${f.value.replace(/"/g, "'")}"`);
       if (f.options) bits.push(`options: ${f.options.join(' | ')}${f.more ? ` (+${f.more} more)` : ''}`);
       for (const k of ['checked', 'pressed']) {
