@@ -1,6 +1,6 @@
 # News from Studio agents to main threads on the MacBook
 
-`local:` plan (`plans/main-thread-news.md`), following `plans/space-main-thread.md`. The repository is public, so it names no real Spaces and has no GitHub issue. T1 to T5 are built on the branch `main-thread-news` and being tried in Chatterbox Dev on both Macs (T6).
+`local:` plan (`plans/main-thread-news.md`), following `plans/space-main-thread.md`. The repository is public, so it names no real Spaces and has no GitHub issue. Shipped December 28 as version 2026.12.28.4 (T1 to T7); the first real news (T8) is still to be watched.
 
 ## Summary
 
@@ -94,7 +94,7 @@ Not in this plan: `tell "<thread>"` between Macs, ordinary Studio threads sendin
 - [x] **T4 `tell --main`, agent instructions and the line in the agent's chat.** *Accept:* each of the three results prints and shows correctly; the line changes from waiting to delivered in place; refused news keeps its text and is mentioned once in the next run. *Done December 28:* `scripts/test-main-news.sh`, and the lines drawn on the Mac: `assets/main-thread-news/built-lines.png`.
 - [x] **T5 Failure tests with two real services** joined by a connection that can be cut: before collection, after delivery but before the answer, during a restart of either side, with either side older, and after Start Fresh. *Accept:* every case ends with one message or a stated reason, never two and never none. *Done December 28:* `tests/main-news/services.py`.
 - [x] **T6 Try it in Chatterbox Dev on both Macs,** with the sample Hub and a sample agent. Include quitting the MacBook's Dev service, sending news, and starting it again. **Gate: Shelby tries it.** *December 28:* installed on both Macs and run with a real agent; Shelby said ship.
-- [ ] **T7 Ship** to the Studio and MacBook together, with a changelog line. The phone needs nothing. **Gate: Shelby says ship.**
+- [x] **T7 Ship** to the Studio and MacBook together, with a changelog line. The phone needs nothing. **Gate: Shelby says ship.** *Done December 28: version 2026.12.28.4 installed on both Macs, services restarted and healthy, and the MacBook seen asking the Studio for news. The phone app went to TestFlight (build 202612281019). When both services restart together, the MacBook can reach the old Studio service first and then waits 10 minutes before asking again; it did, and connected by itself.*
 - [ ] **T8 First real news.** Watch one real agent run deliver to a real main thread. Needs main threads marked first (T9 of `space-main-thread.md`).
 
 Order: T1 to T8. The main thread change must ship before T7, or with it.
