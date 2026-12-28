@@ -244,9 +244,9 @@ extension DaemonContext {
             case .delivered:
                 "Delivered \(Self.shortTime(since: piece.at)): news for \(news.space)\u{2019}s main thread on the \(computer)."
             case .refused:
-                "Not delivered: news for \(news.space)\u{2019}s main thread. \(result.detail) It said:\n\n\(piece.text)"
+                "Not delivered: \(news.space)\u{2019}s main thread didn\u{2019}t get this news. \(result.detail)\n\n\(piece.text)"
             case .uncertain:
-                "May not have arrived: news for \(news.space)\u{2019}s main thread. \(result.detail) It said:\n\n\(piece.text)"
+                "May not have arrived: \(news.space)\u{2019}s main thread may not have this news. \(result.detail)\n\n\(piece.text)"
             }
             guard let chat = runtime.session(piece.chat), chat.ensureHistory() else { continue }
             if chat.record.items.contains(where: { $0.id == piece.notice }) {

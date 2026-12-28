@@ -1,6 +1,6 @@
 # News from Studio agents to main threads on the MacBook
 
-`local:` plan (`plans/main-thread-news.md`), following `plans/space-main-thread.md`. The repository is public, so it names no real Spaces and has no GitHub issue. Nothing here is built.
+`local:` plan (`plans/main-thread-news.md`), following `plans/space-main-thread.md`. The repository is public, so it names no real Spaces and has no GitHub issue. T1 to T5 are built on the branch `main-thread-news` and being tried in Chatterbox Dev on both Macs (T6).
 
 ## Summary
 
@@ -46,7 +46,7 @@ sequenceDiagram
 
 ### How it travels
 
-1. **The MacBook asks; the Studio never pushes.** The MacBook's service opens its own connection to the Studio, the same way it already does for agent actions (`StudioAgentsForwarder`), and asks for news. The Studio holds the question for up to 45 seconds and answers the moment there is some. That makes delivery near-instant with no frequent polling. It's a separate connection, so a held question can't block agent actions.
+1. **The MacBook asks; the Studio never pushes.** The MacBook's service opens its own connection to the Studio, the same way it already does for agent actions (`StudioAgentsForwarder`), and asks for news. The Studio holds the question for up to 20 seconds and answers the moment there is some. That makes delivery near-instant with no frequent polling. It's a separate connection, so a held question can't block agent actions.
 2. **Why not push through the existing return connection:** it carries one client and has no way to hold a message for a sleeping Mac, and it would give unattended agents on the Studio a way in to the MacBook.
 3. **News is addressed to the Space, not to a thread.** The folder travels as `~/…`, as `ThreadPlace` does. The MacBook picks the main thread when it delivers, so Start Fresh or a new main thread in between is handled.
 4. **The MacBook says which main threads it has** each time it asks. The Studio's service keeps that list, so it no longer depends on the Studio's window. The newest `mainSince` still wins. If the Studio's own thread has become the main one before collection, the news goes there.
@@ -88,11 +88,11 @@ Not in this plan: `tell "<thread>"` between Macs, ordinary Studio threads sendin
 
 ## Tasks
 
-- [ ] **T1 Two linked Dev copies.** Chatterbox Dev on the MacBook is old (0.1.0) and not connected to the Studio's Dev today. Install the current branch on both and get them linked. *Accept:* the Studio's Dev window lists the MacBook's Dev threads. Doing this first shows early whether the trial in T6 is possible.
-- [ ] **T2 Outbox on the Studio.** Save, join per Space, expire, status, and the operations to collect and to answer. *Accept:* news survives a service restart; two for one Space are one entry; an ordinary agent connection is refused; an entry handed over but not answered is offered again.
-- [ ] **T3 Collecting on the MacBook.** The connection, its main thread list, delivery with receipts, the limit of three, the safe wrapper. *Accept:* news reaches the current main thread within 5 seconds when connected; the same ID twice gives one message; a Space with no main thread is refused with that reason.
-- [ ] **T4 `tell --main`, agent instructions and the line in the agent's chat.** *Accept:* each of the three results prints and shows correctly; the line changes from waiting to delivered in place; refused news keeps its text and is mentioned once in the next run.
-- [ ] **T5 Failure tests with two real services** joined by a connection that can be cut: before collection, after delivery but before the answer, during a restart of either side, with either side older, and after Start Fresh. *Accept:* every case ends with one message or a stated reason, never two and never none.
+- [x] **T1 Two linked Dev copies.** Chatterbox Dev on the MacBook is old (0.1.0) and not connected to the Studio's Dev today. Install the current branch on both and get them linked. *Accept:* the Studio's Dev window lists the MacBook's Dev threads. Doing this first shows early whether the trial in T6 is possible. *Done December 28:* see “Found while building”.
+- [x] **T2 Outbox on the Studio.** Save, join per Space, expire, status, and the operations to collect and to answer. *Accept:* news survives a service restart; two for one Space are one entry; an ordinary agent connection is refused; an entry handed over but not answered is offered again. *Done December 28:* `scripts/test-main-news.sh`.
+- [x] **T3 Collecting on the MacBook.** The connection, its main thread list, delivery with receipts, the limit of three, the safe wrapper. *Accept:* news reaches the current main thread within 5 seconds when connected; the same ID twice gives one message; a Space with no main thread is refused with that reason. *Done December 28:* `scripts/test-main-news.sh`; 0.4 s from command to delivered.
+- [x] **T4 `tell --main`, agent instructions and the line in the agent's chat.** *Accept:* each of the three results prints and shows correctly; the line changes from waiting to delivered in place; refused news keeps its text and is mentioned once in the next run. *Done December 28:* `scripts/test-main-news.sh`, and the lines drawn on the Mac: `assets/main-thread-news/built-lines.png`.
+- [x] **T5 Failure tests with two real services** joined by a connection that can be cut: before collection, after delivery but before the answer, during a restart of either side, with either side older, and after Start Fresh. *Accept:* every case ends with one message or a stated reason, never two and never none. *Done December 28:* `tests/main-news/services.py`.
 - [ ] **T6 Try it in Chatterbox Dev on both Macs,** with the sample Hub and a sample agent. Include quitting the MacBook's Dev service, sending news, and starting it again. **Gate: Shelby tries it.**
 - [ ] **T7 Ship** to the Studio and MacBook together, with a changelog line. The phone needs nothing. **Gate: Shelby says ship.**
 - [ ] **T8 First real news.** Watch one real agent run deliver to a real main thread. Needs main threads marked first (T9 of `space-main-thread.md`).
@@ -126,6 +126,12 @@ Order: T1 to T8. The main thread change must ship before T7, or with it.
 - `scripts/rollback.sh` on either Mac, in any order. An older version ignores the outbox file, and `tell --main` goes back to refusing.
 - No thread, Hub or agent record changes format, so no backup is needed. News still waiting stays readable in the outbox file and in the agent's chat.
 
+## Found while building
+
+- **The Dev copies weren't linked because a plain `install-dev.sh` on the Studio had dropped the setting that marks it as the Studio's** (December 19). The installer now always writes it there.
+- **The MacBook's list of main threads can be 20 seconds old.** A thread marked in that time may be refused as "no main thread" until the next question.
+- **A real agent did it in Dev, December 28:** a sample agent on the Studio sent one message, the MacBook's main thread took it and updated its `STATUS.md`. With the MacBook's Dev service stopped, the agent said it was waiting, and the news arrived by itself when the service started.
+
 ## Open questions (none blocking)
 
 1. **Is 7 days right for waiting news?** Try it in T6; it's one number.
@@ -136,6 +142,6 @@ Order: T1 to T8. The main thread change must ship before T7, or with it.
 - **Scope:** Shelby, December 28: a way for Hub agents on the Studio to send news to main threads on the MacBook. Plan only.
 - **Mode:** `linear`. T2 to T5 share one small protocol, so splitting it would save little.
 - **Model:** Claude Opus 5.6 (`claude-opus-5-6`), this session; effort setting not shown to it.
-- **Now or later:** later ("Don't build it yet").
+- **Now or later:** now (Shelby, December 28): T1 to T6.
 - **Baseline:** `main`, parent `0724b32`, Core `af37621` (main threads shipped December 28).
 - **Readiness:** pass · 2026-12-28 · R7 local plan, no issue (public repository) · no rules waived.
