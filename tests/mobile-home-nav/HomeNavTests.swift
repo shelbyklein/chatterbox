@@ -12,9 +12,9 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
- @MainActor private func launchSpaceHub() async throws -> XCUIApplication {
+ @MainActor private func launchSpaceHub(_ spaces: String = "hub-spaces") async throws -> XCUIApplication {
   try await fixture("reset")
-  try await fixture("hub-spaces")
+  try await fixture(spaces)
   let app = XCUIApplication()
   app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456",
                            "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"cb-hub-"+UUID().uuidString]
@@ -59,6 +59,116 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(created.count,1)
   XCTAssertEqual(created.first?["spaceFolder"] as? String,"/Users/fixture/playcase.gg")
   XCTAssertEqual((created.first?["hub"] as? String)?.lowercased(),uuid("playcase-hub").lowercased())
+ }
+
+ // A Space's main thread (plans/space-main-thread.md): one test for each way a Space opens, then
+ // Start Fresh and archiving.
+ /// Back to the Hub: the list, when the chat covers it.
+ @MainActor private func toHub(_ app: XCUIApplication) {
+  if app.buttons["hubs-index"].exists && app.buttons["hubs-index"].isHittable { return }
+  let back = app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
+  back.tap()
+  XCTAssertTrue(app.buttons["hubs-index"].waitForExistence(timeout:6))
+ }
+
+ @MainActor func testSpaceMainOpens() async throws {
+  let app = try await launchSpaceHub("space-main")
+  let product = app.buttons["hub-space-Product"]
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10), "The Space opens its main thread")
+  XCTAssertTrue(app.buttons["chat-title"].firstMatch.label.contains("main thread"), app.buttons["chat-title"].firstMatch.label)
+  capture("space-main-chat",app)
+  toHub(app)
+  XCTAssertTrue(product.isSelected, "Back returns to the same Space")
+  XCTAssertTrue(app.staticTexts["space-main-heading"].waitForExistence(timeout:5))
+  XCTAssertTrue(app.staticTexts["Other threads"].exists)
+  let main = app.buttons["chat-"+uuid("SDHQ")], other = app.buttons["chat-"+uuid("Galley")]
+  XCTAssertTrue(main.exists && other.exists)
+  XCTAssertLessThan(main.frame.maxY, other.frame.minY, "The main thread is above the others")
+  XCTAssertEqual(app.buttons.matching(identifier:"chat-"+uuid("SDHQ")).count, 1, "and listed once")
+  capture("space-main-hub",app)
+  // Choosing the open Space again: the whole Hub, and nothing opens.
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Threads"].waitForExistence(timeout:5))
+  XCTAssertFalse(product.isSelected || app.staticTexts["space-main-heading"].exists)
+ }
+
+ @MainActor func testSpaceMainChoose() async throws {
+  let app = try await launchSpaceHub("space-main")
+  app.buttons["hub-space-Marketing"].tap()
+  XCTAssertTrue(app.staticTexts["Choose a main thread"].waitForExistence(timeout:6))
+  XCTAssertTrue(app.buttons["hubs-index"].isHittable, "Nothing opened by itself")
+  var calls = try await fixture("main-calls",method:"GET") as! [[String:Any]]
+  XCTAssertTrue(calls.isEmpty, "and nothing was chosen")
+  capture("space-main-choose",app)
+  app.buttons["choose-main-suggested"].tap()
+  XCTAssertTrue(app.staticTexts["space-main-heading"].waitForExistence(timeout:8))
+  XCTAssertFalse(app.staticTexts["Choose a main thread"].exists)
+  calls = try await fixture("main-calls",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(calls.count,1)
+  XCTAssertEqual(calls.first?["main"] as? Bool,true)
+ }
+
+ @MainActor func testSpaceMainEmpty() async throws {
+  let app = try await launchSpaceHub("space-main")
+  let printing = app.buttons["hub-space-3D Printing"]
+  printing.tap()
+  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10), "An empty Space opens a new chat")
+  var created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1)
+  XCTAssertEqual(created.first?["main"] as? Bool,true)
+  XCTAssertEqual(created.first?["title"] as? String,"3D Printing")
+  XCTAssertEqual(created.first?["spaceFolder"] as? String,"/Users/fixture/3D Printing")
+  toHub(app)
+  let empty = app.buttons["space-main-empty"]
+  XCTAssertTrue(empty.waitForExistence(timeout:6))
+  capture("space-main-empty",app)
+  printing.tap()
+  XCTAssertTrue(empty.waitForNonExistence(timeout:5))
+  printing.tap()
+  XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10))
+  created = try await fixture("created",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(created.count,1,"Opening it again comes back to the same chat")
+ }
+
+ @MainActor func testSpaceMainFresh() async throws {
+  let app = try await launchSpaceHub("space-main")
+  let product = app.buttons["hub-space-Product"]
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
+  toHub(app)
+  // Archiving the main thread asks first.
+  let main = app.buttons["chat-"+uuid("SDHQ")]
+  XCTAssertTrue(main.waitForExistence(timeout:6))
+  main.press(forDuration:1.0)
+  let archive = app.buttons["Archive"].firstMatch
+  XCTAssertTrue(archive.waitForExistence(timeout:5))
+  XCTAssertTrue(app.buttons["Stop Being Main Thread"].exists)
+  archive.tap()
+  let asked = app.alerts["Archive Product\u{2019}s main thread?"]
+  XCTAssertTrue(asked.waitForExistence(timeout:5))
+  XCTAssertTrue(asked.buttons["Start Fresh Instead"].exists)
+  capture("space-main-archive",app)
+  asked.buttons["Cancel"].tap()
+  // Start Fresh that fails changes nothing and says why; Start Anyway goes on in the new thread.
+  let fresh = app.buttons["space-start-fresh"]
+  XCTAssertTrue(fresh.waitForExistence(timeout:5))
+  fresh.tap()
+  let sure = app.alerts.firstMatch
+  XCTAssertTrue(sure.waitForExistence(timeout:5))
+  sure.buttons["Start Fresh"].tap()
+  XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH 'Start Fresh stopped.'")).firstMatch.waitForExistence(timeout:8))
+  main.tap()
+  let anyway = app.buttons["fresh-anyway"].firstMatch
+  XCTAssertTrue(anyway.waitForExistence(timeout:8))
+  capture("space-main-fresh-failed",app)
+  anyway.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is Galley."].waitForExistence(timeout:12), "The open chat goes on in the thread that took over")
+  let calls = try await fixture("main-calls",method:"GET") as! [[String:Any]]
+  XCTAssertEqual(calls.compactMap { $0["op"] as? String }, ["fresh","fresh"])
+  XCTAssertEqual(calls.last?["anyway"] as? Bool,true)
+  let archived = try await fixture("mutations",method:"GET") as! [String]
+  XCTAssertFalse(archived.contains("archive"))
  }
 
  @MainActor func testNewChatInSelectedSpace() async throws {

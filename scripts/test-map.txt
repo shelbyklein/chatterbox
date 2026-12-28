@@ -176,3 +176,11 @@ Core/Shared/Changelog.swift  test-whats-new-quit.sh
 Core/Shared/AppVersion.swift  test-app-version.sh test-studio-client.sh
 Core/Shared/Changelog.swift  test-app-version.sh
 Core/Shared/ChangelogViews.swift  test-whats-new-quit.sh
+# A Space's main thread (plans/space-main-thread.md)
+Core/ChatterboxRuntime/SpaceMain.swift test-space-main.sh test-hubs.sh
+ChatterboxDaemon/SpaceThreads.swift test-space-main.sh
+bin/tell test-space-main.sh
+tests/space-main/ test-space-main.sh
+Core/Chatterbox/Engine/AppModel+SpaceMain.swift test-hubs.sh
+Core/Chatterbox/Views/SpaceMainViews.swift test-hubs.sh
+Core/ChatterboxMobile/MobileSpaceMain.swift test-mobile-home-nav.sh

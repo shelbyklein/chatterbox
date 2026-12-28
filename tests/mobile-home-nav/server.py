@@ -232,9 +232,14 @@ def browser_status():
 
 # Spaces made from the phone (POST /v1/hubs/<id>/spaces), by Hub id, and the requests as sent.
 NEW_SPACES={};SPACE_REQUESTS=[]
+# Main threads (/test/space-main): Product has one, Marketing two threads and none main, 3D Printing nothing.
+SPACE_MAIN=False;MAINS={};MAIN_PENDING={};FRESH={};CONTINUED={};MAIN_CALLS=[]
+MAIN_PLACE={'Galley':'Product','SDHQ':'Product','Crystal concept':'Marketing','No image':'Marketing'}
 def reset():
  BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
+ global SPACE_MAIN
+ SPACE_MAIN=False;MAINS.clear();MAIN_PENDING.clear();FRESH.clear();CONTINUED.clear();MAIN_CALLS.clear()
  ASYNC.clear()
  global VIEW_ICONS, MODEL_COLORS
  VIEW_ICONS=None
@@ -283,6 +288,11 @@ def summary(name,line,branch=None,waiting=False):
  # Pinned on the Mac, in this order.
  if name in PINNED:s['pinnedRank']=PINNED.index(name)
  if GEMINI_MEDIA and name=='Loose chat':s['backend']='gemini'
+ if SPACE_MAIN and name in MAIN_PLACE:
+  space=MAIN_PLACE[name];s.update(project=None,canBeMain=True,spaceName=space)
+  if MAINS.get(space)==name:s['mainSince']='2026-10-03T00:00:00Z'
+  if name in FRESH:s['freshStart']=FRESH[name]
+  if name in CONTINUED:s['continuedIn']=cid(CONTINUED[name])
  return s
 PINNED=['Loose chat','SDHQ']
 SIDECHAT=False;ABOUT=False;HUB_SPACES=False;SPACE_WORK=False;CONTEXT_NOTICE=False
@@ -290,7 +300,13 @@ def hub_spaces():
  names=[('playcase.gg','globe',['Tracker Trapper']),('Product','cube',['Galley','SDHQ']),
         ('Marketing','megaphone',['Crystal concept']),('Arcade Apps','gamecontroller',['Loose chat']),
         ('PlayCase Arcade','gamecontroller.fill',['No image']),('3D Printing','printer',[])]
+ if SPACE_MAIN:names[2]=('Marketing','megaphone',['Crystal concept','No image']);names[4]=('PlayCase Arcade','gamecontroller.fill',[])
  spaces=[{'name':name,'id':name,'iconSymbol':icon,'folder':'/Users/fixture/'+name,'threadIDs':[cid(t) for t in threads]} for name,icon,threads in names]
+ if SPACE_MAIN:
+  for space in spaces:
+   space['hasMainThreads']=True
+   if space['name'] in MAINS:space.update(mainID=cid(MAINS[space['name']]),mainSince='2026-10-03T00:00:00Z')
+   elif space['name'] in MAIN_PENDING:space['mainID']=MAIN_PENDING[space['name']]
  playcase,design=cid('playcase-hub'),cid('studio-hub')
  return {'hubs':[{'id':playcase,'name':'PlayCase','kind':'vertical','folder':'/Users/fixture',
     'spaces':spaces+NEW_SPACES.get(playcase,[]),'threadIDs':[t for space in spaces for t in space['threadIDs']]},
@@ -624,6 +640,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/space-work':
    global SPACE_WORK
    SPACE_WORK=True;return self.reply({'ok':True})
+  if self.path=='/test/space-main':
+   globals()['HUB_SPACES']=True;globals()['SPACE_MAIN']=True;MAINS['Product']='SDHQ';return self.reply({'ok':True})
+  if SPACE_MAIN and self.path.startswith('/v1/chats/') and self.path.endswith(('/main','/fresh')):
+   id,op=self.path.split('/')[3].lower(),self.path.split('/')[4];name=next(n for n in MAIN_PLACE if cid(n)==id);space=MAIN_PLACE[name]
+   MAIN_CALLS.append(dict(body,op=op,chat=name))
+   if op=='main':
+    if body['main']:MAINS[space]=name
+    else:MAINS.pop(space,None)
+   elif body.get('cancel'):FRESH.pop(name,None)
+   elif body.get('anyway'):FRESH.pop(name,None);CONTINUED[name]='Galley';MAINS[space]='Galley'
+   else:FRESH[name]={'failed':'Claude is at its usage limit, so STATUS.md wasn\u2019t updated.'}
+   return self.reply(detail(id))
   if self.path=='/test/hub-spaces':
    global HUB_SPACES
    HUB_SPACES=True;return self.reply({'ok':True})
@@ -910,6 +938,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     result['items']=[];result['settings']='GPT-6.1-Sol · High'
     result['options'].update(backend='codex',model='gpt-6.1-sol',effort='high')
     WIDGET_DETAILS[id]=result
+    if body.get('main'):MAIN_PENDING[body['spaceFolder'].split('/')[-1]]=id
     return self.reply(result)
    if WIDGET_NEW:
     if WIDGET_FAIL:return self.reply({'error':'Could not create chat. Try again.'},503)
@@ -944,6 +973,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply(dict(hubs=[dict(id=cid('usa-hub'),name='USA Archery',kind='vertical',folder='/Users/fixture/USA Archery',
        spaces=spaces,threadIDs=[cid(title) for _,title in places])]))
   if self.path=='/test/space-requests':return self.reply(SPACE_REQUESTS)
+  if self.path=='/test/main-calls':return self.reply(MAIN_CALLS)
   if self.path=='/v1/hubs' and HUB_SPACES:return self.reply(hub_spaces())
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
   if self.path=='/test/browser-view':return self.reply(BROWSER_VIEW)
