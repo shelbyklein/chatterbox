@@ -22,7 +22,7 @@ typealias AppModel=DaemonContext
     /// where the thread it sits under does. Folders are home-relative; the Macs' homes differ.
     func threadPlaces() -> [UUID: ThreadPlace] {
         let active = Dictionary(activeSessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let chats = Set(sidebarChats.map(\.id)), hubs = Set(activeHubs.map(\.id))
+        let chats = Set(sidebarChats.map(\.id)), all = activeHubs, hubs = Set(all.map(\.id))
         return active.mapValues { session in
             var root = session, seen: Set<UUID> = [session.id]
             while !isAgentWork(root) {
@@ -36,7 +36,8 @@ typealias AppModel=DaemonContext
                 .map { (RuntimePaths.normalize($0) as NSString).abbreviatingWithTildeInPath }
             return .init(chat: chats.contains(root.id),
                          nested: root.id != session.id || session.record.automationID != nil,
-                         hubID: r.hubID.flatMap { hubs.contains($0) ? $0 : nil }, folder: folder)
+                         hubID: r.hubID.flatMap { hubs.contains($0) ? $0 : nil }, folder: folder,
+                         mainSince: SpaceMain.markedSpace(of: session.record, hubs: all) == nil ? nil : session.record.mainSince)
         }
     }
     var sidebarAgents:[ChatSession]{activeSessions.filter{$0.record.agentID != nil && $0.record.automationID==nil && $0.record.sidechatOf==nil}.sorted{$0.record.updatedAt>$1.record.updatedAt}}

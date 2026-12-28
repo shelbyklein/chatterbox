@@ -73,7 +73,7 @@ Task { @MainActor in
             let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
         }
         // Spaces the workspace sync brings from the other Mac show without a restart.
-        Timer.scheduledTimer(withTimeInterval:3,repeats:true){_ in MainActor.assumeIsolated{_=runtime.refreshHubs()}}
+        Timer.scheduledTimer(withTimeInterval:3,repeats:true){_ in MainActor.assumeIsolated{_=runtime.refreshHubs();model.settleOverdueFresh()}}
         // How hard the Mac is working: Chatterbox holds its own work back before it's too much.
         let pressure=PressureMonitor(runtime:runtime);PressureMonitor.shared=pressure
         pressure.onChange={snapshot in runtime.publishUIRequest("pressure.changed",payload:(try? JSON.value(snapshot)) ?? .null)}
@@ -113,6 +113,7 @@ Task { @MainActor in
         RuntimeHooks.clearSuggestions={NextSteps.shared.clear($0)}
         RuntimeHooks.agentRunEnded={AgentStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
         RuntimeHooks.agentTell={try AgentStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
+        RuntimeHooks.firstMessage={model.adoptPendingMain($0)}
         RuntimeHooks.applyScopeApproval={try AgentStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in
             AgentWatcherEngine.shared.handleTurnEnded(session)
@@ -120,6 +121,7 @@ Task { @MainActor in
                 NextSteps.shared.turnEnded(session,commands:session.availableSlashCommands)
             }
             session.automaticTurn=false
+            if session.record.freshStart != nil {DispatchQueue.main.async{model.settleFresh(session)}}
             // A sidequest's answer goes back once the turn has settled.
             if let parent=session.record.sidequestOf {DispatchQueue.main.async{session.sidequestTurnEnded(parent:runtime.session(parent))}}
             // …and a work thread's result goes to its front thread (plans/work-threads.md).

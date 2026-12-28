@@ -71,6 +71,13 @@ def say(text):
 def note(name,value):
  # What the agent was given, for tests that check instructions and messages.
  with open(os.path.join(os.environ.get('CHATTERBOX_DATA_DIR','/tmp'),name),'a') as f:f.write(json.dumps(value)+'\n')
+def fresh_status(text):
+ # Start Fresh asks for the Space's STATUS.md to be brought up to date; save it, as an agent
+ # would, unless the test wants that to fail.
+ import re
+ file=re.search(r'Bring `([^`]+)` up to date',text)
+ if file and not os.path.exists(os.path.join(os.environ.get('CHATTERBOX_DATA_DIR','/tmp'),'fresh-fails')):
+  with open(file.group(1),'a') as f:f.write('- Handed over by the fixture\n')
 def context_notice():
  if codex:
   # Completion without a start, plus duplicate delivery.
@@ -127,6 +134,7 @@ for line in sys.stdin:
    turn='turn-'+str(uuid.uuid4());emit({'id':rid,'result':{'turn':{'id':turn}}})
    text=' '.join(x.get('text','') for x in p.get('input',[]))
    note('codex-input.jsonl',text)
+   fresh_status(text)
    note('codex-turns.jsonl',{'model':p.get('model'),'effort':p.get('effort'),'cwd':p.get('cwd')})
    if text.endswith('context-notice-check'):context_notice()
    if text.endswith('mcp'):mcp_call()
@@ -145,6 +153,7 @@ for line in sys.stdin:
    text=' '.join(x.get('text','') for x in m['message']['content'])
    emit(dict(m, isReplay=True))
    note('claude-input.jsonl',text)
+   fresh_status(text)
    if text.endswith('context-notice-check'):context_notice()
    if text.endswith('mcp'):mcp_call()
    if text.endswith('question'):

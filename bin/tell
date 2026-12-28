@@ -3,7 +3,10 @@
 
   tell "SESSION" "MESSAGE"   send MESSAGE to another session; its agent hears it as a
                              <session_message> and picks it up (queued if it's mid-reply)
-  tell --reopen "SESSION" "MESSAGE"   explicitly reopen an authorized archived thread on delivery\n  tell --list [WORDS]        sessions to send to, newest first (titles with WORDS)
+  tell --main "SPACE" "MESSAGE"   send it to that Space's main thread (SPACE is its name, folder,
+                             or Hub/Space); at most one message per Space per turn
+  tell --reopen "SESSION" "MESSAGE"   explicitly reopen an authorized archived thread on delivery
+  tell --list [WORDS]        sessions to send to, newest first (titles with WORDS)
   tell --read "SESSION" [--last N]
                              that session's latest messages (default 6), to pull in what it knows
 
@@ -135,6 +138,7 @@ def main():
     parser = argparse.ArgumentParser(prog="tell", description="Hand information between Chatterbox sessions.")
     parser.add_argument("--reopen", action="store_true", help="include archived sessions and reopen the selected one on delivery")
     parser.add_argument("--chat", help="the session sending (else this session)")
+    parser.add_argument("--main", metavar="SPACE", help="send to this Space's main thread instead of naming a session")
     parser.add_argument("--list", nargs="*", metavar="WORDS", help="sessions to send to, newest first")
     parser.add_argument("--read", metavar="SESSION", help="a session's latest messages")
     parser.add_argument("--last", type=int, default=6, help="with --read: how many messages (default 6)")
@@ -167,6 +171,14 @@ def main():
             if len(text) > 1500:
                 text = text[:1500] + " …"
             print(f"\n[{who}] {text}")
+        return
+
+    if args.main is not None:
+        message = args.session if args.message is None else None
+        if not message or args.reopen:
+            parser.error('send with: tell --main "SPACE" "MESSAGE"')
+        title = service.request("tell", {"chatID": current_chat(chats, args.chat), "main": args.main, "text": message})
+        print(f"Sent to “{title}”, {args.main}'s main thread.")
         return
 
     if not args.session or not args.message:

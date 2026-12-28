@@ -520,6 +520,16 @@ import CoreFoundation
             let archived = r.body["archived"]?.bool ?? true
             if archived, s.record.isMainChatterboxThread { throw RuntimeFailure("The main Chatterbox thread can't be archived.") }
             s.setArchived(archived);return revision(s)
+        case "setMain":
+            // Make Main Thread / Stop Being Main Thread (SpaceMain): the user's choice, never an agent's.
+            guard role=="ui" else{throw RuntimeFailure("permission_denied")}
+            let s=try chat(r.body);try DaemonContext(runtime).setMain(s,r.body["main"]?.bool ?? true);return revision(s)
+        case "startFresh":
+            guard role=="ui" else{throw RuntimeFailure("permission_denied")}
+            let s=try chat(r.body)
+            if r.body["cancel"]?.bool==true {DaemonContext(runtime).cancelFresh(s)}
+            else {try DaemonContext(runtime).startFresh(s,anyway:r.body["anyway"]?.bool==true)}
+            return revision(s,s.record.continuedIn.map{["continuedIn":.string($0.uuidString)]} ?? [:])
         case "rename":let s=try chat(r.body);s.setTitle(r.body["title"]?.string ?? "");return revision(s)
         case "promote":
             // Make Project / Move to Studio from the Mac (the phone uses /v1/chats/<id>/promote).
@@ -555,6 +565,9 @@ import CoreFoundation
             // its own chat while it's mid-reply; the receiving agent hears a <session_message>.
             let from=try chat(r.body)
             guard role=="ui" || (role=="agent" && from.isRunning) else{throw RuntimeFailure("permission_denied")}
+            if let space=r.body["main"]?.string {
+                return .string(try DaemonContext(runtime).tellMain(space,r.body["text"]?.string ?? "",from:from).title)
+            }
             guard let to=r.body["to"]?.string.flatMap(UUID.init(uuidString:)).flatMap(runtime.session) else{throw RuntimeFailure("chat_not_found")}
             try from.tell(to,r.body["text"]?.string ?? "", reopen: r.body["reopen"]?.bool == true)
             return .string(to.title)
@@ -600,7 +613,7 @@ import CoreFoundation
     /// Sets the chat's metadata from `incoming`: every field, or only those in `keys`.
     private func applyMetadata(_ incoming:ConversationRecord,to s:ChatSession,only keys:Set<String>?) {
         func has(_ key:String) -> Bool {keys?.contains(key) ?? true}
-        let oldFolder=s.record.boundFolder
+        let oldFolder=s.record.boundFolder,oldSpace=s.record.mainSince==nil ? nil : SpaceMain.space(of:s.record,hubs:runtime.hubs)?.folder
         if has("title"){s.setTitle(incoming.title)}
         if has("activeBackend"){s.setBackend(incoming.backend)}
         if has("model"){s.setModel(incoming.model)}
@@ -615,6 +628,7 @@ import CoreFoundation
         if has("hubFolder"){s.record.hubFolder=incoming.hubFolder}
         if has("chatFolder"){s.record.chatFolder=incoming.chatFolder}
         if has("chatCategoryID"){s.record.chatCategoryID=incoming.chatCategoryID}
+        if has("mainPending"){s.record.mainPending=incoming.mainPending}
         if has("sidechatOf"){s.record.sidechatOf=incoming.sidechatOf}
         if has("sidechatFolder"){s.record.sidechatFolder=incoming.sidechatFolder}
         if has("sidechatProjectFolder"){s.record.sidechatProjectFolder=incoming.sidechatProjectFolder}
@@ -632,6 +646,8 @@ import CoreFoundation
             s.setCodexModel(c.model);s.setCodexEffort(c.effort)
             s.setCodexFolder(c.folder);s.record.codex?.mode=c.mode;s.record.codex?.fastMode=c.fastMode;s.record.codex?.route=c.route
         }
+        // Moved out of its Space, a main thread isn't the next one's.
+        if s.record.mainSince != nil,SpaceMain.space(of:s.record,hubs:runtime.hubs)?.folder != oldSpace{s.record.mainSince=nil;s.record.freshStart=nil}
         if oldFolder != s.record.boundFolder{s.claudeWorkingFolderChanged()}
         s.onChange?(s)
     }
