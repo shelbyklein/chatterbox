@@ -475,6 +475,88 @@ func check(_ ok: Bool, _ label: String) {
     }
     check(model.pendingSpaceMove == nil && searchesCleared == 3 && model.selectedID == moved.id,
           "A repeat move into a busy Space reveals the selected thread")
+    // A Space's main thread (plans/space-main-thread.md): what opening each kind of Space does.
+    do {
+        let folder = root + "/Hubs/Sample"
+        func space(_ name: String) throws -> HubSpoke {
+            try fm.createDirectory(atPath: folder + "/" + name, withIntermediateDirectories: true)
+            return HubSpoke(kind: .project, target: folder + "/" + name, label: name)
+        }
+        let app = try space("Arcade App"), site = try space("Website"), store = try space("Store"), away = try space("Studio Work")
+        let sample = Hub(name: "Sample", kind: .vertical, folder: folder, spokes: [app, site, store, away])
+        sample.ensureFolderStructure()
+        model.hubs.append(sample)
+        model.selectedHubID = sample.id
+        func thread(_ title: String, in space: HubSpoke, _ says: String) -> ChatSession {
+            let session = model.newChat(in: sample, spaceFolder: space.target)
+            session.setTitle(title)
+            session.appendItem(DisplayItem(kind: .user, text: "Where are we?"))
+            session.appendItem(DisplayItem(kind: .assistant, text: says))
+            return session
+        }
+        let main = thread("Arcade App", in: app, "1.2 is ready for testing. Waiting on the store pictures.")
+        let plan = thread("Arcade 1.2 Launch Plan", in: app, "The dates are set."), banner = thread("Banner Fall", in: app, "Done.")
+        let older = thread("Checkout copy", in: site, "Two versions."), newer = thread("Landing page", in: site, "Live.")
+        model.setMain(main, true)
+        check(model.spaceProblem == nil && main.record.mainSince != nil && fm.fileExists(atPath: app.target + "/STATUS.md"), "Make Main Thread marks it and makes STATUS.md")
+        check(model.opening(app.target, hasThreads: true, peers: []) == .main(main.id), "A Space with a main thread opens it")
+        check(model.opening(site.target, hasThreads: true, peers: []) == .choose, "A Space with threads and none main asks, and picks nothing by itself")
+        check(model.opening(store.target, hasThreads: false, peers: []) == .new, "An empty Space opens a new chat")
+        check(model.opening(nil, hasThreads: true, peers: []) == .list, "A Studio Space only lists its threads")
+
+        func row(_ title: String, _ space: HubSpoke, since: Date?) -> ThreadListing {
+            ThreadListing(computer: Flavor.otherComputer, label: Flavor.otherComputer, chat: UUID(), title: title, backend: "claude", date: Date(),
+                          running: false, waiting: false, place: .init(chat: false, folder: space.target, mainSince: since))
+        }
+        let theirs = row("Studio Work", away, since: Date())
+        check(model.opening(away.target, hasThreads: true, peers: [theirs]) == .otherMac(theirs.chat), "A main thread on the other Mac opens there")
+        let oldMark = row("Older mark", app, since: main.record.mainSince!.addingTimeInterval(-60))
+        check(model.opening(app.target, hasThreads: true, peers: [oldMark]) == .main(main.id), "The newest mark of two Macs wins, here")
+        model.dropStaleMains(peers: [oldMark])
+        check(main.record.mainSince != nil, "An older mark there doesn't take this one off")
+        let newMark = row("Newer mark", app, since: main.record.mainSince!.addingTimeInterval(60))
+        check(model.opening(app.target, hasThreads: true, peers: [newMark]) == .otherMac(newMark.chat), "The newest mark of two Macs wins, there")
+
+        // Each opening, by choosing the Space as its pill does, in a mounted page.
+        func open(_ space: HubSpoke, peers: [ThreadListing] = [], _ file: String, then: (() -> Void)? = nil) async throws {
+            try await render(HubsSidebarView(peers: peers, opens: space.id).environment(model), NSSize(width: 550, height: 740), root + "/" + file, afterMount: then)
+        }
+        older.draft = "Half a message"
+        model.selectedID = older.id
+        try await open(app, "space-main.png")
+        check(model.selectedID == main.id && older.draft == "Half a message", "Opening the Space opens its main thread; the chat left keeps its half-written message")
+        model.selectedID = plan.id
+        try await open(site, "space-choose.png")
+        check(model.selectedID == plan.id && newer.record.mainSince == nil && older.record.mainSince == nil, "Nothing opens or is chosen in a Space without a main thread")
+        let before = model.sessions.count
+        try await open(store, "space-new.png")
+        let made = model.selected
+        check(model.sessions.count == before + 1 && made?.record.threadFolder == store.normalizedTarget && made?.title == "Store" && made?.record.mainPending == true,
+              "An empty Space opens a new chat there, main from its first message")
+        model.selectedID = plan.id
+        try await open(store, "space-new-again.png")
+        check(model.sessions.count == before + 1 && model.selectedID == made?.id, "Opening it again comes back to the same chat")
+        try await open(away, peers: [theirs], "space-other-mac.png")
+        check(model.sessions.count == before + 1, "No second main thread is made for one on the other Mac")
+
+        // Archiving a main thread asks first; any other is archived right away.
+        model.askArchive(banner)
+        check(banner.record.archivedAt != nil && model.archivingMain == nil, "Another thread is archived without a question")
+        model.askArchive(main)
+        check(main.record.archivedAt == nil && model.archivingMain?.id == main.id, "A main thread asks first")
+        model.archivingMain = nil
+        main.record.freshStart = FreshStart(askedAt: Date(), failed: "Claude is at its usage limit, so STATUS.md wasn\u{2019}t updated.")
+        try await open(app, "space-fresh-failed.png")
+        main.record.freshStart = nil
+        model.dropStaleMains(peers: [newMark])
+        check(main.record.mainSince == nil, "A newer mark on the other Mac takes this one off")
+        model.setMain(older, true); model.setMain(newer, true)
+        check(older.record.mainSince == nil && newer.record.mainSince != nil, "Marking another moves the mark")
+        model.setMain(newer, false)
+        model.hubs.removeAll { $0.id == sample.id }
+        model.selectedHubID = playcaseHub.id
+    }
+
     // The Mac's Add Space and Move… New Space share Hub.createSpace through AppModel.
     let madeSpace = try model.createSpace(named: "Field Notes", role: "Docs", inHub: playcaseHub.id)
     let savedSpace = Hubs.load(from: URL(fileURLWithPath: root)).first { $0.id == playcaseHub.id }?.spokes.first { $0.id == madeSpace.id }
