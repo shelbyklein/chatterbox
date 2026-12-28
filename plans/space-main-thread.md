@@ -1,6 +1,6 @@
 # A main thread for each Space
 
-`local:` plan (`plans/space-main-thread.md`). T1 to T6 are built on the branch `space-main-thread` and being tried in Chatterbox Dev (T7). The repository is public, so this plan names no real Spaces or clients and has no GitHub issue.
+`local:` plan (`plans/space-main-thread.md`). T1 to T8 are done and shipped December 28; T9 waits for an approved list. The repository is public, so this plan names no real Spaces or clients and has no GitHub issue.
 
 ## Summary
 
@@ -110,7 +110,7 @@ Not in this plan: a full Agent for each Space, scheduled check-ins by main threa
 - [x] **T5 Start Fresh.** *Accept:* a failed update leaves one main thread and nothing archived; on success there's one main thread, the old one is archived, and the new one's first answer uses `STATUS.md`. *Done December 28:* `scripts/test-space-main.sh`, and one run with a real Claude thread: the new thread gave the same Now, Next and Waiting on.
 - [x] **T6 Agents.** `tell --main` and both sets of agent instructions. *Accept:* it reaches the main thread; the three error cases send nothing; an Agent can't reach a Hub outside its scope. *Done December 28:* `scripts/test-space-main.sh`.
 - [x] **T7 Try it in Chatterbox Dev** (Mac and Duo) with sample Hubs covering all three opening cases. **Gate: Shelby tries it.** *December 28:* installed on the Studio and the Duo; Shelby said ship.
-- [ ] **T8 Ship** to the Studio, MacBook and Duo together, with a changelog line. **Gate: Shelby says ship.**
+- [x] **T8 Ship** to the Studio, MacBook and Duo together, with a changelog line. **Gate: Shelby says ship.** *Done December 28:* version 2026.12.28.3 on all three.
 - [ ] **T9 Choose the first main threads.** One list of every Space with a suggestion: its only thread, or the most recent of several. **Gate: Shelby approves the list; nothing is marked before that.** *Accept:* exactly the approved Spaces have a main thread.
 
 Order: T1, T2, then T3 and T4, then T5, T6, T7, T8, T9.

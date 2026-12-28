@@ -137,5 +137,5 @@ Order: T1 to T8. The main thread change must ship before T7, or with it.
 - **Mode:** `linear`. T2 to T5 share one small protocol, so splitting it would save little.
 - **Model:** Claude Opus 5.6 (`claude-opus-5-6`), this session; effort setting not shown to it.
 - **Now or later:** later ("Don't build it yet").
-- **Baseline:** branch `space-main-thread`, parent `6d9ae4c`, Core `9fd717b`.
+- **Baseline:** `main`, parent `0724b32`, Core `af37621` (main threads shipped December 28).
 - **Readiness:** pass · 2026-12-28 · R7 local plan, no issue (public repository) · no rules waived.
