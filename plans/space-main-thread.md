@@ -109,7 +109,7 @@ Not in this plan: a full Agent for each Space, scheduled check-ins by main threa
 - [x] **T4 iPhone and Duo.** The same, plus Back. *Accept:* UI tests for each row of the table, on iPhone and Duo. *Done December 28:* `testSpaceMainOpens`, `…Choose`, `…Empty`, `…Fresh` on iPhone and Duo.
 - [x] **T5 Start Fresh.** *Accept:* a failed update leaves one main thread and nothing archived; on success there's one main thread, the old one is archived, and the new one's first answer uses `STATUS.md`. *Done December 28:* `scripts/test-space-main.sh`, and one run with a real Claude thread: the new thread gave the same Now, Next and Waiting on.
 - [x] **T6 Agents.** `tell --main` and both sets of agent instructions. *Accept:* it reaches the main thread; the three error cases send nothing; an Agent can't reach a Hub outside its scope. *Done December 28:* `scripts/test-space-main.sh`.
-- [ ] **T7 Try it in Chatterbox Dev** (Mac and Duo) with sample Hubs covering all three opening cases. **Gate: Shelby tries it.**
+- [x] **T7 Try it in Chatterbox Dev** (Mac and Duo) with sample Hubs covering all three opening cases. **Gate: Shelby tries it.** *December 28:* installed on the Studio and the Duo; Shelby said ship.
 - [ ] **T8 Ship** to the Studio, MacBook and Duo together, with a changelog line. **Gate: Shelby says ship.**
 - [ ] **T9 Choose the first main threads.** One list of every Space with a suggestion: its only thread, or the most recent of several. **Gate: Shelby approves the list; nothing is marked before that.** *Accept:* exactly the approved Spaces have a main thread.
 
