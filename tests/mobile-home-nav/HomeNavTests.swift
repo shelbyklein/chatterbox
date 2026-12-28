@@ -98,6 +98,24 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(product.isSelected || app.staticTexts["space-main-heading"].exists)
  }
 
+ /// The Duo opened out: the Space's threads on one side, its main thread on the other.
+ @MainActor func testSpaceMainOpenDuo() async throws {
+  guard let hinge=XCUIDevice.shared.hinge else { throw XCTSkip("needs an iPhone Duo") }
+  let was=hinge.angle
+  hinge.angle=180
+  defer { hinge.angle=was }
+  let app = try await launchSpaceHub("space-main")
+  let product = app.buttons["hub-space-Product"]
+  product.tap()
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].waitForExistence(timeout:10))
+  XCTAssertTrue(app.staticTexts["space-main-heading"].isHittable && product.isSelected, "the list stays beside the main thread")
+  XCTAssertTrue(app.buttons["chat-"+uuid("Galley")].exists)
+  capture("space-main-open-duo",app)
+  product.tap()
+  XCTAssertTrue(app.staticTexts["space-main-heading"].waitForNonExistence(timeout:5))
+  XCTAssertTrue(app.staticTexts["Hi! This is SDHQ."].exists, "Going back to the whole Hub leaves the open chat alone")
+ }
+
  @MainActor func testSpaceMainChoose() async throws {
   let app = try await launchSpaceHub("space-main")
   app.buttons["hub-space-Marketing"].tap()
