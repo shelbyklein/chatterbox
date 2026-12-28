@@ -423,6 +423,7 @@ targets:
     - path: Core/ChatterboxRuntime/ContextTag.swift
     - path: Core/ChatterboxRuntime/Hub.swift
     - path: Core/ChatterboxRuntime/SpaceMain.swift
+    - path: Core/ChatterboxRuntime/MainNews.swift
     - path: Core/ChatterboxRuntime/ChatCategory.swift
     - path: Core/Chatterbox/Engine/CompanionServer.swift
     - path: Core/Chatterbox/Engine/BrowserHousekeeping.swift

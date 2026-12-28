@@ -127,6 +127,17 @@ extension DaemonContext {
     /// The main thread of the Space an agent names, among the Spaces it may reach. Never a guess:
     /// anything unclear throws with what to do instead, and nothing is sent.
     func mainThread(named wanted: String, from sender: ChatSession) throws -> (thread: ChatSession, space: SpaceMain.Space) {
+        let place = try mainPlace(named: wanted, from: sender)
+        guard let thread = place.thread else { throw onOtherMac(place.space) }
+        return (thread, place.space)
+    }
+
+    private func onOtherMac(_ space: SpaceMain.Space) -> RuntimeFailure {
+        RuntimeFailure("\(space.name)\u{2019}s main thread is on the \(Flavor.otherComputer), and tell only reaches threads on this Mac. Nothing was sent; put this in your own summary.")
+    }
+
+    /// The same, wherever the main thread is: no thread means it's on the other Mac.
+    private func mainPlace(named wanted: String, from sender: ChatSession) throws -> (thread: ChatSession?, space: SpaceMain.Space) {
         let wanted = wanted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wanted.isEmpty else { throw RuntimeFailure("Name the Space.") }
         var agent: Companion.Agent?
@@ -151,9 +162,7 @@ extension DaemonContext {
             throw RuntimeFailure("\u{201C}\(wanted)\u{201D} could be several Spaces: \(list). Nothing was sent; name it as Hub/Space.")
         }
         let local = mainThread(of: space.folder), peer = SpaceMain.peerMain(of: space.folder, hubs: activeHubs)
-        if let peer, peer.since > local?.record.mainSince ?? .distantPast {
-            throw RuntimeFailure("\(space.name)\u{2019}s main thread is on the \(peer.computer), and tell only reaches threads on this Mac. Nothing was sent; put this in your own summary.")
-        }
+        if let peer, peer.since > local?.record.mainSince ?? .distantPast { return (nil, space) }
         guard let local else {
             throw RuntimeFailure("\(space.name) has no main thread. Nothing was sent; put this in your own summary.")
         }
@@ -174,14 +183,152 @@ extension DaemonContext {
     /// main thread, and at most one a turn: each one starts a reply there.
     func tellMain(_ wanted: String, _ text: String, from sender: ChatSession) throws -> ChatSession {
         let (thread, space) = try mainThread(named: wanted, from: sender)
+        try checkOnce(space, from: sender)
+        try sender.tell(thread, text)
+        sender.mainTellsThisTurn.spaces.insert(space.folder)
+        return thread
+    }
+
+    private func checkOnce(_ space: SpaceMain.Space, from sender: ChatSession) throws {
         let turn = sender.turnStart?.id
         if sender.mainTellsThisTurn.turn != turn { sender.mainTellsThisTurn = (turn, []) }
         guard !sender.mainTellsThisTurn.spaces.contains(space.folder) else {
             throw RuntimeFailure("You already sent \(space.name)\u{2019}s main thread a message this turn. Nothing was sent; put the rest in your own summary, and everything in one message next time.")
         }
-        try sender.tell(thread, text)
+    }
+
+    // MARK: - News for the other Mac (MainNews)
+
+    /// `tell --main` from the service: the thread's title when it's on this Mac, or the id of the
+    /// news now waiting for the other one. Only Hub Agents send there.
+    func tellSpace(_ wanted: String, _ text: String, from sender: ChatSession, store: MainNewsStore? = nil) throws -> JSON {
+        let store = store ?? .shared
+        let (thread, space) = try mainPlace(named: wanted, from: sender)
+        guard thread == nil else { return .string(try tellMain(wanted, text, from: sender).title) }
+        guard let agentID = sender.record.agentID, let agent = AgentStore.shared.agent(id: agentID), store.reachable() else { throw onOtherMac(space) }
+        try checkOnce(space, from: sender)
+        let (text, hops) = try sender.checkTell(text)
+        let notice = DisplayItem(kind: .notice, text: "Waiting for the \(MainNews.reader): news for \(space.name)\u{2019}s main thread. It\u{2019}s delivered when that Mac is back.")
+        let id = try store.add(.init(text: text, at: SpaceMain.wholeSecond(), agent: agent.name, agentID: agentID, hops: hops, chat: sender.id, notice: notice.id),
+                               folder: (space.folder as NSString).abbreviatingWithTildeInPath, space: space.name)
+        sender.tellsThisTurn.count += 1
         sender.mainTellsThisTurn.spaces.insert(space.folder)
-        return thread
+        AgentStore.shared.noteDelegation(agentID)
+        sender.appendItem(notice)
+        sender.onChange?(sender)
+        return ["news": .string(id.uuidString)]
+    }
+
+    /// The MacBook's question: these are its main threads, is there news? Waits up to `hold`
+    /// seconds for some. `ready` false: it's still busy with the last ones, and is only checking in.
+    func nextNews(_ reports: [MainThreadReport], ready: Bool, hold: TimeInterval, store: MainNewsStore? = nil,
+                  asking: () -> Bool = { true }) async -> MainNewsDelivery? {
+        let store = store ?? .shared
+        store.heard(reports)
+        // Another question on a new connection takes over from this one.
+        store.wake()
+        sweepNews(store: store)
+        if ready, let news = store.offer() { return news.delivery }
+        await store.wait(hold)
+        guard ready, asking() else { return nil }
+        sweepNews(store: store)
+        return store.offer()?.delivery
+    }
+
+    /// What became of it, from the Mac that took it.
+    func settleNews(_ id: UUID, _ result: MainNewsResult, on computer: String = MainNews.reader, store: MainNewsStore? = nil) {
+        let store = store ?? .shared
+        guard let news = store.settle(id, result) else { return }
+        for piece in news.pieces {
+            let text = switch result.outcome {
+            case .delivered:
+                "Delivered \(Self.shortTime(since: piece.at)): news for \(news.space)\u{2019}s main thread on the \(computer)."
+            case .refused:
+                "Not delivered: news for \(news.space)\u{2019}s main thread. \(result.detail) It said:\n\n\(piece.text)"
+            case .uncertain:
+                "May not have arrived: news for \(news.space)\u{2019}s main thread. \(result.detail) It said:\n\n\(piece.text)"
+            }
+            guard let chat = runtime.session(piece.chat), chat.ensureHistory() else { continue }
+            if chat.record.items.contains(where: { $0.id == piece.notice }) {
+                chat.updateItem(piece.notice) { $0.text = text }
+            } else { chat.notice(text) }
+            chat.onChange?(chat)
+        }
+        RuntimeHooks.note("News for \(news.space)'s main thread: \(result.outcome.rawValue)")
+    }
+
+    /// Gives up on news nobody came for, and delivers here what's for a Space whose main thread
+    /// has since moved to this Mac.
+    func sweepNews(now: Date = Date(), store: MainNewsStore? = nil) {
+        let store = store ?? .shared
+        for news in store.news {
+            if let first = news.pieces.map(\.at).min(), now.timeIntervalSince(first) > MainNewsStore.keep {
+                settleNews(news.id, .init(outcome: news.offered == nil ? .refused : .uncertain, detail: "The \(MainNews.reader) didn\u{2019}t come for it in 7 days."), store: store)
+                continue
+            }
+            // Handed over without an answer yet, it may already be there.
+            guard news.offered == nil else { continue }
+            let folder = RuntimePaths.normalize((news.folder as NSString).expandingTildeInPath)
+            guard let since = mainThread(of: folder)?.record.mainSince,
+                  since > SpaceMain.peerMain(of: folder, hubs: activeHubs)?.since ?? .distantPast else { continue }
+            settleNews(news.id, receiveNews(news.delivery), on: MainNews.writer, store: store)
+        }
+    }
+
+    /// A clock time, with the day when it isn't the day it was sent.
+    private static func shortTime(since sent: Date, now: Date = Date()) -> String {
+        Calendar.current.isDate(sent, inSameDayAs: now) ? now.formatted(date: .omitted, time: .shortened) : now.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    // MARK: On the Mac that has the main thread
+
+    /// This Mac's main threads, for the other one's service.
+    func mainReports() -> [MainThreadReport] {
+        let folders = Set(activeSessions.compactMap { SpaceMain.markedSpace(of: $0.record, hubs: activeHubs)?.folder })
+        return folders.sorted().compactMap { folder in
+            guard let main = mainThread(of: folder), let since = main.record.mainSince else { return nil }
+            return MainThreadReport(folder: (folder as NSString).abbreviatingWithTildeInPath, title: main.title, since: since)
+        }
+    }
+
+    /// Main threads still answering news. More waits on the other Mac until some are done.
+    static let newsAtOnce = 3
+    var newsBusy: Bool {
+        runtime.newsChats = runtime.newsChats.filter { id in
+            guard let chat = runtime.session(id), chat.record.archivedAt == nil else { return false }
+            return chat.isRunning || chat.record.pressureHold != nil || chat.record.pendingAutomaticMessages?.isEmpty == false
+        }
+        return runtime.newsChats.count >= Self.newsAtOnce
+    }
+
+    /// Hands news to its Space's main thread as it is now, once: the same news again gets the
+    /// first answer.
+    func receiveNews(_ news: MainNewsDelivery) -> MainNewsResult {
+        let key = "mainNews." + news.id.uuidString
+        let unsure = MainNewsResult(outcome: .uncertain, detail: "Chatterbox stopped while handing it over, so it isn\u{2019}t sent again.")
+        if let prior = runtime.state.commands[key] {
+            return prior.result?.string.map { .init(outcome: .delivered, detail: $0) } ?? unsure
+        }
+        func refuse(_ why: String) -> MainNewsResult { .init(outcome: .refused, detail: why) }
+        guard !news.pieces.isEmpty, news.pieces.allSatisfy({ !$0.text.isEmpty && $0.hops >= 1 }),
+              news.pieces.reduce(0, { $0 + $1.text.count }) <= MainNewsStore.maxLength else { return refuse("It couldn\u{2019}t be read.") }
+        let folder = RuntimePaths.normalize((news.folder as NSString).expandingTildeInPath)
+        guard let space = SpaceMain.space(containing: folder, hubs: activeHubs), space.folder == folder else {
+            return refuse("The \(MainNews.reader) doesn\u{2019}t have that Space.")
+        }
+        guard let main = mainThread(of: folder) else { return refuse("\(space.name) has no main thread on the \(MainNews.reader).") }
+        guard main.ensureHistory() else { return refuse("Its main thread\u{2019}s history couldn\u{2019}t be read.") }
+        let names = news.pieces.map(\.agent).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: ", ")
+        do {
+            let title = try runtime.execute(id: key, operation: "mainNews", fingerprint: news.id.uuidString) {
+                main.sendAutomatic(.init(text: Prompts.mainNews(news.pieces, computer: MainNews.writer), automatic: true,
+                                         detail: "From \u{201C}\(names)\u{201D} on the \(MainNews.writer)"))
+                main.onChange?(main)
+                return .string(main.title)
+            }
+            runtime.newsChats.insert(main.id)
+            return .init(outcome: .delivered, detail: title.string ?? main.title)
+        } catch { return unsure }
     }
 }
 

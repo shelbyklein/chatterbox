@@ -403,6 +403,27 @@ import CoreFoundation
                 let s=try chat(r.body)
                 runtime.updateDraft(s,text:r.body["text"]?.string ?? "",attachments:try r.body["attachments"]?.decode([Attachment].self) ?? [])
                 result = .null
+            // The MacBook's service collects news for its main threads (MainNews). An agent's own
+            // connection can neither take it nor clear it.
+            case "news.next":
+                guard role == "agents-ui" else { throw RuntimeFailure("permission_denied") }
+                let reports = try (r.body["mains"] ?? []).decode([MainThreadReport].self)
+                let news = await DaemonContext(runtime).nextNews(reports, ready: r.body["ready"]?.bool != false,
+                    hold: min(60, max(0, r.body["hold"]?.double ?? 20)), asking: { [weak self] in self?.peers[peer.id] != nil })
+                result = try news.map { ["news": try .value($0)] } ?? [:]
+            case "news.answer":
+                guard role == "agents-ui" else { throw RuntimeFailure("permission_denied") }
+                guard let id = r.body["id"]?.string.flatMap(UUID.init(uuidString:)), let answer = try r.body["result"]?.decode(MainNewsResult.self) else { throw RuntimeFailure("invalid_request") }
+                DaemonContext(runtime).settleNews(id, answer)
+                result = ["ok": true]
+            // What became of the news `tell` just sent, for the few seconds it waits.
+            case "newsStatus":
+                let from = try chat(r.body)
+                guard let agent = from.record.agentID, let id = r.body["id"]?.string.flatMap(UUID.init(uuidString:)) else { throw RuntimeFailure("invalid_request") }
+                let answer = MainNewsStore.shared.result(id)
+                // It's telling its Agent now, so the next message needn't.
+                if let answer, answer.outcome != .delivered { _ = MainNewsStore.shared.takeFailed(agent: agent, id: id) }
+                result = ["state": .string(answer?.outcome.rawValue ?? "waiting"), "detail": .string(answer?.detail ?? "")]
             case "markSeen":
                 let s = try chat(r.body)
                 runtime.markSeen(s.id)
@@ -566,7 +587,7 @@ import CoreFoundation
             let from=try chat(r.body)
             guard role=="ui" || (role=="agent" && from.isRunning) else{throw RuntimeFailure("permission_denied")}
             if let space=r.body["main"]?.string {
-                return .string(try DaemonContext(runtime).tellMain(space,r.body["text"]?.string ?? "",from:from).title)
+                return try DaemonContext(runtime).tellSpace(space,r.body["text"]?.string ?? "",from:from)
             }
             guard let to=r.body["to"]?.string.flatMap(UUID.init(uuidString:)).flatMap(runtime.session) else{throw RuntimeFailure("chat_not_found")}
             try from.tell(to,r.body["text"]?.string ?? "", reopen: r.body["reopen"]?.bool == true)
@@ -659,12 +680,20 @@ final class StudioAgentsForwarder: @unchecked Sendable {
     private var process: Process?
     private var channel: FileHandle?
     private var buffer = Data()
+    /// Tests: the other service's socket on this Mac, in place of SSH.
+    private let socket: String?
+    init(socket: String? = nil) { self.socket = socket }
 
     func close() {
         queue.async { [weak self] in self?.disconnect() }
     }
 
     func forward(id: String, body: JSON) async throws -> JSON {
+        try await request("agents", body, id: id)
+    }
+
+    /// `seconds`: how long an answer may take; the Studio holds a question for news.
+    func request(_ operation: String, _ body: JSON, id: String = UUID().uuidString, seconds: TimeInterval = 15) async throws -> JSON {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [weak self] in
                 guard let self else {
@@ -673,7 +702,7 @@ final class StudioAgentsForwarder: @unchecked Sendable {
                 }
                 do {
                     try self.connect()
-                    let reply = try self.call(id: id, operation: "agents", body: body)
+                    let reply = try self.call(id: id, operation: operation, body: body, seconds: seconds)
                     continuation.resume(returning: reply)
                 } catch let failure as RuntimeFailure {
                     if failure.message.contains("unreachable") || failure.message.contains("closed") {
@@ -697,8 +726,15 @@ final class StudioAgentsForwarder: @unchecked Sendable {
     }
 
     private func connect() throws {
-        if channel != nil, process?.isRunning == true { return }
+        if channel != nil, socket != nil || process?.isRunning == true { return }
         disconnect()
+        if let socket {
+            guard let fd = UnixSocket.connect(to: URL(fileURLWithPath: socket)) else { throw RuntimeFailure("Mac Studio is unreachable.") }
+            channel = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+            _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+            _ = try call(id: UUID().uuidString, operation: "hello", body: .object(["role": .string("agents-ui")]))
+            return
+        }
         guard Flavor.studioConfigured else {
             throw RuntimeFailure("Mac Studio is not configured as the Agents host.")
         }
@@ -741,7 +777,7 @@ final class StudioAgentsForwarder: @unchecked Sendable {
         }
     }
 
-    private func call(id: String, operation: String, body: JSON) throws -> JSON {
+    private func call(id: String, operation: String, body: JSON, seconds: TimeInterval = 15) throws -> JSON {
         guard let channel else {
             throw RuntimeFailure("Mac Studio is unreachable — Agent actions require Mac Studio to be online.")
         }
@@ -749,7 +785,7 @@ final class StudioAgentsForwarder: @unchecked Sendable {
         var data = try JSONEncoder().encode(req)
         data.append(10)
         try channel.write(contentsOf: data)
-        let line = try readLine(channel.fileDescriptor)
+        let line = try readLine(channel.fileDescriptor, seconds: seconds)
         let reply = try JSONDecoder().decode(RuntimeReply.self, from: line)
         guard reply.id == id else {
             throw RuntimeFailure("Mac Studio is unreachable — unexpected reply.")
@@ -760,8 +796,8 @@ final class StudioAgentsForwarder: @unchecked Sendable {
         return reply.result ?? .null
     }
 
-    private func readLine(_ fd: Int32) throws -> Data {
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
+    private func readLine(_ fd: Int32, seconds: TimeInterval) throws -> Data {
+        let deadline = ProcessInfo.processInfo.systemUptime + seconds
         var bytes = [UInt8](repeating: 0, count: 65536)
         var offset = buffer.startIndex
         while true {

@@ -130,7 +130,9 @@ plutil -insert EnvironmentVariables -dictionary "$new_agent"
 plutil -insert EnvironmentVariables.CHATTERBOX_DATA_DIR -string "$DATA" "$new_agent"
 plutil -insert EnvironmentVariables.CHATTERBOX_HOST_DIR -string "$DATA/Host" "$new_agent"
 plutil -insert EnvironmentVariables.CHATTERBOX_HOST_BINARY -string "$APP/Contents/Helpers/ChatterboxHost.app/Contents/MacOS/ChatterboxHost" "$new_agent"
-if (( pilot )); then
+# The Studio's Dev has to know it's the Studio's: without this the two Dev copies can't link. A
+# plain install there once dropped it.
+if (( pilot )) || [[ "$(id -un)" == sk-mac-studio && "$(scutil --get LocalHostName)" == Shelbys-Mac-Studio ]]; then
   plutil -insert EnvironmentVariables.CHATTERBOX_DEV_PILOT -string 1 "$new_agent"
 fi
 plutil -insert KeepAlive -dictionary "$new_agent"

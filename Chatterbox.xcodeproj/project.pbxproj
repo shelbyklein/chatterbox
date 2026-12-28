@@ -12,6 +12,7 @@
 		02D5BBF6275CE0C50429DD6D /* MobileIssueBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = FECF7D36F90592F7130D3626 /* MobileIssueBoard.swift */; };
 		036D8BB3E9CB26CBDFBE513E /* SendDelayVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = CF3CDA130ECA379C178D1916 /* SendDelayVisuals.swift */; };
 		06E775F2E6D08FBBDBA1FB69 /* QueueAnimationVisuals.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EF2C553B0F6AB807A1A9668 /* QueueAnimationVisuals.swift */; };
+		079086B08C170BB6D3C6BEFC /* MainNewsCollector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E78FE6CE3DEBE587A7DD345 /* MainNewsCollector.swift */; };
 		08058949CC960A33EDA5461A /* DocumentViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F590872692259FADBC73667E /* DocumentViewer.swift */; };
 		088AB733159394D33015A471 /* MobileUsageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 674F51BEFACA28D2BA78382A /* MobileUsageView.swift */; };
 		0977A6DCB157C3ED8129C745 /* PromptUpload.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7887A59E514B861CA44C52E /* PromptUpload.swift */; };
@@ -127,6 +128,7 @@
 		44C1DEE60004EBA45CF93260 /* RuntimePreferenceProjection.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5941C429D29DB4AF6D3E6812 /* RuntimePreferenceProjection.swift */; };
 		453FCA51C187EE207D6D2540 /* StudioInstructionsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E0A3400587A22E3D749EF5D /* StudioInstructionsSheet.swift */; };
 		46F0BBABEE7FA9EEAE34F7F5 /* CompanionAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA9F0B419529549C12E3317 /* CompanionAPI.swift */; };
+		4701273B8ABE8897919E0309 /* MainNews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F824969540D30F0B929A25FF /* MainNews.swift */; };
 		488BE77A5A5E5ED51E57D12B /* CodexRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69BFFE37B80756592FFA1C4E /* CodexRoute.swift */; };
 		49ECAADCB49FE36BB68C8CCF /* MobileSharedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D2B2D3E6F1ABF2A0AC365A5 /* MobileSharedMedia.swift */; };
 		4B11EDBB226D27A4C8043790 /* RelayPairing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 193FE8935DA74FCE8E8AAF28 /* RelayPairing.swift */; };
@@ -393,6 +395,7 @@
 		E4F8091F2F78D12B024AD7F2 /* MobileNewReplies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F0AFE1BA90D359718CB671D /* MobileNewReplies.swift */; };
 		E5009C6A623772CB59FBC42D /* RuntimePaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E98231807B55AA7DF3DD005 /* RuntimePaths.swift */; };
 		E547EA430271FAE3BA043A35 /* MobileAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 77A949C2470A41ACC6F099E0 /* MobileAppearance.swift */; };
+		E570C70294C90B9FE5CB960E /* MainNews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F824969540D30F0B929A25FF /* MainNews.swift */; };
 		E6AE993196C285BCA85C03AC /* IssueBoardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACBFE41230B132284C2FD34B /* IssueBoardView.swift */; };
 		E7740955205D1F5FF8F479FB /* NextSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FD98C94B6B0110116CCF659 /* NextSteps.swift */; };
 		E7E97C400408C81738252805 /* MobileWidgetSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A09288A3CF85309BDD4A2156 /* MobileWidgetSync.swift */; };
@@ -463,10 +466,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -486,10 +489,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -584,6 +587,7 @@
 		4BB7CFE60E88616572724762 /* Usage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Usage.swift; sourceTree = "<group>"; };
 		4E2EAD6E5E9A45856F6E8311 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		4E57D8A0521922845EFD029A /* CompanionMutationLedger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionMutationLedger.swift; sourceTree = "<group>"; };
+		4E78FE6CE3DEBE587A7DD345 /* MainNewsCollector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainNewsCollector.swift; sourceTree = "<group>"; };
 		4FA9102AC724ECA2FD50FA76 /* AllMacThreads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllMacThreads.swift; sourceTree = "<group>"; };
 		505EA4AEFE9AD144D1946F33 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		50C34CF3713DD45D9DE202B1 /* BackgroundTasks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundTasks.swift; sourceTree = "<group>"; };
@@ -769,6 +773,7 @@
 		F41E92F5B6E4595A2D12D85A /* ConnectorTools.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectorTools.swift; sourceTree = "<group>"; };
 		F590872692259FADBC73667E /* DocumentViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentViewer.swift; sourceTree = "<group>"; };
 		F7887A59E514B861CA44C52E /* PromptUpload.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptUpload.swift; sourceTree = "<group>"; };
+		F824969540D30F0B929A25FF /* MainNews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainNews.swift; sourceTree = "<group>"; };
 		F8396140D14FE6E04F22C13F /* prompts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = prompts; path = Core/prompts; sourceTree = SOURCE_ROOT; };
 		F8D7D2F235E3F6DC973ABA35 /* CommandCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandCenter.swift; sourceTree = "<group>"; };
 		F90E1FEF54757E746B104D0F /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
@@ -828,6 +833,7 @@
 				EB73F11534DDADDA5F5063E8 /* ConversationRuntime.swift */,
 				6D82D1DC249F6A13DC97447E /* Hub.swift */,
 				B5919EB78DDFFB0AF5FBAE52 /* MacPressure.swift */,
+				F824969540D30F0B929A25FF /* MainNews.swift */,
 				63530ED092D9F265BF15A544 /* PeerIdentity.swift */,
 				CE207ED6C4BA57F3EE832C77 /* RuntimeClient.swift */,
 				0E98231807B55AA7DF3DD005 /* RuntimePaths.swift */,
@@ -1048,6 +1054,7 @@
 				3918CAE546531216A58EABAA /* DaemonContext.swift */,
 				E65E4EC266DB6EFE76B225AB /* DevRelay.swift */,
 				25CA0C530A3B250D3DD1CB52 /* main.swift */,
+				4E78FE6CE3DEBE587A7DD345 /* MainNewsCollector.swift */,
 				EFA8A4798AD630C1E148DBB1 /* PressureMonitor.swift */,
 				62FE567C5923866F1A43D2B2 /* RuntimeServer.swift */,
 				94F21603A1086E36DE79F8BB /* SimulatorSweeper.swift */,
@@ -1621,6 +1628,7 @@
 				7C797D7B79F613AC7F01BC74 /* MacPressure.swift in Sources */,
 				A5BC48149D2F5798A1FCD1F5 /* MacPressureViews.swift in Sources */,
 				5CFCC53005BF2AD6A61F2E14 /* MacVersions.swift in Sources */,
+				E570C70294C90B9FE5CB960E /* MainNews.swift in Sources */,
 				8F2C622501AF80BFE5C23E4C /* MarkdownText.swift in Sources */,
 				44658C948D45F241891438FB /* MediaKind.swift in Sources */,
 				4D1F421A53DFA98E7368D46D /* MediaViews.swift in Sources */,
@@ -1890,6 +1898,8 @@
 				E9422879FFA0BE8563EB91C4 /* IssuePrompts.swift in Sources */,
 				DEF9E589E3A279F6BA2A222C /* JSON.swift in Sources */,
 				43C49EE057ADCDF52CBCDEC9 /* MacPressure.swift in Sources */,
+				4701273B8ABE8897919E0309 /* MainNews.swift in Sources */,
+				079086B08C170BB6D3C6BEFC /* MainNewsCollector.swift in Sources */,
 				8D1AC8CDC9B0FAA8F3E012E4 /* MediaKind.swift in Sources */,
 				81C66D91CD4AC00D7BF70892 /* MobilePush.swift in Sources */,
 				9202E0EEF1FCB5F0FBA6E8CE /* MobileSharedMedia.swift in Sources */,

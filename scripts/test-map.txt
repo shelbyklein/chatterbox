@@ -184,3 +184,10 @@ tests/space-main/ test-space-main.sh
 Core/Chatterbox/Engine/AppModel+SpaceMain.swift test-hubs.sh
 Core/Chatterbox/Views/SpaceMainViews.swift test-hubs.sh
 Core/ChatterboxMobile/MobileSpaceMain.swift test-mobile-home-nav.sh
+
+bin/tell                                    test-main-news.sh
+ChatterboxDaemon/MainNewsCollector.swift    test-main-news.sh
+ChatterboxDaemon/RuntimeServer.swift        test-main-news.sh
+Core/ChatterboxRuntime/MainNews.swift       test-main-news.sh test-space-main.sh
+ChatterboxRuntime/MainNews.swift            test-main-news.sh test-space-main.sh
+tests/main-news/                            test-main-news.sh

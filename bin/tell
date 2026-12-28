@@ -4,7 +4,8 @@
   tell "SESSION" "MESSAGE"   send MESSAGE to another session; its agent hears it as a
                              <session_message> and picks it up (queued if it's mid-reply)
   tell --main "SPACE" "MESSAGE"   send it to that Space's main thread (SPACE is its name, folder,
-                             or Hub/Space); at most one message per Space per turn
+                             or Hub/Space); at most one message per Space per turn. A Hub
+                             Agent's reaches main threads on the MacBook too
   tell --reopen "SESSION" "MESSAGE"   explicitly reopen an authorized archived thread on delivery
   tell --list [WORDS]        sessions to send to, newest first (titles with WORDS)
   tell --read "SESSION" [--last N]
@@ -15,7 +16,7 @@ comes from this session (found by $CHATTERBOX_CHAT_ID, or the session this runs 
 to say). A turn may send a few messages; a reply to a message can't be answered with another,
 so two sessions never loop.
 """
-import argparse, datetime, json, os, socket, sys, uuid
+import argparse, datetime, json, os, socket, sys, time, uuid
 
 DATA = os.environ.get("CHATTERBOX_DATA_DIR") or os.path.expanduser("~/Library/Application Support/Chatterbox")
 
@@ -134,6 +135,24 @@ def ago(stamp):
     return f"{minutes // (24 * 60)} days ago"
 
 
+def other_mac(service, me, news, space):
+    """Waits a moment for the MacBook to take the news, and says what became of it."""
+    until = time.monotonic() + 10
+    while True:
+        answer = service.request("newsStatus", {"chatID": me, "id": news})
+        if answer["state"] != "waiting" or time.monotonic() > until:
+            break
+        time.sleep(0.25)
+    if answer["state"] == "delivered":
+        print(f"Delivered to “{answer['detail']}”, {space}'s main thread, on the MacBook.")
+    elif answer["state"] == "waiting":
+        print(f"Waiting for the MacBook. {space}'s main thread gets it when that Mac is back; don't send it again.")
+    elif answer["state"] == "refused":
+        fail(f"{answer['detail']} Nothing was sent; put this in your own summary.")
+    else:
+        fail(f"it may not have arrived. {answer['detail']} Put this in your own summary.")
+
+
 def main():
     parser = argparse.ArgumentParser(prog="tell", description="Hand information between Chatterbox sessions.")
     parser.add_argument("--reopen", action="store_true", help="include archived sessions and reopen the selected one on delivery")
@@ -177,7 +196,10 @@ def main():
         message = args.session if args.message is None else None
         if not message or args.reopen:
             parser.error('send with: tell --main "SPACE" "MESSAGE"')
-        title = service.request("tell", {"chatID": current_chat(chats, args.chat), "main": args.main, "text": message})
+        me = current_chat(chats, args.chat)
+        title = service.request("tell", {"chatID": me, "main": args.main, "text": message})
+        if isinstance(title, dict):  # its main thread is on the MacBook, which fetches it
+            return other_mac(service, me, title["news"], args.main)
         print(f"Sent to “{title}”, {args.main}'s main thread.")
         return
 

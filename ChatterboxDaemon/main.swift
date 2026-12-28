@@ -61,6 +61,19 @@ Task { @MainActor in
         }
         if !interactiveHost && Flavor.studioConfigured && !Flavor.onStudio && isRealData {
             ThreadReturn.start(runtime: runtime)
+            MainNewsCollector.start(model)
+        }
+        #if DEBUG
+        // Tests: two services on one Mac, the second collecting from the first.
+        if let socket = ProcessInfo.processInfo.environment["CHATTERBOX_TEST_NEWS_SOCKET"], RuntimePaths.data.path.hasPrefix("/tmp/chatterbox-test-") {
+            MainNewsCollector.start(model, link: StudioAgentsForwarder(socket: socket))
+        }
+        #endif
+        // The MacBook's main threads are known once it has asked for news; until then, its list.
+        SpaceMain.reported = { MainNewsStore.shared.reachable() ? MainNewsStore.shared.reports : nil }
+        RuntimeHooks.agentNews = { agent in
+            let failed = MainNewsStore.shared.takeFailed(agent: agent)
+            return failed.isEmpty ? nil : Prompts.newsNotDelivered(failed)
         }
         if interactiveHost {
             RuntimeHooks.note("Studio host: running all enabled Hub Agents and watchers")
@@ -73,7 +86,7 @@ Task { @MainActor in
             let simulators=SimulatorSweeper();SimulatorSweeper.shared=simulators;simulators.start()
         }
         // Spaces the workspace sync brings from the other Mac show without a restart.
-        Timer.scheduledTimer(withTimeInterval:3,repeats:true){_ in MainActor.assumeIsolated{_=runtime.refreshHubs();model.settleOverdueFresh()}}
+        Timer.scheduledTimer(withTimeInterval:3,repeats:true){_ in MainActor.assumeIsolated{_=runtime.refreshHubs();model.settleOverdueFresh();model.sweepNews()}}
         // How hard the Mac is working: Chatterbox holds its own work back before it's too much.
         let pressure=PressureMonitor(runtime:runtime);PressureMonitor.shared=pressure
         pressure.onChange={snapshot in runtime.publishUIRequest("pressure.changed",payload:(try? JSON.value(snapshot)) ?? .null)}
