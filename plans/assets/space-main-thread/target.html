@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>Space main thread: target</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0f0f10;color:#e8e8ea;font:13px -apple-system,system-ui,sans-serif;width:1360px;height:820px;display:flex;gap:28px;padding:24px}
+.mac{width:940px;height:772px;background:#1b1b1c;border:1px solid #333;border-radius:12px;overflow:hidden;display:flex}
+.rail{width:140px;border-right:1px solid #303032;padding:14px 8px}.cap{font-size:10px;font-weight:600;color:#98989d;padding:0 8px 8px}
+.r{padding:7px 9px;border-radius:6px;margin-bottom:3px}.sel{background:#1c2f4e}
+.col{width:350px;border-right:1px solid #303032;padding:12px}.row{display:flex;align-items:center;gap:7px}.sp{flex:1}
+h3{font-size:12px;color:#a4a4a9;margin:16px 4px 8px;font-weight:600}h3 span{color:#66666b;margin-left:4px}
+.chip{font-size:10px;color:#a4a4a9;background:#2b2b2d;border-radius:9px;padding:2px 7px}
+.pill{display:inline-flex;gap:6px;border:1px solid #3a3a3d;background:#262628;border-radius:14px;padding:5px 11px;margin:0 5px 7px 0;font-size:11.5px;font-weight:600}.pill i{font-style:normal;color:#85858a}
+.pill.on{background:#1c2f4e;border-color:#56657f}
+.card{background:#262628;border:1px solid #38383b;border-radius:10px;padding:10px 11px}.card b{font-size:13px}.meta{color:#8e8e93;font-size:11px;margin-top:4px;line-height:1.4}
+.main{background:#1c2f4e;border-color:#3d5478}.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.btn{font-size:11px;color:#c9c9ce;background:#ffffff14;border-radius:6px;padding:4px 8px}
+.chat{flex:1;display:flex;flex-direction:column}.bar{padding:12px 16px;border-bottom:1px solid #303032}.msgs{flex:1;padding:18px 16px}
+.me{background:#2d4a7a;border-radius:12px;padding:8px 12px;margin:0 0 14px auto;width:max-content;max-width:80%}.a{line-height:1.5;margin-bottom:14px;color:#dcdce0}
+.note{border:1px solid #38383b;border-radius:8px;padding:7px 10px;color:#a4a4a9;font-size:11.5px;margin-bottom:14px}.box{margin:12px 16px;border:1px solid #3a3a3d;border-radius:12px;padding:12px;color:#77777c}
+.phone{width:344px;height:716px;background:#111112;border:1px solid #3a3a3d;border-radius:44px;padding:44px 16px;align-self:center}.phone .card{padding:12px}.big{font-size:20px;font-weight:700;margin:12px 2px}
+.lab{color:#8e8e93;font-size:11px;margin-top:10px;line-height:1.45}
+</style>
+<div class="mac"><div class="rail"><div class="cap">HUBS</div><div class="r">LargeHub</div><div class="r sel">PlayCase</div></div>
+<div class="col"><div class="row"><b>PlayCase</b><span class="chip">Hub</span></div>
+<h3>Agents</h3><div class="card row"><b>Playbot</b><span class="sp"></span><span class="meta" style="margin:0">Sends news to each Space</span></div>
+<h3>Spaces <span>3</span></h3><div><span class="pill">playcase.gg <i>1</i></span><span class="pill">PlayCase Studio <i>1</i></span><span class="pill on">Arcade App <i>3</i></span></div>
+<h3>Main thread</h3><div class="card main"><div class="row"><b>Arcade App</b><span class="sp"></span><span class="meta" style="margin:0">now</span></div><div class="meta">1.2 is ready for testing. Waiting on the store pictures.</div><div class="row" style="margin-top:9px"><span class="btn">STATUS.md</span><span class="btn">Start Fresh…</span></div></div>
+<h3>Other threads <span>2</span></h3><div class="grid"><div class="card"><b>Arcade 1.2 Launch Plan</b><div class="meta">2h</div></div><div class="card"><b>Banner Fall</b><div class="meta">Yesterday</div></div></div></div>
+<div class="chat"><div class="bar row"><b>Arcade App</b><span class="chip">Main thread</span></div><div class="msgs"><div class="me">Where are we?</div><div class="a"><b>Now:</b> 1.2 is ready for testing.<br><b>Next:</b> store pictures, then the release notes.<br><b>Waiting on:</b> your pick of the two icons.</div><div class="note">From Playbot: the store approved the new description this morning.</div><div class="a">Noted, and I've added it to STATUS.md. That leaves only the pictures.</div></div><div class="box">Message Arcade App</div></div></div>
+<div><div class="phone"><div style="color:#4b8dff;font-weight:600">‹ Hubs</div><div class="big">PlayCase</div><div><span class="pill">playcase.gg</span><span class="pill on">Arcade App <i>3</i></span></div>
+<h3>Main thread</h3><div class="card main"><b>Arcade App</b><div class="meta">1.2 is ready for testing. Waiting on the store pictures.</div></div>
+<h3>Other threads <span>2</span></h3><div class="card"><b>Arcade 1.2 Launch Plan</b><div class="meta">2h</div></div><div class="card" style="margin-top:8px"><b>Banner Fall</b><div class="meta">Yesterday</div></div>
+<div class="lab">Tapping the Space opens its main thread. This is what's behind it when you go back.</div></div></div>
