@@ -1,6 +1,6 @@
 # A main thread for each Space
 
-`local:` plan (`plans/space-main-thread.md`). Not started. The repository is public, so this plan names no real Spaces or clients and has no GitHub issue.
+`local:` plan (`plans/space-main-thread.md`). T1 to T6 are built on the branch `space-main-thread` and being tried in Chatterbox Dev (T7). The repository is public, so this plan names no real Spaces or clients and has no GitHub issue.
 
 ## Summary
 
@@ -103,12 +103,12 @@ Not in this plan: a full Agent for each Space, scheduled check-ins by main threa
 
 ## Tasks
 
-- [ ] **T1 Mark and service.** `mainSince`, who can be main, one per Space, a UI-only service operation plus the phone's route, and the mark in `HubSpaceSummary` and `ThreadPlace` (all optional). *Accept:* marking B unmarks A; archiving or moving clears it; with two Macs the newest wins; old records, an older phone and an older Mac still load.
-- [ ] **T2 `STATUS.md` and instructions.** Template, repository exclusion, separate notes for the main thread and for others, the "it changed" note. *Accept:* an existing file is byte-for-byte unchanged; `git status` in a repository Space stays clean; only threads in the Space get the notes; a changed file is mentioned once.
-- [ ] **T3 Mac.** Opening, Main thread and Other threads sections, choose row, thread menu, archive question, chat title label. *Accept:* each row of the opening table works by clicking; a half-written message in the chat you leave is kept.
-- [ ] **T4 iPhone and Duo.** The same, plus Back. *Accept:* UI tests for each row of the table, on iPhone and Duo.
-- [ ] **T5 Start Fresh.** *Accept:* a failed update leaves one main thread and nothing archived; on success there's one main thread, the old one is archived, and the new one's first answer uses `STATUS.md`.
-- [ ] **T6 Agents.** `tell --main` and both sets of agent instructions. *Accept:* it reaches the main thread; the three error cases send nothing; an Agent can't reach a Hub outside its scope.
+- [x] **T1 Mark and service.** `mainSince`, who can be main, one per Space, a UI-only service operation plus the phone's route, and the mark in `HubSpaceSummary` and `ThreadPlace` (all optional). *Accept:* marking B unmarks A; archiving or moving clears it; with two Macs the newest wins; old records, an older phone and an older Mac still load. *Done December 28:* `scripts/test-space-main.sh`.
+- [x] **T2 `STATUS.md` and instructions.** Template, repository exclusion, separate notes for the main thread and for others, the "it changed" note. *Accept:* an existing file is byte-for-byte unchanged; `git status` in a repository Space stays clean; only threads in the Space get the notes; a changed file is mentioned once. *Done December 28:* `scripts/test-space-main.sh`.
+- [x] **T3 Mac.** Opening, Main thread and Other threads sections, choose row, thread menu, archive question, chat title label. *Accept:* each row of the opening table works by clicking; a half-written message in the chat you leave is kept. *Done December 28:* `scripts/test-hubs.sh` (each opening, rendered).
+- [x] **T4 iPhone and Duo.** The same, plus Back. *Accept:* UI tests for each row of the table, on iPhone and Duo. *Done December 28:* `testSpaceMainOpens`, `…Choose`, `…Empty`, `…Fresh` on iPhone and Duo.
+- [x] **T5 Start Fresh.** *Accept:* a failed update leaves one main thread and nothing archived; on success there's one main thread, the old one is archived, and the new one's first answer uses `STATUS.md`. *Done December 28:* `scripts/test-space-main.sh`, and one run with a real Claude thread: the new thread gave the same Now, Next and Waiting on.
+- [x] **T6 Agents.** `tell --main` and both sets of agent instructions. *Accept:* it reaches the main thread; the three error cases send nothing; an Agent can't reach a Hub outside its scope. *Done December 28:* `scripts/test-space-main.sh`.
 - [ ] **T7 Try it in Chatterbox Dev** (Mac and Duo) with sample Hubs covering all three opening cases. **Gate: Shelby tries it.**
 - [ ] **T8 Ship** to the Studio, MacBook and Duo together, with a changelog line. **Gate: Shelby says ship.**
 - [ ] **T9 Choose the first main threads.** One list of every Space with a suggestion: its only thread, or the most recent of several. **Gate: Shelby approves the list; nothing is marked before that.** *Accept:* exactly the approved Spaces have a main thread.
@@ -144,6 +144,12 @@ Order: T1, T2, then T3 and T4, then T5, T6, T7, T8, T9.
 - Before T9, the thread records it will mark are copied to `ConfigBackups/`. To undo T9, clear the marks. `STATUS.md` files are left in place, since they may hold real notes.
 - Start Fresh only archives, so the old thread can be reopened and made main again.
 
+## Found while building
+
+- **Marking a thread on the other Mac** isn't possible from a Mac's window: the link between the Macs can't change threads there, on purpose. Do it on that Mac or on the phone, which reaches both. Opening one there works.
+- **Each Mac takes off its own older mark** when it hears of a newer one; the phone does it right away on every paired Mac it can reach.
+- **Hub agents run on the Studio and `tell` stays on its own Mac.** While most main threads live on the MacBook, an agent's `tell --main` is refused with that reason, and the news goes in its summary.
+
 ## Open questions (none blocking)
 
 1. **The name.** "Main thread" is the working name. Decide while trying it in T7.
@@ -155,5 +161,5 @@ Order: T1, T2, then T3 and T4, then T5, T6, T7, T8, T9.
 - **Scope:** confirmed by Shelby, December 28: a main thread for each Space, opening goes to it, memory in the Space's files, Hub agents send to it. Plan only.
 - **Mode:** `linear`. T3 and T4 both sit on the same new fields from T1, and T5 changes both, so splitting it would save little.
 - **Model:** Claude Opus 5.6 (`claude-opus-5-6`), this session; effort setting not shown to it.
-- **Now or later:** not decided.
+- **Now or later:** now (Shelby, December 28): T1 to T7, on its own branch and worktree so nothing ships from `main` by accident.
 - **Readiness:** pass · 2026-12-28 · R7 local plan, no issue (public repository) · no rules waived.
