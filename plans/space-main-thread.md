@@ -148,7 +148,7 @@ Order: T1, T2, then T3 and T4, then T5, T6, T7, T8, T9.
 
 - **Marking a thread on the other Mac** isn't possible from a Mac's window: the link between the Macs can't change threads there, on purpose. Do it on that Mac or on the phone, which reaches both. Opening one there works.
 - **Each Mac takes off its own older mark** when it hears of a newer one; the phone does it right away on every paired Mac it can reach.
-- **Hub agents run on the Studio and `tell` stays on its own Mac.** While most main threads live on the MacBook, an agent's `tell --main` is refused with that reason, and the news goes in its summary.
+- **Hub agents run on the Studio and `tell` stays on its own Mac.** While most main threads live on the MacBook, an agent's `tell --main` is refused with that reason, and the news goes in its summary. A way across is planned in [main-thread-news.md](main-thread-news.md).
 
 ## Open questions (none blocking)
 
