@@ -1212,7 +1212,10 @@ final class HomeNavTests: XCTestCase {
   taps=try await sent("tap")
   let top=try XCTUnwrap(taps.last?["y"] as? Double)
   XCTAssertLessThan(top,30,"the page's top can be reached")
-  input.tap(); input.typeText("hello")
+  // On the keys themselves: typeText counts as a hardware keyboard, which puts the keyboard away and
+  // brings it back under the next tap (Done's landed on its delete key).
+  func press(_ word:String) {for letter in word {app.keys[String(letter)].firstMatch.tap()}}
+  input.tap(); press("hello")
   app.buttons["Send"].firstMatch.tap()
   var typed=try await sent("insertText")
   XCTAssertEqual(typed.last?["text"] as? String,"hello")
@@ -1231,10 +1234,11 @@ final class HomeNavTests: XCTestCase {
   XCTAssertGreaterThan(page.frame.height,150,"the page stays in view on its side")
   XCTAssertLessThan(input.frame.maxY,app.keyboards.firstMatch.frame.minY)
   XCTAssertTrue(app.buttons["Paste"].firstMatch.isHittable && app.buttons["browser-typing-done"].isHittable)
-  input.typeText("side"); app.buttons["Send"].firstMatch.tap()
+  press("side"); app.buttons["Send"].firstMatch.tap()
   typed=try await sent("insertText")
   XCTAssertEqual(typed.last?["text"] as? String,"side")
   app.buttons["browser-typing-done"].tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
   XCTAssertTrue(app.buttons["Close Agent Browser"].firstMatch.waitForExistence(timeout:5))
   XCUIDevice.shared.orientation = .portrait
   try await Task.sleep(for:.seconds(1.5))

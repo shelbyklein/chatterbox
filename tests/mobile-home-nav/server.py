@@ -228,7 +228,9 @@ def browser_groups():
  BROWSER_GROUPS=[g('g-galley','Galley','green',['tab-one']),g('g-coach','Coach Archie','purple',['tab-two']),g('g-saved','Compound Guide','amber',[],[dict(url='https://usarchery.org',title='USA Archery')])]
 def browser_status():
  tab = next((x for x in BROWSER_TABS if x['id']==BROWSER_SELECTED), BROWSER_TABS[0] if BROWSER_TABS else dict(id='',title='',url=''))
- return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=1440,viewportHeight=960,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
+ # The size its pictures are, as the service says it: another one moves the page under a tap.
+ w,h=BROWSER_VIEW if BROWSER_LIVE else (1440,960)
+ return dict(isRunning=True,mode='headless',tabs=BROWSER_TABS,selectedTabID=tab['id'],currentURL=tab['url'],currentTitle=tab['title'],canGoBack=False,canGoForward=False,viewportWidth=w,viewportHeight=h,savedSites=[],frameSeq=0,groups=BROWSER_GROUPS)
 
 # Spaces made from the phone (POST /v1/hubs/<id>/spaces), by Hub id, and the requests as sent.
 NEW_SPACES={};SPACE_REQUESTS=[]
