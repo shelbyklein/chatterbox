@@ -1054,6 +1054,86 @@ final class HomeNavTests: XCTestCase {
   capture("browser-live-taps",app)
  }
 
+ /// The open Duo held wide (opened like a book, iOS calls that portrait): the browser takes the session's place and leaves the list and the
+ /// rail, fills the screen when asked, and goes when a session is opened.
+ @MainActor func testBrowserBesideSessions() async throws {
+  guard let hinge=XCUIDevice.shared.hinge else { throw XCTSkip("needs an iPhone Duo") }
+  let was=hinge.angle
+  hinge.angle=180
+  defer { XCUIDevice.shared.orientation = .portrait; hinge.angle=was }
+  try await fixture("reset"); try await fixture("browser-live")
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
+                         "CHATTERBOX_PREFERENCES_SUITE":"cb-beside-"+UUID().uuidString]
+  app.launchArguments=["-mobileChatListPage","chats","-mobileChatListCards","NO"]
+  app.launch()
+  let project=app.buttons["chat-"+uuid("Loose chat")], reply=app.staticTexts["Hi! This is Loose chat."]
+  XCTAssertTrue(project.waitForExistence(timeout:15))
+  XCUIDevice.shared.orientation = .portrait
+  try await Task.sleep(for:.seconds(2))
+  for _ in 0..<3 where !project.isHittable { app.swipeUp() }
+  project.tap()
+  XCTAssertTrue(reply.waitForExistence(timeout:10))
+  let window=app.windows.firstMatch.frame
+  XCTAssertGreaterThan(window.width,window.height,"held wide")
+  let sidebar=app.descendants(matching:.any).matching(identifier:"session-sidebar-pane").firstMatch
+  let globe=app.buttons["rail-browser"], size=app.buttons["browser-size"], close=app.buttons["Close Agent Browser"].firstMatch
+  let page=app.descendants(matching:.any)["browser-live-page"].firstMatch
+  XCTAssertTrue(globe.waitForExistence(timeout:5));globe.tap()
+  XCTAssertTrue(page.waitForExistence(timeout:10))
+  try await Task.sleep(for:.seconds(1.5))
+  capture("browser-beside",app)
+  print("CBTEST window=\(window) list=\(sidebar.frame) page=\(page.frame) globe=\(globe.frame) close=\(close.frame)")
+  XCTAssertGreaterThanOrEqual(page.frame.minX,sidebar.frame.maxX-1,"the page starts after the list")
+  XCTAssertLessThanOrEqual(page.frame.maxX,globe.frame.minX,"and ends before the rail")
+  XCTAssertTrue(project.isHittable && globe.isHittable,"both can be used")
+  XCTAssertGreaterThan(page.frame.height,window.height*0.6)
+  XCTAssertGreaterThan(app.buttons["Saved Sites"].firstMatch.frame.maxX,page.frame.maxX-40,"the bar uses the whole width")
+  for id in ["browser-viewport-mode","Reload","Saved Sites","Type / Paste","browser-tabs-toggle"] {
+   XCTAssertTrue(app.buttons[id].firstMatch.isHittable,id)
+  }
+  let beside=page.frame
+  page.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+  try await Task.sleep(for:.milliseconds(700))
+  let taps=(try await fixture("browser-actions",method:"GET") as! [[String:Any]]).filter{$0["kind"] as? String=="tap"}
+  XCTAssertEqual(taps.count,1)
+  // Typing keeps the page in view, above the keyboard.
+  app.buttons["Type / Paste"].firstMatch.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1))
+  capture("browser-beside-typing",app)
+  XCTAssertGreaterThan(page.frame.height,120);XCTAssertTrue(sidebar.exists)
+  app.buttons["browser-typing-done"].tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
+  // The whole screen and back, still attached: new frames, not a stopped browser.
+  size.tap()
+  try await Task.sleep(for:.seconds(2))
+  capture("browser-full",app)
+  XCTAssertTrue(page.waitForExistence(timeout:8))
+  XCTAssertGreaterThan(page.frame.width,beside.width+200,"full screen");XCTAssertFalse(project.isHittable)
+  size.tap()
+  try await Task.sleep(for:.seconds(2))
+  XCTAssertTrue(page.waitForExistence(timeout:8))
+  XCTAssertEqual(page.frame.width,beside.width,accuracy:2,"and beside again");XCTAssertTrue(project.isHittable)
+  // Upright has no room beside: full screen, then beside again.
+  XCUIDevice.shared.orientation = .landscapeLeft
+  try await Task.sleep(for:.seconds(2))
+  capture("browser-upright",app)
+  XCTAssertTrue(page.waitForExistence(timeout:8));XCTAssertFalse(size.exists)
+  XCUIDevice.shared.orientation = .portrait
+  try await Task.sleep(for:.seconds(2))
+  XCTAssertTrue(page.waitForExistence(timeout:8))
+  XCTAssertEqual(page.frame.width,beside.width,accuracy:2,"turned back")
+  // Back puts the browser away, not the session; so do the globe and opening a session.
+  app.buttons["rail-back"].tap()
+  XCTAssertTrue(page.waitForNonExistence(timeout:5));XCTAssertTrue(reply.isHittable)
+  globe.tap();XCTAssertTrue(page.waitForExistence(timeout:10))
+  globe.tap();XCTAssertTrue(page.waitForNonExistence(timeout:5))
+  globe.tap();XCTAssertTrue(page.waitForExistence(timeout:10))
+  project.tap()
+  XCTAssertTrue(page.waitForNonExistence(timeout:5));XCTAssertTrue(reply.isHittable)
+ }
+
  /// The closed Duo: the camera covers none of the browser's buttons whichever way it's held, and
  /// typing leaves the page in view, at the field, between the bars and the keyboard.
  @MainActor func testBrowserClosedDuo() async throws {

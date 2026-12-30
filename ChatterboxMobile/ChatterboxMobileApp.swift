@@ -151,14 +151,20 @@ struct ChatterboxMobileApp: App {
 private struct AgentBrowserCoverModifier: ViewModifier {
     let hosts: MobileHosts
     let foldDivision: CGRect?
+    private var windowSize: Binding<CGSize?> { Binding(get: { hosts.windowSize }, set: { hosts.windowSize = $0 }) }
 
     func body(content: Content) -> some View {
-        content.fullScreenCover(item: Binding(
-            get: { hosts.agentBrowserPresentation },
-            set: { if $0 == nil { hosts.dismissAgentBrowser() } }
+        content
+        .background { SessionWindowSizeProbe(size: windowSize).allowsHitTesting(false) }
+        // Beside the sessions instead, it's in ChatListView (BrowserBesidePane).
+        .fullScreenCover(item: Binding(
+            get: { hosts.browserCoverPresentation },
+            set: { if $0 == nil, hosts.browserCoverPresentation != nil { hosts.dismissAgentBrowser() } }
         )) { target in
             MobileAgentBrowserView()
                 .id(target.id)
+                // The cover takes the views under it out of the window, so it measures for itself.
+                .background { SessionWindowSizeProbe(size: windowSize).allowsHitTesting(false) }
                 .environment(target.store)
                 .environment(\.foldDivision, foldDivision)
         }
