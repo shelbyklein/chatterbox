@@ -254,6 +254,34 @@ app.setActivationPolicy(.accessory)
         precondition(probes == 1, "one preflight for a mutation")
     }
     print("PASS slow reads check an address answers first: a dead one costs the quick check, not the image's minute")
+    // Downloads (PDFs, other files): away on Wi-Fi with the home addresses first, each never
+    // answering, the one that works is found in about a second.
+    do {
+        let home = (1...8).map { "home-\($0)" }
+        func pick(_ hosts: [String], alive: Set<String>, refused: Set<String> = []) async throws -> (host: String, took: Duration) {
+            let start = ContinuousClock.now
+            let host = try await CompanionRetry.firstAnswering(hosts) { host in
+                if refused.contains(host) { throw URLError(.cannotConnectToHost) }
+                if !alive.contains(host) { try await Task.sleep(for:.seconds(4)); throw URLError(.timedOut) }
+                try await Task.sleep(for:.milliseconds(host == "internet" ? 5 : 60))
+            }
+            return (host, ContinuousClock.now - start)
+        }
+        let away = try await pick(home+["internet"], alive:["internet"])
+        precondition(away.host == "internet" && away.took < .seconds(3), "\(away)")
+        let atHome = try await pick(["home-1","internet"], alive:["home-1","internet"])
+        precondition(atHome.host == "home-1", "the home network wins when both answer, even if it's slower")
+        let refused = try await pick(["home-1","home-2"], alive:["home-2"], refused:["home-1"])
+        precondition(refused.host == "home-2")
+        do { _ = try await pick(["home-1","home-2"], alive:[]); preconditionFailure("No address answers") }
+        catch { precondition((error as? URLError)?.code == .timedOut, "\(error)") }
+        let cancelled = Task { try await pick(home, alive:[]) }
+        try await Task.sleep(for:.milliseconds(200)); cancelled.cancel()
+        let start = ContinuousClock.now
+        do { _ = try await cancelled.value; preconditionFailure("Cancelled check returned an address") } catch {}
+        precondition(ContinuousClock.now - start < .seconds(1), "Cancel Download stops the checks at once")
+    }
+    print("PASS a download finds the address that answers past eight dead ones, prefers home, and cancels at once")
     do {
         let ts: (String) -> Bool = { $0.hasPrefix("100.") }
         let saved = ["10.0.0.20","100.95.61.124","Mac.local","192.168.1.40","10.0.0.156"]
