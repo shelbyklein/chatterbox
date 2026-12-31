@@ -2,6 +2,8 @@
 
 `local:` plan (`plans/reports.md`). The repository is public, so it names no real Spaces, clients or pages, and has no GitHub issue.
 
+Called **Doodles** in the app since 2026.12.30.5 (it holds any page, not only reports); the code, routes and folders keep the name reports.
+
 ## Summary
 
 Pages agents make (reports, mockups, dashboards) behave like artifacts, privately: a card in the chat, full screen on a tap, and a Reports page listing them all. The Mac keeps the versions; the phone keeps what was opened. Nothing is published or leaves the user's own devices.

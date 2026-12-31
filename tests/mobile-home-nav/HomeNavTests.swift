@@ -976,6 +976,7 @@ final class HomeNavTests: XCTestCase {
   let app=chatterboxHome()
   app.buttons["Connection"].firstMatch.tap()
   XCTAssertTrue(app.buttons["menu-reports"].waitForExistence(timeout:5)); app.buttons["menu-reports"].tap()
+  XCTAssertTrue(app.navigationBars["Doodles"].waitForExistence(timeout:5))
   func row(_ title:String)->XCUIElement {app.buttons.matching(identifier:"report-row").matching(NSPredicate(format:"label CONTAINS %@",title)).firstMatch}
   func calls() async throws -> [[String:Any]] {try await fixture("report-calls",method:"GET") as! [[String:Any]]}
   XCTAssertTrue(row("Fall Camp Results").waitForExistence(timeout:10))
@@ -1042,7 +1043,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(row("Store Photo Review").exists)
   row("Store Photo Review").swipeLeft()
   app.buttons["Remove"].firstMatch.tap()
-  let confirm=app.buttons["Remove from Reports"].firstMatch
+  let confirm=app.buttons["Remove from Doodles"].firstMatch
   XCTAssertTrue(confirm.waitForExistence(timeout:5)); capture("report-remove",app); confirm.tap()
   XCTAssertTrue(row("Store Photo Review").waitForNonExistence(timeout:8))
   let made=try await calls()
