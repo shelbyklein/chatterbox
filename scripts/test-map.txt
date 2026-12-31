@@ -193,3 +193,6 @@ ChatterboxRuntime/MainNews.swift            test-main-news.sh test-space-main.sh
 tests/main-news/                            test-main-news.sh
 Core/Chatterbox/Support/PagePacker.swift test-page-packer.sh
 Core/Chatterbox/Support/PagePacker.swift test-companion-pdf.sh
+Core/Chatterbox/Engine/ReportLibrary.swift test-reports.sh
+tests/reports/ test-reports.sh
+Core/ChatterboxMobile/MobileReports.swift test-mobile-home-nav.sh

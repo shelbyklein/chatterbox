@@ -71,6 +71,8 @@ Task { @MainActor in
         #endif
         // The MacBook's main threads are known once it has asked for news; until then, its list.
         SpaceMain.reported = { MainNewsStore.shared.reachable() ? MainNewsStore.shared.reports : nil }
+        RuntimeHooks.turnMade = { ReportLibrary.shared.turnEnded($0, since: $1) }
+        ReportLibrary.shared.fill(from: RuntimePaths.data.appendingPathComponent("Conversations"))
         RuntimeHooks.agentNews = { agent in
             let failed = MainNewsStore.shared.takeFailed(agent: agent)
             return failed.isEmpty ? nil : Prompts.newsNotDelivered(failed)

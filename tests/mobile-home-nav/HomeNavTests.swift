@@ -969,6 +969,129 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(created.first?["project"] as? String,uuid("Chatterbox"))
  }
 
+ /// Reports (plans/reports.md): by Space, searched, opened full screen with its versions, kept for
+ /// when the Mac can't be reached, pinned and removed.
+ @MainActor func testReports() async throws {
+  try await fixture("reset"); try await fixture("reports")
+  let app=chatterboxHome()
+  app.buttons["Connection"].firstMatch.tap()
+  XCTAssertTrue(app.buttons["menu-reports"].waitForExistence(timeout:5)); app.buttons["menu-reports"].tap()
+  func row(_ title:String)->XCUIElement {app.buttons.matching(identifier:"report-row").matching(NSPredicate(format:"label CONTAINS %@",title)).firstMatch}
+  func calls() async throws -> [[String:Any]] {try await fixture("report-calls",method:"GET") as! [[String:Any]]}
+  XCTAssertTrue(row("Fall Camp Results").waitForExistence(timeout:10))
+  XCTAssertTrue(app.staticTexts["USA Archery · Events"].exists)
+  XCTAssertTrue(app.staticTexts["PlayCase · Website"].exists)
+  XCTAssertLessThan(row("Fall Camp Results").frame.minY,row("Banner Options").frame.minY)
+  XCTAssertTrue(row("Fall Camp Results").label.contains("New"))
+  XCTAssertFalse(row("Banner Options").label.contains("New"),"an old page isn't news")
+  capture("reports-list",app)
+
+  row("Fall Camp Results").tap()
+  let page=app.webViews.firstMatch
+  XCTAssertTrue(page.staticTexts["Edition 2 of this report."].waitForExistence(timeout:15))
+  XCTAssertTrue(page.images["Field photo"].exists)
+  try await Task.sleep(for:.seconds(1.5))
+  capture("report-open",app)
+  page.links["Jump to standings"].firstMatch.tap()
+  try await Task.sleep(for:.seconds(1))
+  XCTAssertTrue(page.staticTexts["Everyone finished."].isHittable,"a link inside the page moves it")
+  page.swipeDown(); page.pinch(withScale:2,velocity:2)
+  capture("report-zoomed",app)
+  app.buttons["report-menu"].firstMatch.tap()
+  let first=app.buttons.matching(NSPredicate(format:"label BEGINSWITH 'Version 1'")).firstMatch
+  XCTAssertTrue(first.waitForExistence(timeout:5)); capture("report-versions",app); first.tap()
+  XCTAssertTrue(page.staticTexts["Edition 1 of this report."].waitForExistence(timeout:10))
+  XCTAssertTrue(app.staticTexts["report-note"].exists)
+  app.buttons["report-share"].firstMatch.tap()
+  let sheet=app.otherElements["ActivityListView"].firstMatch
+  XCTAssertTrue(sheet.waitForExistence(timeout:15)); capture("report-share",app)
+  let close=app.buttons["header.closeButton"].firstMatch
+  if close.exists {close.tap()} else {app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.06)).tap()}
+  XCTAssertTrue(sheet.waitForNonExistence(timeout:8))
+  app.navigationBars.buttons["Done"].firstMatch.tap()
+  XCTAssertTrue(row("Fall Camp Results").waitForExistence(timeout:5))
+  XCTAssertFalse(row("Fall Camp Results").label.contains("New"))
+  XCTAssertTrue(row("Fall Camp Results").label.contains("Saved on this device"))
+
+  // The Mac asleep: one opened before still opens, one never opened says why it can't.
+  try await fixture("reports-down")
+  row("Fall Camp Results").tap()
+  XCTAssertTrue(page.staticTexts["Edition 2 of this report."].waitForExistence(timeout:15))
+  XCTAssertTrue(app.staticTexts["report-note"].waitForExistence(timeout:20))
+  capture("report-offline",app)
+  app.navigationBars.buttons["Done"].firstMatch.tap()
+  row("Store Photo Review").tap()
+  XCTAssertTrue(app.buttons["Try Again"].waitForExistence(timeout:30))
+  try await fixture("reports-up")
+  app.buttons["Try Again"].tap()
+  XCTAssertTrue(page.staticTexts["Edition 1 of this report."].waitForExistence(timeout:15))
+  app.navigationBars.buttons["Done"].firstMatch.tap()
+
+  // Pin from the row, search, newest first, remove.
+  XCTAssertTrue(row("Banner Options").waitForExistence(timeout:5))
+  row("Banner Options").swipeRight()
+  if app.buttons["Pin"].firstMatch.waitForExistence(timeout:2) {app.buttons["Pin"].firstMatch.tap()}
+  XCTAssertTrue(app.staticTexts["Pinned"].waitForExistence(timeout:5))
+  XCTAssertLessThan(row("Banner Options").frame.minY,row("Fall Camp Results").frame.minY)
+  app.buttons["reports-order"].firstMatch.tap(); app.buttons["Newest First"].firstMatch.tap()
+  XCTAssertTrue(app.staticTexts["USA Archery · Events"].waitForNonExistence(timeout:5))
+  capture("reports-newest",app)
+  let search=app.searchFields.firstMatch
+  search.tap(); search.typeText("magnets website")
+  XCTAssertTrue(row("Fall Camp Results").waitForNonExistence(timeout:5))
+  XCTAssertTrue(row("Store Photo Review").exists)
+  row("Store Photo Review").swipeLeft()
+  app.buttons["Remove"].firstMatch.tap()
+  let confirm=app.buttons["Remove from Reports"].firstMatch
+  XCTAssertTrue(confirm.waitForExistence(timeout:5)); capture("report-remove",app); confirm.tap()
+  XCTAssertTrue(row("Store Photo Review").waitForNonExistence(timeout:8))
+  let made=try await calls()
+  XCTAssertTrue(made.contains{$0["pinned"] as? Bool==true})
+  XCTAssertTrue(made.contains{$0["removed"] as? Bool==true})
+  XCTAssertEqual(made.filter{$0["page"] as? String=="Fall Camp Results" && $0["version"] as? Int==2}.count,1,"a saved page isn't fetched again")
+ }
+
+ /// The same page in its chat: a card with the top of it, which opens all of it.
+ @MainActor func testReportCard() async throws {
+  try await fixture("reset"); try await fixture("reports")
+  let app=chatterboxHome()
+  app.buttons["chatterbox-search"].tap()
+  app.textFields["global-search-field"].typeText("PlayCase Magnets")
+  let chat=app.buttons["global-result-"+uuid("PlayCase Magnets")]
+  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let card=app.buttons["report-card"].firstMatch
+  XCTAssertTrue(card.waitForExistence(timeout:15))
+  try await Task.sleep(for:.seconds(2))
+  capture("report-card",app)
+  XCTAssertLessThan(card.frame.height,280)
+  card.tap()
+  XCTAssertTrue(app.buttons["report-menu"].waitForExistence(timeout:10))
+  XCTAssertTrue(app.webViews.staticTexts["Edition 2 of this report."].firstMatch.waitForExistence(timeout:15))
+  capture("report-from-chat",app)
+  app.navigationBars.buttons["Done"].firstMatch.tap()
+  XCTAssertTrue(card.waitForExistence(timeout:5))
+
+  // From the Reports page, Open Chat goes to the session that made it.
+  let again=chatterboxHome()
+  again.buttons["Connection"].firstMatch.tap(); again.buttons["menu-reports"].tap()
+  let row=again.buttons.matching(identifier:"report-row").matching(NSPredicate(format:"label CONTAINS 'Fall Camp'")).firstMatch
+  XCTAssertTrue(row.waitForExistence(timeout:10)); row.tap()
+  XCTAssertTrue(again.buttons["report-menu"].waitForExistence(timeout:10))
+  XCTAssertTrue(again.webViews.staticTexts["Edition 2 of this report."].firstMatch.waitForExistence(timeout:15))
+  again.buttons["report-menu"].tap(); again.buttons["Open Chat"].firstMatch.tap()
+  XCTAssertTrue(again.buttons["report-card"].firstMatch.waitForExistence(timeout:15))
+
+  // The Duo opened up: the same card and page, wide.
+  guard let hinge=XCUIDevice.shared.hinge else { return }
+  let was=hinge.angle; defer { hinge.angle=was }
+  hinge.angle=180
+  try await Task.sleep(for:.seconds(2))
+  capture("report-card-open-duo",again)
+  again.buttons["report-card"].firstMatch.tap()
+  XCTAssertTrue(again.webViews.staticTexts["Edition 2 of this report."].firstMatch.waitForExistence(timeout:15))
+  capture("report-open-duo",again)
+ }
+
  @MainActor func testBrowserTabManager() async throws {
   try await fixture("reset")
   try await fixture("browser-groups")

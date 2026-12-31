@@ -26,6 +26,20 @@ MODEL_COLORS=None
 USAGE_COLD=False;USAGE_READS=0;USAGE_REFRESHES=0
 # The UX panel tour (testUXPanelTour): fuller transcripts for Galley and SDHQ, off unless asked for.
 RICH=False
+# Reports (plans/reports.md): off until /test/reports; /test/reports-down makes the Mac refuse them.
+REPORTS=[];REPORT_CALLS=[];REPORTS_DOWN=False
+def report_page(title,version):
+ rows=''.join('<tr><td>Archer %d</td><td>%d</td></tr>'%(n,720-n*3) for n in range(1,41))
+ return ('<!doctype html><html><head><meta charset="utf-8"><style>body{font:17px -apple-system;margin:20px;color:#223}img{width:100%%;border-radius:12px}td{padding:6px 18px 6px 0}</style></head>'
+  '<body><h1>%s</h1><p>%s</p><p><a href="#standings">Jump to standings</a></p><img alt="Field photo" src="data:image/png;base64,%s"><h2>Scores</h2><table>%s</table>'
+  '<h2 id="standings">Final standings</h2><p>Everyone finished.</p></body></html>'%(title,'Edition %d of this report.'%version,base64.b64encode(PHOTO).decode(),rows)).encode()
+def reports_reset():
+ def ago(hours):return (datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=hours)).strftime('%Y-%m-%dT%H:%M:%SZ')
+ def one(name,chat,hub,space,hours,pinned=False):
+  versions=[dict(number=n+1,at=ago(h),bytes=4000) for n,h in enumerate(hours)]
+  return dict(id=cid('report-'+name).upper(),title=name,name=name.lower().replace(' ','-')+'.html',chat=cid(chat).upper(),chatTitle=chat,created=versions[0]['at'],versions=versions,pinned=pinned)|({'hub':hub} if hub else {})|({'space':space} if space else {})
+ REPORTS[:]=[one('Fall Camp Results','PlayCase Magnets','USA Archery','Events',[30,1]),one('Store Photo Review','PlayCase Magnets','PlayCase','Website',[5]),
+  one('Banner Options','Galley','USA Archery','Events',[400]),one('Loose Notes Page','Loose chat',None,None,[900])]
 # Its connection-error step: every /v1 reply held past the app's 6-second timeout.
 OFFLINE=False
 def completed(name):
@@ -238,6 +252,8 @@ NEW_SPACES={};SPACE_REQUESTS=[]
 SPACE_MAIN=False;MAINS={};MAIN_PENDING={};FRESH={};CONTINUED={};MAIN_CALLS=[]
 MAIN_PLACE={'Galley':'Product','SDHQ':'Product','Crystal concept':'Marketing','No image':'Marketing'}
 def reset():
+ global REPORTS_DOWN
+ REPORTS.clear();REPORT_CALLS.clear();REPORTS_DOWN=False
  BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
  global SPACE_MAIN
@@ -401,6 +417,8 @@ def detail(id):
   {'id':cid('magnet-proof'),'name':'Magnet proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PROOF)},
   {'id':cid('magnet-photo'),'name':'magnet-photo.png','mediaType':'image/png','isImage':True,'revision':'1'},
   {'id':cid('magnet-photo-2'),'name':'magnet-photo-2.png','mediaType':'image/png','isImage':True,'revision':'1'}],'isQueued':False})
+ if REPORTS and s['title']=='PlayCase Magnets':items.append({'id':cid('report-item'),'kind':'image','text':'Updated fall-camp-results.html','isStreaming':False,'isCommentary':False,'isPending':False,'isQueued':False,'attachments':[
+  {'id':cid('report-file'),'name':'fall-camp-results.html','mediaType':'text/html','isImage':False,'revision':'2','report':REPORTS[0]['id']}]})
  if TALL_QUESTION and s['title']=='Tracker Trapper':
   def q(qid,header,question,labels):
    return {'id':qid,'header':header,'question':question,'options':[{'label':l,'detail':'Why you might pick '+l.lower()+': a sentence long enough to wrap onto a second line.'} for l in labels],'multiSelect':False,'isSecret':False}
@@ -610,6 +628,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
    SECRETS[:]=[dict(id=cid('secret-'+name).lower(),name=name,variable=name.upper().replace(' ','_'),note='',username='',projects=[],studios=[],hasValue=True,created='2026-12-01T12:00:00Z') for name in ['Old key','Spare key','Good key']]
    return self.reply({'ok':True})
   if self.path=='/test/reset':reset();return self.reply({'ok':True})
+  if self.path=='/test/reports':reports_reset();return self.reply({'ok':True})
+  global REPORTS_DOWN
+  if self.path in ('/test/reports-down','/test/reports-up'):REPORTS_DOWN=self.path.endswith('down');return self.reply({'ok':True})
+  if self.path.startswith('/v1/reports/') and REPORTS and not REPORTS_DOWN:
+   id=self.path.split('/')[3].upper();REPORT_CALLS.append(dict(body,id=id))
+   if body.get('removed'):REPORTS[:]=[r for r in REPORTS if r['id']!=id]
+   for r in REPORTS:
+    if r['id']==id and 'pinned' in body:r['pinned']=body['pinned']
+   return self.reply({'reports':REPORTS})
   global WIDGET_NEW,WIDGET_FAIL
   if self.path=='/test/widget-new-chats':WIDGET_NEW=True;return self.reply({'ok':True})
   if self.path=='/test/widget-create-fails':WIDGET_FAIL=True;return self.reply({'ok':True})
@@ -963,6 +990,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
    SECRETS[:]=[s for s in SECRETS if s['id']!=gone];return self.reply(dict(secrets=SECRETS,projects=[],studios=[]))
   self.send_error(404)
  def do_GET(self):
+  if self.path=='/test/report-calls':return self.reply(REPORT_CALLS)
+  if self.path.startswith('/v1/reports') and REPORTS:
+   if REPORTS_DOWN:return self.reply({'error':'The Mac is asleep.'},503)
+   if self.path=='/v1/reports':return self.reply({'reports':REPORTS})
+   r=next((r for r in REPORTS if r['id']==self.path.split('/')[3].upper()),None);n=int(self.path.split('version=')[1])
+   if not r or n>len(r['versions']):return self.send_error(404)
+   REPORT_CALLS.append(dict(page=r['title'],version=n))
+   b=report_page(r['title'],n);self.send_response(200);self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
+  if '/files/'+cid('report-file') in self.path.lower():
+   b=report_page('Fall Camp Results',2);self.send_response(200);self.send_header('Content-Type','text/html');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
   if self.path=='/v1/secrets':return self.reply(dict(secrets=SECRETS,projects=[],studios=[]))
   if self.path=="/test/model-colors":return self.reply(MODEL_COLORS or {})
   if self.path=="/test/async-question":return self.reply(ASYNC)
