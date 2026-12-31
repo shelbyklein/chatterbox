@@ -10,7 +10,7 @@ Pages agents make (reports, mockups, dashboards) behave like artifacts, privatel
 
 A page fetched by the phone used to arrive alone, without the pictures, styles, fonts and scripts next to it. `PagePacker` folds them in as it's sent (pictures resized; 15 MB a file, 30 MB a page).
 
-## Step 2: Reports (Chatterbox Dev first)
+## Step 2: Reports (shipped December 30, 2026.12.30.4)
 
 **On the Mac**, `ReportLibrary` (`Application Support/Chatterbox/Reports`):
 
