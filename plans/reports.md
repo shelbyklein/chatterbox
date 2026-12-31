@@ -33,7 +33,7 @@ A page fetched by the phone used to arrive alone, without the pictures, styles, 
 
 - A page that loads data from a server it needs running shows only what's in the file.
 - Pages written on a Mac without this version open as before, without versions.
-- The Mac app has no Reports page yet.
+- The Mac app has no Doodles page yet: planned in `plans/doodles-mac.md`.
 
 ## Checks
 
