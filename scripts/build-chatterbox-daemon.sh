@@ -12,7 +12,7 @@ printf '%s\n' \
  Chatterbox/Engine/CompanionServer.swift Chatterbox/Engine/BrowserHousekeeping.swift Chatterbox/Engine/ConnectorServer.swift Chatterbox/Engine/ConnectorTools.swift Chatterbox/Engine/ProjectIssues.swift Chatterbox/Engine/CompanionDocuments.swift \
  Chatterbox/Engine/CompanionMutationLedger.swift Chatterbox/Engine/NextSteps.swift \
  Chatterbox/Engine/MobilePush.swift Chatterbox/Engine/Pins.swift \
- Chatterbox/Support/HTTPFileTransfer.swift Shared/CompanionRetry.swift Shared/PlaceSuggestion.swift >> "$manifest"
+ Chatterbox/Support/HTTPFileTransfer.swift Chatterbox/Support/PagePacker.swift Shared/CompanionRetry.swift Shared/PlaceSuggestion.swift >> "$manifest"
 find -L ChatterboxDaemon -name '*.swift' | sort >> "$manifest"
 check_source_list "$manifest"
 

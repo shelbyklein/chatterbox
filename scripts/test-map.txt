@@ -191,3 +191,5 @@ ChatterboxDaemon/RuntimeServer.swift        test-main-news.sh
 Core/ChatterboxRuntime/MainNews.swift       test-main-news.sh test-space-main.sh
 ChatterboxRuntime/MainNews.swift            test-main-news.sh test-space-main.sh
 tests/main-news/                            test-main-news.sh
+Core/Chatterbox/Support/PagePacker.swift test-page-packer.sh
+Core/Chatterbox/Support/PagePacker.swift test-companion-pdf.sh

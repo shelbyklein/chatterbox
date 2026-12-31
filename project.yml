@@ -436,6 +436,7 @@ targets:
     - path: Core/Chatterbox/Engine/MobilePush.swift
     - path: Core/Chatterbox/Engine/Pins.swift
     - path: Core/Chatterbox/Support/HTTPFileTransfer.swift
+    - path: Core/Chatterbox/Support/PagePacker.swift
     - path: Core/Shared/CompanionAPI.swift
     - path: Core/Shared/CompanionRetry.swift
     - path: Core/Shared/RelayPairing.swift
