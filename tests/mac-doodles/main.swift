@@ -186,7 +186,11 @@ final class Peer: @unchecked Sendable {
     let big = Data("<title>Big</title>".utf8) + Data(repeating: 65, count: 30_000_000), id = pinned.uuidString, bigFile = theirs.appendingPathComponent("Reports/\(id)/1.html")
     let version = Companion.Report.Version(number: 1, at: Date(timeIntervalSince1970: 1), bytes: big.count)
     try big.write(to: bigFile)
+    var updates = 0, slowest = 0.0, sending = true
+    let threads = Task { while sending { let asked = Date(); _ = try await link.ask("list", ["summaryOnly": true]); updates += 1; slowest = max(slowest, Date().timeIntervalSince(asked)) } }
     let started = Date(), arrived = try await doodles.page(find(pinned), version), took = Date().timeIntervalSince(started)
+    sending = false; try await threads.value
+    try check(updates >= 5 && slowest < 0.5, "thread updates keep coming on the same connection while it does (\(updates), the slowest \(Int(slowest * 1000)) ms)")
     try check(try Data(contentsOf: arrived) == big, "a 30 MB page arrives whole (\(String(format: "%.1f", took)) s)")
     let sections = Doodles.sections(doodles.entries, bySpace: true)
     try check(sections.map(\.title) == ["Pinned", "Other Chats"] && sections[0].entries.count == 3, "pinned come first")
@@ -353,6 +357,14 @@ struct ReportIndex {
     try await until("the game opens again") { await js("document.title") as? String == "Tiny Arena" }
     let fresh = await js("localStorage.getItem('best')")
     try check(!(fresh is String), "and nothing is kept between openings")
+    // Web links go to the browser; a page can't leave on its own.
+    var outside: [String] = []; Doodles.openLink = { outside.append($0.absoluteString) }
+    doodles.open = .init(id: entry(numbers).id)
+    try await until("the page with a link opens") { await js("document.title") as? String == "Monthly Numbers" }
+    _ = await js("document.querySelector('a').click()"); try await Task.sleep(for: .milliseconds(300))
+    _ = await js("location.href = 'https://example.com/elsewhere'"); try await Task.sleep(for: .milliseconds(300))
+    let still = await js("document.title") as? String
+    try check(outside == ["https://example.com/orders"] && still == "Monthly Numbers", "a clicked web link opens in the browser, and the page stays")
     // From the other Mac, with it away.
     mode = "away"; await doodles.refresh()
     doodles.open = .init(id: entry(numbers).id)
