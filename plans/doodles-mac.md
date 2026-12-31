@@ -1,6 +1,6 @@
 # Doodles on the Mac
 
-`local:` plan (`plans/doodles-mac.md`), following `plans/reports.md`. The repository is public, so it names no real Spaces, pages or clients, and has no GitHub issue. **Status: planned December 30, not started.**
+`local:` plan (`plans/doodles-mac.md`), following `plans/reports.md`. The repository is public, so it names no real Spaces, pages or clients, and has no GitHub issue. **Status: shipped December 30 as 2026.12.30.6.**
 
 ## Summary
 
@@ -68,8 +68,8 @@ Not in this plan: better names for pages without a title (it would help the phon
 - [x] **T4 One open:** versions, Share, ••• menu, floating chat, following new versions. *Accept:* a reply that changes the page moves it to the new version; web links leave the page alone.
 - [x] **T5 The other Mac,** both directions, with saved copies. *Accept:* the Studio lists and opens the MacBook's; with the MacBook asleep, an opened one still opens; everything else `ThreadReturn` refuses today is still refused; thread updates keep arriving while a large page is sent.
 - [x] **T6 Open in Doodles** from a reply's preview.
-- [ ] **T7 Chatterbox Dev on both Macs,** with the sample doodles there plus a game and a larger page. **Gate: Shelby tries it.** Installed December 30: each Mac lists the other's, and a pinned page came across whole each way (1 MB and 4 MB).
-- [ ] **T8 Ship** to both Macs with a changelog line; the phone gets the same version number. **Gate: Shelby says ship.**
+- [x] **T7 Chatterbox Dev on both Macs,** with the sample doodles there plus a game and a larger page. **Gate: Shelby tries it.** Installed December 30: each Mac lists the other's, and a pinned page came across whole each way (1 MB and 4 MB).
+- [x] **T8 Ship** to both Macs with a changelog line; the phone gets the same version number. **Gate: Shelby says ship.** Shipped as 2026.12.30.6 on December 30.
 
 Order: T1 and T2, then T3 to T6, T7, T8. T1 to T4 work on one Mac alone, so they could go to Dev first if the look needs a round of changes.
 
