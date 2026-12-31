@@ -43,6 +43,10 @@ private actor Pilot: StudioTransport {
         agentCalls.append(body)
         return .object(["ok": .bool(true), "action": body["action"] ?? .null])
     }
+    func doodles(_ body: JSON) async throws -> JSON {
+        if mode == .offline { throw StudioLinkError.disconnected }
+        return .object(["reports": .array([]), "asked": body["action"] ?? .null])
+    }
 }
 
 @main struct StudioCheck {
@@ -207,6 +211,8 @@ private actor Pilot: StudioTransport {
         let agentsReply = try await agentClient.agents(.object(["action": .string("get")]))
         check(agentsReply["ok"]?.bool == true && agentsReply["action"]?.string == "get",
               "StudioClient.agents routes Agents RPCs over StudioTransport")
+        let doodles = try await agentClient.doodles(["action": "list"])
+        check(doodles["asked"]?.string == "list" && !agentClient.active, "the other Mac's doodles come over the same connection, without opening it")
         await link.change(.offline)
         do {
             _ = try await agentClient.agents(.object(["action": .string("get")]))

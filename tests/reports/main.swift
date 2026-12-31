@@ -84,6 +84,32 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     try check(library.reports.map(\.id) == [id], "and it doesn't come back")
     let unknown = try change(.init(pinned: true), UUID()); try check(unknown.status == 404, "an unknown report")
 
+    // The Mac windows' own request.
+    var told = 0; library.onChange = { told += 1 }
+    func ask(_ body: JSON, paths: Bool = true) throws -> JSON { try ReportLibrary.answer(body, model: model, paths: paths) }
+    let mac = try ask(["action": "list"]), away = try ask(["action": "list"], paths: false)
+    try check(mac["paths"]?[id.uuidString]?.string == report && away["paths"] == nil && mac["reports"] == away["reports"] && away["reports"]?.array?.first?["space"]?.string == "Website",
+              "a window on this Mac also gets where each file is")
+    let big = "<title>Big</title>" + String(repeating: "0123456789abcdef", count: 160_000); _ = try write("big.html", big); await turn([wrote(work.path + "/big.html")])
+    let bigID = library.reports.first { $0.title == "Big" }!.id
+    var whole = Data(), pieces = 0
+    while true {
+        let piece = try ask(["action": "page", "id": .string(bigID.uuidString), "version": 1, "offset": .number(Double(whole.count))])
+        whole.append(Data(base64Encoded: piece["data"]!.string!)!); pieces += 1
+        if whole.count >= piece["size"]!.int! { break }
+    }
+    try check(whole == (try Data(contentsOf: library.page(bigID)!)) && pieces == 3 && told == 1, "a large page comes whole in 1 MB pieces, and its arrival was announced")
+    let past = try ask(["action": "page", "id": .string(bigID.uuidString), "offset": 99_000_000])
+    try check(past["data"]?.string == "", "nothing past the end")
+    for bad: JSON in [["action": "page", "id": "../index.json"], ["action": "page", "id": .string(UUID().uuidString)], ["action": "page", "id": .string(bigID.uuidString), "version": 7],
+                      ["action": "change", "id": .string(UUID().uuidString), "pinned": true], ["action": "path"], [:]] {
+        let answer = try? ask(bad)
+        try check(answer == nil, "refused: \(bad)")
+    }
+    let after = try ask(["action": "change", "id": .string(bigID.uuidString), "removed": true])
+    try check(after["reports"]?.array?.count == 1 && library.page(bigID) == nil && told == 2, "removed from the window")
+    library.onChange = nil
+
     // Ten versions, and another start.
     for n in 3...13 { _ = try write("q4.html", "<title>Q4 Final</title>\(n)"); await turn([wrote(report)]) }
     try check(library.reports[0].versions.map(\.number) == Array(4...13) && library.page(id, version: 3) == nil, "the newest ten are kept")
@@ -94,10 +120,10 @@ func check(_ ok: @autoclosure () throws -> Bool, _ text: String) throws {
     chat.onChange?(chat); try runtime.flush()
     let before = root.appendingPathComponent("before"), old = ReportLibrary(root: before)
     old.fill(from: root.appendingPathComponent("Conversations")); await old.work?.value
-    try check(Set(old.reports.map(\.title)) == ["Q4 Final", "Loose again"] && old.reports.allSatisfy { $0.versions.count == 1 && $0.chat == chat.id }, "earlier chats' pages, as they are now: \(old.reports.map(\.title))")
+    try check(Set(old.reports.map(\.title)) == ["Q4 Final", "Loose again", "Big"] && old.reports.allSatisfy { $0.versions.count == 1 && $0.chat == chat.id }, "earlier chats' pages, as they are now: \(old.reports.map(\.title))")
     _ = old.set(old.reports.first { $0.title == "Loose again" }!.id, removed: true)
     let twice = ReportLibrary(root: before); twice.fill(from: root.appendingPathComponent("Conversations")); await twice.work?.value
-    try check(twice.reports.count == 1, "looked for only once")
+    try check(twice.reports.count == 2, "looked for only once")
     try Data("not json".utf8).write(to: before.appendingPathComponent("Reports/index.json"))
     let broken = ReportLibrary(root: before)
     let aside = try fm.contentsOfDirectory(atPath: before.appendingPathComponent("Reports").path).contains { $0.hasPrefix("index.unreadable") }

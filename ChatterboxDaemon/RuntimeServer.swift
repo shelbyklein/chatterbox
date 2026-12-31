@@ -258,6 +258,10 @@ import CoreFoundation
                 let action = try r.body.decode(BrowserLibrary.Request.self)
                 let resultState = try await BrowserHousekeeping.shared.perform(action) { self.runtime.sessions }
                 result = try .value(resultState)
+            case "doodles":
+                // This Mac's window, or the other Mac's over the link. Never an agent.
+                guard role == "ui" || role == "agents-ui" else { throw RuntimeFailure("permission_denied") }
+                result = try ReportLibrary.answer(r.body, model: DaemonContext(runtime), paths: role == "ui")
             case "list":
                 let working=r.body["workingOnly"]?.bool == true
                 let listed:JSON=r.body["summaryOnly"]?.bool == true ? try runtime.navigationList(workingOnly:working) : try .value(runtime.snapshots(workingOnly:working))

@@ -144,7 +144,7 @@ enum ThreadReturn {
             while let end = buffer.firstIndex(of: 10) {
                 let request = try decoder.decode(RuntimeRequest.self, from: buffer.prefix(upTo: end))
                 buffer.removeSubrange(...end)
-                f.threadLinkStatus("Received " + (["list", "get", "send", "hello", "health", "studio.newChat"].contains(request.operation) ? request.operation : "unknown operation"), component:"service")
+                f.threadLinkStatus("Received " + (["list", "get", "send", "hello", "health", "studio.newChat", "doodles"].contains(request.operation) ? request.operation : "unknown operation"), component:"service")
                 let reply: RuntimeReply
                 do { reply = RuntimeReply(id: request.id, result: try await respond(request, runtime: runtime)) }
                 catch { reply = RuntimeReply(id: request.id, error: "unavailable") }
@@ -190,6 +190,8 @@ enum ThreadReturn {
         case "get":
             let limit = r.body["summaryOnly"]?.bool == true ? 0 : min(500, max(40, r.body["limit"]?.int ?? 100))
             return try project(active(), runtime: runtime, limit: limit)
+        case "doodles":
+            return try ReportLibrary.answer(r.body, model: DaemonContext(runtime), paths: false)
         case "send", "studio.newChat":
             let fingerprint = SHA256.hash(data:try r.body.encoded()).map { String(format:"%02x",$0) }.joined()
             return try runtime.execute(id:r.id, operation:"threadLink." + r.operation, fingerprint:fingerprint) {

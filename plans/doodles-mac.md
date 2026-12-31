@@ -62,12 +62,12 @@ Not in this plan: better names for pages without a title (it would help the phon
 
 ## Tasks
 
-- [ ] **T1 Pictures first.** Prove that pages can be drawn without being on screen, including a game and a page with large photos. *Accept:* 30 real pages drawn one at a time, the window stays responsive, and nothing keeps running afterwards. If it doesn't hold up, cards use the page's first picture or the squiggle.
-- [ ] **T2 The service.** List, page in pieces, change, and a notice when the list changes. *Accept:* only the signed window is answered; a 30 MB page arrives whole; pins made on the phone show in the window.
-- [ ] **T3 The page:** cards, sections, search, order, pin, remove, toolbar button and ⌘5. *Accept:* matches the target in light and dark, in a narrow window, and with none, one and 200 doodles.
-- [ ] **T4 One open:** versions, Share, ••• menu, floating chat, following new versions. *Accept:* a reply that changes the page moves it to the new version; web links leave the page alone.
-- [ ] **T5 The other Mac,** both directions, with saved copies. *Accept:* the Studio lists and opens the MacBook's; with the MacBook asleep, an opened one still opens; everything else `ThreadReturn` refuses today is still refused; thread updates keep arriving while a large page is sent.
-- [ ] **T6 Open in Doodles** from a reply's preview.
+- [x] **T1 Pictures first.** Prove that pages can be drawn without being on screen, including a game and a page with large photos. *Accept:* 30 real pages drawn one at a time, the window stays responsive, and nothing keeps running afterwards. If it doesn't hold up, cards use the page's first picture or the squiggle.
+- [x] **T2 The service.** List, page in pieces, change, and a notice when the list changes. *Accept:* only the signed window is answered; a 30 MB page arrives whole; pins made on the phone show in the window.
+- [x] **T3 The page:** cards, sections, search, order, pin, remove, toolbar button and ⌘5. *Accept:* matches the target in light and dark, in a narrow window, and with none, one and 200 doodles.
+- [x] **T4 One open:** versions, Share, ••• menu, floating chat, following new versions. *Accept:* a reply that changes the page moves it to the new version; web links leave the page alone.
+- [x] **T5 The other Mac,** both directions, with saved copies. *Accept:* the Studio lists and opens the MacBook's; with the MacBook asleep, an opened one still opens; everything else `ThreadReturn` refuses today is still refused; thread updates keep arriving while a large page is sent.
+- [x] **T6 Open in Doodles** from a reply's preview.
 - [ ] **T7 Chatterbox Dev on both Macs,** with the sample doodles there plus a game and a larger page. **Gate: Shelby tries it.**
 - [ ] **T8 Ship** to both Macs with a changelog line; the phone gets the same version number. **Gate: Shelby says ship.**
 

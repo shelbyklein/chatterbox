@@ -1,0 +1,8 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Monthly Numbers</title><style>
+body{margin:0;padding:44px 56px;font:17px/1.5 -apple-system,sans-serif;color:#1d1d1f;background:#fff}h1{margin:0 0 4px;font-size:36px}p{color:#555;max-width:640px}
+.c{display:flex;gap:22px;align-items:flex-end;height:300px;margin:34px 0 10px;border-bottom:2px solid #e3e3e8}.c i{flex:1;background:#34b27b;border-radius:8px 8px 0 0}.l{display:flex;gap:22px;color:#777}.l b{flex:1;text-align:center;font-weight:500}
+table{border-collapse:collapse;margin-top:34px}td,th{padding:8px 34px 8px 0;text-align:left;border-bottom:1px solid #eee}</style></head><body>
+<h1>Monthly Numbers</h1><p>Orders grew for the third month in a row. November was the best yet.</p><div class="c" id="c"></div><div class="l" id="l"></div>
+<table id="t"><tr><th>Month</th><th>Orders</th><th>Change</th></tr></table><p><a href="https://example.com/orders">Where these come from</a></p><script>
+const d=[['Jul',412],['Aug',655],['Sep',498],['Oct',858],['Nov',731]];d.forEach(([m,n],i)=>{const b=document.createElement('i');b.style.height=n/9+'%';c.append(b);const s=document.createElement('b');s.textContent=m;l.append(s);
+const r=t.insertRow();[m,n,i?(n>d[i-1][1]?'Up ':'Down ')+Math.abs(Math.round((n/d[i-1][1]-1)*100))+'%':''].forEach(x=>r.insertCell().textContent=x)})</script></body></html>

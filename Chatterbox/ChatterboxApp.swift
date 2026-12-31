@@ -100,6 +100,8 @@ struct ChatterboxApp: App {
                     .keyboardShortcut("3")
                     Button("Agents") { model.showView(.agents) }
                     .keyboardShortcut("4")
+                    Button("Doodles") { model.showingDoodles.toggle() }
+                        .keyboardShortcut("5")
                     if let chatterbox = model.chatterboxProject {
                         Divider()
                         Button("Chatterbox") { model.openInCurrentSidebar(chatterbox) }

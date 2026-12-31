@@ -195,4 +195,8 @@ Core/Chatterbox/Support/PagePacker.swift test-page-packer.sh
 Core/Chatterbox/Support/PagePacker.swift test-companion-pdf.sh
 Core/Chatterbox/Engine/ReportLibrary.swift test-reports.sh
 tests/reports/ test-reports.sh
+Core/Chatterbox/Engine/ReportLibrary.swift test-mac-doodles.sh
+Core/Chatterbox/Engine/Doodles.swift test-mac-doodles.sh
+Core/Chatterbox/Views/DoodlesView.swift test-mac-doodles.sh
+tests/mac-doodles/ test-mac-doodles.sh
 Core/ChatterboxMobile/MobileReports.swift test-mobile-home-nav.sh

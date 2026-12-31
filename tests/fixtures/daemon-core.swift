@@ -38,6 +38,10 @@ func check(_ condition: @autoclosure () -> Bool, _ message:String) throws {
             let blocked = try? ThreadReturn.respond(.init(operation:op,body:["chatID":.string(id.uuidString)]),runtime:r)
             try check(blocked == nil, "thread return rejects " + op)
         }
+        let doodles = try ThreadReturn.respond(.init(operation:"doodles",body:["action":"list"]),runtime:r)
+        try check(doodles["reports"]?.array?.isEmpty == true && doodles["paths"] == nil, "the Studio can ask for this Mac's doodles, without their paths")
+        let noPage = try? ThreadReturn.respond(.init(operation:"doodles",body:["action":"page","id":"/etc/passwd"]),runtime:r)
+        try check(noPage == nil, "but not for a file")
         let shortcut = try? ThreadReturn.respond(.init(operation:"send",body:["chatID":.string(id.uuidString),"text":"!not-a-message"]),runtime:r)
         try check(shortcut == nil && chat.items.isEmpty && chat.draft == "private local draft", "shell shortcut refused and draft preserved")
         let detail = try ThreadReturn.respond(.init(operation:"get",body:["chatID":.string(id.uuidString)]),runtime:r)

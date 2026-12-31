@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tiny Arena</title><style>
+html,body{margin:0;height:100%;background:#1b1f3b;color:#fff;font:15px -apple-system,sans-serif;overflow:hidden}canvas{display:block}
+#s{position:fixed;left:22px;top:18px;font-weight:600}#h{position:fixed;right:22px;top:18px;opacity:.65}</style></head><body>
+<div id="s"></div><div id="h">Move the mouse, or use the arrow keys. Catch green and yellow, dodge red.</div><canvas id="c"></canvas><script>
+const c=document.getElementById('c'),g=c.getContext('2d'),S=document.getElementById('s');let W,H;function fit(){W=c.width=innerWidth;H=c.height=innerHeight}fit();addEventListener('resize',fit);
+let best=0;try{best=+localStorage.getItem('best')||0}catch(e){document.title='Tiny Arena (no storage)'}
+let me={x:W*.3,y:H-90},score=0,flash=0,keys={},n=0;const colors=['#ffd166','#06d6a0','#ef476f'];
+const drop=()=>({x:Math.random()*W,y:Math.random()*H*.7,v:1+Math.random()*2.2,k:n++%3});let items=Array.from({length:14},drop);
+addEventListener('mousemove',e=>me.x=e.clientX);addEventListener('keydown',e=>keys[e.key]=1);addEventListener('keyup',e=>keys[e.key]=0);
+function tick(){if(keys.ArrowLeft)me.x-=9;if(keys.ArrowRight)me.x+=9;me.x=Math.max(20,Math.min(W-20,me.x));me.y=H-90;
+g.fillStyle=flash>0?'#3b1f33':'#1b1f3b';flash--;g.fillRect(0,0,W,H);g.fillStyle='#3a4173';g.fillRect(0,H-60,W,60);
+for(const i of items){i.y+=i.v;if(i.y>H-60)Object.assign(i,drop(),{y:-20});if(Math.abs(i.x-me.x)<34&&Math.abs(i.y-me.y)<34){if(i.k==2){score=0;flash=12}else score++;Object.assign(i,drop(),{y:-20});if(score>best){best=score;try{localStorage.setItem('best',best)}catch(e){}}}
+g.fillStyle=colors[i.k];g.beginPath();g.roundRect(i.x-14,i.y-14,28,28,8);g.fill()}
+g.fillStyle='#7aa7ff';g.beginPath();g.roundRect(me.x-24,me.y-24,48,48,14);g.fill();g.fillStyle='#1b1f3b';g.fillRect(me.x-11,me.y-8,6,10);g.fillRect(me.x+5,me.y-8,6,10);
+S.textContent='Score '+score+'   Best '+best;requestAnimationFrame(tick)}tick()</script></body></html>
