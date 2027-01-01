@@ -235,6 +235,8 @@ BROWSER_LIVE=[];BROWSER_VIEW=[390,700];BROWSER_FRAME=0
 BROWSER_GROUPS = []
 # Links to tabs in 'Loose chat' (testBrowserLinksOpenTheirTabs): every browser request in order, and its buttons.
 BROWSER_LINKS=[];BROWSER_CALLS=[]
+# Chats deleted on the Mac (/test/gone/<id>).
+GONE=set()
 def browser_links(restarted):
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_GROUPS
  browser_groups();u='https://example.test/'
@@ -267,7 +269,7 @@ MAIN_PLACE={'Galley':'Product','SDHQ':'Product','Crystal concept':'Marketing','N
 def reset():
  global REPORTS_DOWN
  REPORTS.clear();REPORT_CALLS.clear();REPORTS_DOWN=False
- BROWSER_LINKS.clear();BROWSER_CALLS.clear();BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
+ GONE.clear();BROWSER_LINKS.clear();BROWSER_CALLS.clear();BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
  global SPACE_MAIN
  SPACE_MAIN=False;MAINS.clear();MAIN_PENDING.clear();FRESH.clear();CONTINUED.clear();MAIN_CALLS.clear()
@@ -755,6 +757,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    subprocess.run(['xcrun','simctl','ui',sim,'appearance',body.get('value','dark')],check=True)
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
+  if self.path.startswith('/test/gone/'):GONE.add(self.path.split('/')[3].lower());return self.reply({'ok':True})
   if self.path in ('/test/browser-links','/test/browser-links-restarted'):browser_links(self.path.endswith('restarted'));return self.reply({'ok':True})
   if self.path=='/test/browser-groups':browser_groups();return self.reply({'ok':True})
   if self.path.startswith('/test/seen-on-mac/'):
@@ -1170,6 +1173,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/v1/displays':return self.reply([{'x':0,'y':0,'width':900,'height':584.5},{'x':900,'y':0,'width':756,'height':491}])
   if self.path.startswith('/v1/chats/'):
    id=self.path.split('/')[3].split('?')[0]
+   if id.lower() in GONE:return self.reply({'error':'That session is gone.'},404)
    return self.reply({'unchanged':True,'revision':1} if '?since=1' in self.path else detail(id))
   self.send_error(404)
 # The port: CHATTERBOX_TEST_PORT, or 0 for a free one (start_test_server, test-hygiene.sh);

@@ -26,6 +26,19 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chat-title"].firstMatch.waitForExistence(timeout:8))
   return app
  }
+ /// Leaves the app for another one. Home does nothing on the simulated Duo: the app stays in front.
+ @MainActor private func leave(_ app:XCUIApplication,seconds:Double=2) async throws {
+  XCUIApplication(bundleIdentifier:"com.apple.Preferences").activate()
+  let end=Date().addingTimeInterval(8)
+  while app.state == .runningForeground, Date()<end {try await Task.sleep(for:.milliseconds(200))}
+  XCTAssertNotEqual(app.state,.runningForeground,"the app is in the background")
+  try await Task.sleep(for:.seconds(seconds))
+ }
+ /// Back from a chat: the bar's own button (at the closed Duo's side), or the open Duo's.
+ @MainActor private func goBack(_ app:XCUIApplication) {
+  let own=app.buttons["BackButton"].firstMatch, rail=app.buttons["rail-back"].firstMatch
+  (own.exists ? own : rail.exists ? rail : app.navigationBars.buttons.element(boundBy:0)).tap()
+ }
  @MainActor private func launchSpaceHub(_ spaces: String = "hub-spaces") async throws -> XCUIApplication {
   try await fixture("reset")
   try await fixture(spaces)
@@ -81,7 +94,7 @@ final class HomeNavTests: XCTestCase {
  @MainActor private func toHub(_ app: XCUIApplication) {
   if app.buttons["hubs-index"].exists && app.buttons["hubs-index"].isHittable { return }
   let back = app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
-  back.tap()
+  goBack(app)
   XCTAssertTrue(app.buttons["hubs-index"].waitForExistence(timeout:6))
  }
 
@@ -1148,7 +1161,7 @@ final class HomeNavTests: XCTestCase {
   try await fixture("reset")
   let app=openChatLikeAPhone("Loose chat"), title=app.buttons["chat-title"].firstMatch
   func away(_ seconds:Double) async throws {
-   XCUIDevice.shared.press(.home); try await Task.sleep(for:.seconds(seconds)); app.activate()
+   try await leave(app,seconds:seconds); app.activate()
    try await Task.sleep(for:.seconds(2))
   }
   try await away(2); XCTAssertTrue(title.exists && title.isHittable,"a moment away")
@@ -1158,6 +1171,88 @@ final class HomeNavTests: XCTestCase {
   let close=app.buttons["Close Agent Browser"].firstMatch; XCTAssertTrue(close.waitForExistence(timeout:8))
   try await away(2); XCTAssertTrue(close.waitForExistence(timeout:8)); close.tap()
   XCTAssertTrue(title.waitForExistence(timeout:5),"with the browser open")
+ }
+
+ /// iOS closes the app while it's away: the next launch is back in the chat that was open, from the
+ /// same tab, once. Back to the list before leaving, and it stays the list; a deleted chat isn't an error.
+ @MainActor func testReopensTheChatAfterBeingClosed() async throws {
+  try await fixture("reset")
+  let app=openChatLikeAPhone("Loose chat"), title=app.buttons["chat-title"].firstMatch
+  func closedWhileAway() async throws {
+   try await leave(app); app.terminate(); app.launch()
+  }
+  try await closedWhileAway()
+  XCTAssertTrue(title.waitForExistence(timeout:12),"back in the chat")
+  XCTAssertTrue(app.buttons["Ship to the real app"].firstMatch.waitForExistence(timeout:8),"the one that was open")
+  capture("reopened-chat",app)
+  // Closed on screen (a crash): starts on the list.
+  app.terminate(); app.launch()
+  let row=app.buttons["chat-"+uuid("Loose chat")].firstMatch
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15))
+  try await Task.sleep(for:.seconds(2)); XCTAssertFalse(title.exists,"used once")
+  for _ in 0..<4 where !row.waitForExistence(timeout:3) || !row.isHittable {app.swipeUp()}
+  row.tap(); XCTAssertTrue(title.waitForExistence(timeout:8))
+  // Deleted on the Mac while away.
+  try await leave(app); app.terminate()
+  try await fixture("gone/"+uuid("Loose chat")); app.launch()
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); try await Task.sleep(for:.seconds(3))
+  XCTAssertFalse(title.exists,"a deleted chat leaves the list")
+  try await fixture("reset")
+  // Left for another tab and back: that chat isn't open any more.
+  app.terminate(); app.launch()
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15))
+  for _ in 0..<4 where !row.waitForExistence(timeout:3) || !row.isHittable {app.swipeUp()}
+  row.tap(); XCTAssertTrue(title.waitForExistence(timeout:8))
+  goBack(app); XCTAssertTrue(title.waitForNonExistence(timeout:5))
+  tab("Hubs",app).tap(); tab("Chats",app).tap()
+  // Nothing open: nothing opens.
+  try await closedWhileAway()
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); try await Task.sleep(for:.seconds(2)); XCTAssertFalse(title.exists,"only the list")
+ }
+
+ /// A tapped alert's chat opens, not the one that was open when iOS closed the app.
+ @MainActor func testAlertWinsOverTheReopenedChat() async throws {
+  try await fixture("reset")
+  let app=openChatLikeAPhone("Loose chat")
+  try await leave(app); app.terminate()
+  app.launchEnvironment["CHATTERBOX_TEST_PUSH_CHAT"]=uuid("Galley"); app.launch()
+  let reply=app.staticTexts["Hi! This is Galley."]
+  XCTAssertTrue(reply.waitForExistence(timeout:15),"the alert's chat")
+  try await Task.sleep(for:.seconds(3)); XCTAssertTrue(reply.exists && reply.isHittable,"and it stays")
+ }
+
+ /// The open Duo: the chat comes back beside its list, or under the shelf held upright.
+ @MainActor func testReopensTheChatOnTheOpenDuo() async throws {
+  guard let hinge=XCUIDevice.shared.hinge else { throw XCTSkip("needs an iPhone Duo") }
+  let was=hinge.angle
+  hinge.angle=180
+  defer { XCUIDevice.shared.orientation = .portrait; hinge.angle=was }
+  try await fixture("reset")
+  let app=openChatLikeAPhone("Loose chat"), reply=app.staticTexts["Hi! This is Loose chat."]
+  XCTAssertTrue(reply.waitForExistence(timeout:10))
+  try await leave(app); app.terminate(); app.launch()
+  XCTAssertTrue(reply.waitForExistence(timeout:12)); XCTAssertTrue(reply.isHittable,"nothing over it")
+  capture("reopened-open-duo",app)
+  // Folded meanwhile: it comes back on the closed screen too.
+  try await leave(app); app.terminate(); hinge.angle=0; try await Task.sleep(for:.seconds(2)); app.launch()
+  XCTAssertTrue(app.buttons["chat-title"].firstMatch.waitForExistence(timeout:12),"closed since")
+ }
+
+ /// A Space's chat comes back with its Space behind it.
+ @MainActor func testReopensASpacesChat() async throws {
+  let app=try await launchSpaceHub()
+  app.buttons["hub-space-playcase.gg"].tap(); app.buttons["hub-spaces-disclosure"].tap()
+  XCTAssertTrue(app.buttons["space-guide"].waitForExistence(timeout:5))
+  let chat=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH 'chat-' AND NOT identifier BEGINSWITH 'chat-title'")).firstMatch
+  for _ in 0..<4 where !chat.waitForExistence(timeout:3) || !chat.isHittable {app.swipeUp()}
+  chat.tap()
+  let title=app.buttons["chat-title"].firstMatch
+  XCTAssertTrue(title.waitForExistence(timeout:8)); let name=title.value as? String
+  try await leave(app); app.terminate(); app.launch()
+  XCTAssertTrue(title.waitForExistence(timeout:12)); XCTAssertEqual(title.value as? String,name)
+  goBack(app)
+  XCTAssertTrue(app.buttons["space-guide"].waitForExistence(timeout:8),"back is its Space")
+  capture("reopened-space",app)
  }
 
  /// Buttons under a reply go to the tab each one names, as it was left; a closed one's page opens in
@@ -1198,7 +1293,7 @@ final class HomeNavTests: XCTestCase {
   capture("browser-link-tab",app)
   // Away and back: still that tab, still not reloaded.
   let seen=log.count
-  XCUIDevice.shared.press(.home); try await Task.sleep(for:.seconds(2)); app.activate()
+  try await leave(app); app.activate()
   XCTAssertTrue(close.waitForExistence(timeout:10)); try await Task.sleep(for:.seconds(1))
   log=Array(try await calls().dropFirst(seen))
   XCTAssertTrue(log.filter{$0["path"] as? String=="viewport"}.allSatisfy{$0["reloadIfModeChanged"] as? Bool==false},"back in the app: not reloaded")
@@ -3156,7 +3251,7 @@ final class HomeNavTests: XCTestCase {
   working.tap()
   XCTAssertTrue(field("messageComposer",app).waitForExistence(timeout:10))
   let back=app.buttons["BackButton"].exists ? app.buttons["BackButton"] : app.navigationBars.buttons.element(boundBy:0)
-  back.tap(); XCTAssertTrue(working.waitForExistence(timeout:10))
+  goBack(app); XCTAssertTrue(working.waitForExistence(timeout:10))
   swipe(working,full:false,left:true)
   let dismiss=app.buttons["Dismiss"]
   XCTAssertTrue(dismiss.waitForExistence(timeout:5)); dismiss.tap()
