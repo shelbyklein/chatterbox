@@ -1129,6 +1129,84 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:4))
  }
 
+ /// Buttons under a reply go to the tab each one names, as it was left; a closed one's page opens in
+ /// a tab of its own; coming back to the app stays there; after a restart the chat's tabs come back first.
+ @MainActor func testBrowserLinksOpenTheirTabs() async throws {
+  try await fixture("reset"); try await fixture("browser-links")
+  let app=chatterboxHome()
+  func calls() async throws -> [[String:Any]] {
+   try await Task.sleep(for:.seconds(1))
+   return try await fixture("browser-calls",method:"GET") as! [[String:Any]]
+  }
+  func actions(_ calls:[[String:Any]],_ kind:String)->[[String:Any]] {calls.filter{$0["kind"] as? String==kind}}
+  let close=app.buttons["Close Agent Browser"].firstMatch
+  func open(_ label:String) {
+   let button=app.buttons[label].firstMatch
+   XCTAssertTrue(button.waitForExistence(timeout:12),label)
+   for _ in 0..<4 where !button.isHittable {app.swipeUp()}
+   button.tap()
+   XCTAssertTrue(close.waitForExistence(timeout:10),"\(label) opens Agent Browser")
+  }
+  func selected(_ id:String)->Bool {
+   let end=Date().addingTimeInterval(8)
+   let tab=app.descendants(matching:.any)["browser-tab-"+id].firstMatch
+   if !tab.exists, app.buttons["browser-tabs-toggle"].firstMatch.exists {app.buttons["browser-tabs-toggle"].firstMatch.tap()}
+   while Date()<end {if tab.exists && tab.value as? String=="Selected" {return true};usleep(200_000)}
+   return false
+  }
+  func openChat() {
+   XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); tab("Chats",app).tap()
+   let loose=app.buttons["chat-"+uuid("Loose chat")]
+   for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable {app.swipeUp()}
+   loose.tap()
+  }
+  openChat()
+  open("Open the form")
+  var log=try await calls()
+  XCTAssertEqual(actions(log,"selectTab").map{$0["tabID"] as? String},["tab-two"],"the form's own tab")
+  XCTAssertNil(actions(log,"selectTab").first?["url"],"named by the link, so it isn't checked for reloading")
+  XCTAssertTrue(actions(log,"navigate").isEmpty && actions(log,"newTab").isEmpty,"no page is replaced or opened twice")
+  let detach=try XCTUnwrap(log.firstIndex{$0["path"] as? String=="detach"}), select=try XCTUnwrap(log.firstIndex{$0["kind"] as? String=="selectTab"})
+  let sizes=log.indices.filter{log[$0]["path"] as? String=="viewport"}
+  XCTAssertLessThan(detach,select); XCTAssertFalse(sizes.isEmpty,"the page is fitted to the phone")
+  XCTAssertTrue(sizes.allSatisfy{$0>select && log[$0]["reloadIfModeChanged"] as? Bool==false},"only once it shows, and without a reload")
+  XCTAssertTrue(selected("tab-two"),"the form's tab is the one showing")
+  capture("browser-link-tab",app)
+  // Away and back: still that tab, still not reloaded.
+  let seen=log.count
+  XCUIDevice.shared.press(.home); try await Task.sleep(for:.seconds(2)); app.activate()
+  XCTAssertTrue(close.waitForExistence(timeout:10)); try await Task.sleep(for:.seconds(1))
+  log=Array(try await calls().dropFirst(seen))
+  XCTAssertTrue(log.filter{$0["path"] as? String=="viewport"}.allSatisfy{$0["reloadIfModeChanged"] as? Bool==false},"back in the app: not reloaded")
+  XCTAssertTrue(selected("tab-two"),"and still the form")
+  close.tap(); XCTAssertTrue(close.waitForNonExistence(timeout:6))
+  // A regular iPhone goes to its first tab when the app comes back, whatever was open.
+  if !app.buttons["Open the report"].firstMatch.waitForExistence(timeout:3) {openChat()}
+
+  open("Open the report")
+  log=try await calls()
+  let new=actions(log,"newTab")
+  XCTAssertEqual(new.map{$0["url"] as? String},["https://example.test/report"],"a closed tab's page opens again")
+  XCTAssertEqual(new.first?["groupID"] as? String,"g-loose","among the chat's tabs")
+  XCTAssertTrue(actions(log,"navigate").isEmpty,"without replacing an open page")
+  XCTAssertTrue(selected("tab-new"))
+  capture("browser-link-new-tab",app)
+  close.tap(); XCTAssertTrue(close.waitForNonExistence(timeout:6))
+
+  open("Open the old page")
+  XCTAssertTrue(app.staticTexts["That tab was closed."].waitForExistence(timeout:5),"a closed tab without a page says so")
+  close.tap(); XCTAssertTrue(close.waitForNonExistence(timeout:6))
+
+  // The browser restarted: same button, same page, and the chat's other tab comes back too.
+  try await fixture("browser-links-restarted")
+  let from=try await calls().count
+  open("Open the form")
+  log=Array(try await calls().dropFirst(from))
+  XCTAssertEqual(actions(log,"restoreGroup").count,1); XCTAssertTrue(actions(log,"newTab").isEmpty)
+  XCTAssertTrue(selected("back-1"),"the saved tab with the form's page")
+  capture("browser-link-restored",app)
+ }
+
  /// Taps on the live page: every one is sent, a thumb that rolls included, while new frames keep
  /// arriving; a slide is a scroll and never a tap; a pinch is neither.
  @MainActor func testBrowserTaps() async throws {

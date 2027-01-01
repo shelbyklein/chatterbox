@@ -233,6 +233,19 @@ BROWSER_SELECTED = 'tab-one'
 BROWSER_ACTIONS = []
 BROWSER_LIVE=[];BROWSER_VIEW=[390,700];BROWSER_FRAME=0
 BROWSER_GROUPS = []
+# Links to tabs in 'Loose chat' (testBrowserLinksOpenTheirTabs): every browser request in order, and its buttons.
+BROWSER_LINKS=[];BROWSER_CALLS=[]
+def browser_links(restarted):
+ global BROWSER_TABS,BROWSER_SELECTED,BROWSER_GROUPS
+ browser_groups();u='https://example.test/'
+ BROWSER_TABS=[dict(id='tab-one',title='First document',url=u+'first'),dict(id='tab-two',title='Sign-up form',url=u+'form?step=2&kind=b'),dict(id='tab-other',title='Another chat',url=u+'other')]
+ mine=dict(id='g-loose',name='Loose chat',color='blue',sessionID=cid('Loose chat'),collapsed=False,activeTabID='tab-one',tabIDs=['tab-one','tab-two'],savedTabs=[])
+ if restarted:
+  mine.update(tabIDs=[],activeTabID=None,savedTabs=[dict(url=t['url'],title=t['title']) for t in BROWSER_TABS[:2]])
+  BROWSER_TABS=[BROWSER_TABS[2]];BROWSER_SELECTED='tab-other'
+ BROWSER_GROUPS=[mine,dict(mine,id='g-other',name='Coach Archie',sessionID=cid('Coach Archie'),activeTabID='tab-other',tabIDs=['tab-other'],savedTabs=[])]
+ import urllib.parse
+ BROWSER_LINKS[:]=['chatterbox://browser?tab=tab-two&url='+urllib.parse.quote(u+'form?step=2&kind=b',safe=''),'chatterbox://browser?tab=tab-gone&url='+urllib.parse.quote(u+'report',safe=''),'chatterbox://browser?tab=tab-gone']
 def browser_groups():
  # Two chats' tab groups, a tab no chat uses and a saved group (testBrowserAgentTabsFirst).
  global BROWSER_TABS,BROWSER_SELECTED,BROWSER_GROUPS
@@ -254,7 +267,7 @@ MAIN_PLACE={'Galley':'Product','SDHQ':'Product','Crystal concept':'Marketing','N
 def reset():
  global REPORTS_DOWN
  REPORTS.clear();REPORT_CALLS.clear();REPORTS_DOWN=False
- BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
+ BROWSER_LINKS.clear();BROWSER_CALLS.clear();BROWSER_PINS.clear();BROWSER_CLOSED.clear();BROWSER_LIVE.clear();VERSIONS.clear();SEEN_ON_MAC.clear()
  NEW_SPACES.clear();SPACE_REQUESTS.clear()
  global SPACE_MAIN
  SPACE_MAIN=False;MAINS.clear();MAIN_PENDING.clear();FRESH.clear();CONTINUED.clear();MAIN_CALLS.clear()
@@ -409,7 +422,7 @@ def detail(id):
  if s['title']=='Loose chat':items.append({'id':cid('draft-reply'),'kind':'assistant','text':"Here's a draft to Lauren.\n\n```draft\nSubject: Website feedback\n\nHey Lauren,\n\n- **Sitemap:** Where will today's menu items live?\n\nThanks,\nShelby\n```\n\nBefore you send: check the doc.",'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
  # A reply ending on action buttons (```actions), then whatever was sent since.
  if s['title']=='Loose chat':
-  items.append({'id':cid('actions-reply'),'kind':'assistant','text':"Installed to Chatterbox Dev. Try it there; when it's right:\n\n```actions\nShip to the real app | ship\nStart the next part | start the next part\n```",'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
+  items.append({'id':cid('actions-reply'),'kind':'assistant','text':"Installed to Chatterbox Dev. Try it there; when it's right:\n\n```actions\nShip to the real app | ship\nStart the next part | start the next part\n```" if not BROWSER_LINKS else "Three pages are ready.\n\n```actions\nOpen the form | %s\nOpen the report | %s\nOpen the old page | %s\n```"%tuple(BROWSER_LINKS),'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':False})
  for n,text in enumerate(SENT.get(id.lower(),[])):
   items.append({'id':cid(id.lower()+'sent%d'%n),'kind':'user','text':text,'isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[],'isQueued':n in QUEUED.get(id.lower(),set()),'sendNext':SEND_NEXT.get(id.lower())==n})
  # A reply with a PDF proof and a photo, to comment on.
@@ -604,6 +617,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     group=next((g for g in BROWSER_GROUPS if tab['id'] in g['tabIDs']),None)
     rows.append(dict(tab,group=group['name'] if group else None,pinned=tab['id'] in BROWSER_PINS,lastUsed=100,reasons=[] if group else ['Unassigned']))
    return self.reply(dict(rows=rows,recentlyClosed=BROWSER_CLOSED,options=dict(automatic=False,idleDays=3,closeArchived=True,savedDays=30,recoveryDays=7)))
+  if self.path.startswith('/v1/browser/') and BROWSER_LINKS:BROWSER_CALLS.append(dict(body,path=self.path.split('/')[-1]))
   if self.path=='/v1/browser/detach':return self.reply({'ok':True})
   if self.path=='/v1/browser/viewport':
    BROWSER_VIEW[:]=[body['width'],body['height']];return self.reply(dict(ok=True,status=browser_status()))
@@ -612,6 +626,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
    if body['kind']=='selectTab':BROWSER_SELECTED=body['tabID']
    elif body['kind']=='newTab':
     BROWSER_TABS.append(dict(id='tab-new',title='New Tab',url=body.get('url','about:blank')));BROWSER_SELECTED='tab-new'
+    for g in BROWSER_GROUPS:
+     if g['id']==body.get('groupID'):g['tabIDs'].append('tab-new');g['activeTabID']='tab-new'
+   elif body['kind']=='restoreGroup':
+    g=next(x for x in BROWSER_GROUPS if x['id']==body['groupID'])
+    back=[dict(t,id='back-%d'%i) for i,t in enumerate(g['savedTabs'])]
+    BROWSER_TABS.extend(back);g.update(tabIDs=[t['id'] for t in back],activeTabID='back-0');BROWSER_SELECTED='back-0'
    elif body['kind']=='closeTab':
     BROWSER_TABS[:]=[x for x in BROWSER_TABS if x['id']!=body['tabID']]
     if BROWSER_SELECTED==body['tabID']:BROWSER_SELECTED=BROWSER_TABS[0]['id'] if BROWSER_TABS else ''
@@ -735,6 +755,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    subprocess.run(['xcrun','simctl','ui',sim,'appearance',body.get('value','dark')],check=True)
    return self.reply({'ok':True})
   if self.path=='/test/desk-empty':desk_reset(empty=True);return self.reply({'ok':True})
+  if self.path in ('/test/browser-links','/test/browser-links-restarted'):browser_links(self.path.endswith('restarted'));return self.reply({'ok':True})
   if self.path=='/test/browser-groups':browser_groups();return self.reply({'ok':True})
   if self.path.startswith('/test/seen-on-mac/'):
    import urllib.parse
@@ -1010,6 +1031,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    SECRETS[:]=[s for s in SECRETS if s['id']!=gone];return self.reply(dict(secrets=SECRETS,projects=[],studios=[]))
   self.send_error(404)
  def do_GET(self):
+  global BROWSER_SELECTED
   if self.path=='/test/report-calls':return self.reply(REPORT_CALLS)
   if self.path.startswith('/v1/reports') and REPORTS:
    if REPORTS_DOWN:return self.reply({'error':'The Mac is asleep.'},503)
@@ -1035,8 +1057,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path=='/test/main-calls':return self.reply(MAIN_CALLS)
   if self.path=='/v1/hubs' and HUB_SPACES:return self.reply(hub_spaces())
   if self.path=='/test/browser-actions':return self.reply(BROWSER_ACTIONS)
+  if self.path=='/test/browser-calls':return self.reply(BROWSER_CALLS)
   if self.path=='/test/browser-view':return self.reply(BROWSER_VIEW)
-  if self.path.startswith('/v1/browser/status'):return self.reply(browser_status())
+  if self.path.startswith('/v1/browser/status'):
+   if BROWSER_LINKS and 'chat=' in self.path:
+    # As the service does it: asking with the chat goes to its usual tab.
+    mine=next((g for g in BROWSER_GROUPS if (g['sessionID'] or '').lower()==self.path.split('chat=')[1].lower()),None)
+    if mine and mine['activeTabID']:BROWSER_SELECTED=mine['activeTabID']
+   return self.reply(browser_status())
   if self.path.startswith('/v1/browser/frame'):
    if BROWSER_LIVE:
     # A page that never stops changing (testBrowserTaps): a new frame about 20 times a second.

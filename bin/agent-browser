@@ -1644,6 +1644,24 @@ async function cmdVerifyOutlookDraft(expected) {
   return {...compareDraft(expected,actual),tabId:check.tabId};
 }
 
+// A ready-made Chatterbox link to a tab: the tab while it's open, its page once it isn't. The
+// address stays out when it looks like it carries a sign-in or a secret: links live on in chats.
+function tabLink(id, address) {
+  const link = `chatterbox://browser?tab=${id}`;
+  let url;
+  try { url = new URL(address); } catch { return link; }
+  if (!['http:', 'https:', 'file:'].includes(url.protocol) || address.length > 1500 || url.username || url.password) return link;
+  const inHash = url.hash.slice(1);
+  const extras = [...url.searchParams, ...new URLSearchParams(inHash.includes('?') ? inHash.slice(inHash.indexOf('?')) : inHash)];
+  const secretName = /(^|[_.-])(access|auth|code|jwt|key|apikey|nonce|otp|pass|pwd|session|sessionid|sid|sig|state|ticket)($|[_.-])|token|secret|password|passwd|credential|signature|saml/i;
+  const opaque = (v) => /eyJ[\w-]{10,}\./.test(v) || (/^[\w+/=.~-]{32,}$/.test(v) && /\d/.test(v) && /[a-z]/i.test(v));
+  if (extras.some(([name, value]) => (value && secretName.test(name.replace(/([a-z])([A-Z])/g, '$1_$2'))) || opaque(value) || opaque(name))) return link;
+  const parts = url.pathname.split('/');
+  if (/\/(reset|verify|confirm|activate|invite|invitation|magic|unsubscribe|signin|login|sso|oauth)/i.test(url.pathname) && parts.some((p) => p.length >= 16 && /\d/.test(p))) return link;
+  if (parts.some((p) => /^eyJ[\w-]{10,}\./.test(p))) return link;
+  return `${link}&url=${encodeURIComponent(address)}`;
+}
+
 async function cmdTabs() {
   const version = await getBrowserVersion();
   const tabs = version ? await listTabs() : [];
@@ -1664,6 +1682,8 @@ async function cmdTabs() {
         id,
         title,
         url,
+        // Another chat's tabs aren't this one's to offer.
+        ...(!g?.sessionID || g.sessionID.toLowerCase() === sidLower || !sid ? { link: tabLink(id, url) } : {}),
         mailAccess: mailAccess({id,url}, g?.sessionID, sid),
         ...(g ? {
           groupId: g.id,
@@ -1726,7 +1746,7 @@ async function cmdOpen({ url, site, tab, visible = false, autoLogin = true, newT
         const live = await listTabs();
         reconcileTabGroups(live);
       } catch {}
-      return { tabId: tabInfo.id, ...info };
+      return { tabId: tabInfo.id, ...info, link: tabLink(tabInfo.id, info.url) };
     },
     { visible, newTab }
   );
