@@ -12,6 +12,20 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
+ /// Opens a chat from the Chats tab in an app launched as on a real phone. A tab given as a launch
+ /// argument (chatterboxHome) outranks the one tapped later, so coming back to the app returns to it.
+ @MainActor private func openChatLikeAPhone(_ name:String) -> XCUIApplication {
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456",
+                         "CHATTERBOX_TEST_PORT":fixturePort,"CHATTERBOX_PREFERENCES_SUITE":"cb-phone-"+UUID().uuidString]
+  app.launch()
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:18)); tab("Chats",app).tap()
+  let row=app.buttons["chat-"+uuid(name)]
+  for _ in 0..<4 where !row.waitForExistence(timeout:3) || !row.isHittable {app.swipeUp()}
+  row.tap()
+  XCTAssertTrue(app.buttons["chat-title"].firstMatch.waitForExistence(timeout:8))
+  return app
+ }
  @MainActor private func launchSpaceHub(_ spaces: String = "hub-spaces") async throws -> XCUIApplication {
   try await fixture("reset")
   try await fixture(spaces)
@@ -1129,11 +1143,28 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(loose.waitForExistence(timeout:4))
  }
 
+ /// Away from the app and back: the chat that was open still is, under Agent Browser too.
+ @MainActor func testComingBackKeepsTheOpenChat() async throws {
+  try await fixture("reset")
+  let app=openChatLikeAPhone("Loose chat"), title=app.buttons["chat-title"].firstMatch
+  func away(_ seconds:Double) async throws {
+   XCUIDevice.shared.press(.home); try await Task.sleep(for:.seconds(seconds)); app.activate()
+   try await Task.sleep(for:.seconds(2))
+  }
+  try await away(2); XCTAssertTrue(title.exists && title.isHittable,"a moment away")
+  try await away(8); XCTAssertTrue(title.exists && title.isHittable,"a while away")
+  let globe=app.buttons["rail-browser"].firstMatch.exists ? app.buttons["rail-browser"].firstMatch : app.buttons["header-browser"].firstMatch
+  globe.tap()
+  let close=app.buttons["Close Agent Browser"].firstMatch; XCTAssertTrue(close.waitForExistence(timeout:8))
+  try await away(2); XCTAssertTrue(close.waitForExistence(timeout:8)); close.tap()
+  XCTAssertTrue(title.waitForExistence(timeout:5),"with the browser open")
+ }
+
  /// Buttons under a reply go to the tab each one names, as it was left; a closed one's page opens in
  /// a tab of its own; coming back to the app stays there; after a restart the chat's tabs come back first.
  @MainActor func testBrowserLinksOpenTheirTabs() async throws {
   try await fixture("reset"); try await fixture("browser-links")
-  let app=chatterboxHome()
+  let app=openChatLikeAPhone("Loose chat")
   func calls() async throws -> [[String:Any]] {
    try await Task.sleep(for:.seconds(1))
    return try await fixture("browser-calls",method:"GET") as! [[String:Any]]
@@ -1154,13 +1185,6 @@ final class HomeNavTests: XCTestCase {
    while Date()<end {if tab.exists && tab.value as? String=="Selected" {return true};usleep(200_000)}
    return false
   }
-  func openChat() {
-   XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:15)); tab("Chats",app).tap()
-   let loose=app.buttons["chat-"+uuid("Loose chat")]
-   for _ in 0..<4 where !loose.waitForExistence(timeout:3) || !loose.isHittable {app.swipeUp()}
-   loose.tap()
-  }
-  openChat()
   open("Open the form")
   var log=try await calls()
   XCTAssertEqual(actions(log,"selectTab").map{$0["tabID"] as? String},["tab-two"],"the form's own tab")
@@ -1180,8 +1204,6 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(log.filter{$0["path"] as? String=="viewport"}.allSatisfy{$0["reloadIfModeChanged"] as? Bool==false},"back in the app: not reloaded")
   XCTAssertTrue(selected("tab-two"),"and still the form")
   close.tap(); XCTAssertTrue(close.waitForNonExistence(timeout:6))
-  // A regular iPhone goes to its first tab when the app comes back, whatever was open.
-  if !app.buttons["Open the report"].firstMatch.waitForExistence(timeout:3) {openChat()}
 
   open("Open the report")
   log=try await calls()
