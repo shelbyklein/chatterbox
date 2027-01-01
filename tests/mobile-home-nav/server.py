@@ -416,7 +416,7 @@ def detail(id):
  if s['title']=='PlayCase Magnets':items.append({'id':cid('proof-reply'),'kind':'assistant','text':'The proof and a product photo are ready.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[
   {'id':cid('magnet-proof'),'name':'Magnet proof.pdf','mediaType':'application/pdf','isImage':False,'revision':'fixture-1','byteCount':len(PROOF)},
   {'id':cid('magnet-photo'),'name':'magnet-photo.png','mediaType':'image/png','isImage':True,'revision':'1'},
-  {'id':cid('magnet-photo-2'),'name':'magnet-photo-2.png','mediaType':'image/png','isImage':True,'revision':'1'}],'isQueued':False})
+  {'id':cid('magnet-photo-2'),'name':'magnet-photo-2.webp','mediaType':'image/webp','isImage':True,'revision':'1'}],'isQueued':False})
  if REPORTS and s['title']=='PlayCase Magnets':items.append({'id':cid('report-item'),'kind':'image','text':'Updated fall-camp-results.html','isStreaming':False,'isCommentary':False,'isPending':False,'isQueued':False,'attachments':[
   {'id':cid('report-file'),'name':'fall-camp-results.html','mediaType':'text/html','isImage':False,'revision':'2','report':REPORTS[0]['id']}]})
  if TALL_QUESTION and s['title']=='Tracker Trapper':
@@ -542,6 +542,26 @@ def photo():
  rows=b''.join(b'\0'+b''.join(px(x,y) for x in range(w)) for y in range(h))
  return b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',w,h,8,2,0,0,0))+chunk(b'IDAT',zlib.compress(rows))+chunk(b'IEND',b'')
 PHOTO=photo()
+def webp():
+ # The magnet again as a lossless WebP with see-through corners, the kind agents often make:
+ # Photos refuses to save one as it is. Two values a channel, so each pixel is four bits.
+ w,h=640,480;bits=[]
+ def put(value,count):bits.extend((value>>i)&1 for i in range(count))
+ put(0x2f,8);put(w-1,14);put(h-1,14);put(1,1);put(0,3) # size, has alpha, version
+ put(0,1);put(0,1);put(0,1) # no transform, color cache or extra prefix codes
+ for low,high in [(90,170),(40,230),(120,170),(0,255)]: # green, red, blue, alpha
+  put(1,1);put(1,1);put(1,1);put(low,8);put(high,8)
+ put(1,1);put(0,1);put(0,1);put(0,1) # distances: unused
+ for y in range(h):
+  for x in range(w):
+   magnet=(x-320)**2+(y-240)**2<120**2
+   put(0 if magnet else 1,1);put(0 if magnet else 1,1);put(1 if magnet else 0,1)
+   put(0 if min(x,w-1-x)+min(y,h-1-y)<60 else 1,1)
+ bits+=[0]*(-len(bits)%16)
+ data=bytes(sum(bits[i+j]<<j for j in range(8)) for i in range(0,len(bits),8))
+ body=b'WEBPVP8L'+struct.pack('<I',len(data))+data
+ return b'RIFF'+struct.pack('<I',len(body))+body
+WEBP=webp()
 class Handler(http.server.BaseHTTPRequestHandler):
  def log_message(self,*a):pass
  def reply(self,x,status=200):
@@ -1083,7 +1103,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
    return self.reply({'currentFolder':'/Users/fixture','studios':[{'id':cid('studio'),'name':'USA Archery','folder':'/Users/fixture/Studios/USA Archery'},{'id':cid('studio2'),'name':'Geekify','folder':'/Users/fixture/Studios/Geekify'}]})
   if '/files/'+cid('model-file') in self.path.lower():
    b=stl();self.send_response(200);self.send_header('Content-Type','application/octet-stream');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
-  for fid,body,kind in [(cid('magnet-proof'),PROOF,'application/pdf'),(cid('magnet-photo'),PHOTO,'image/png'),(cid('magnet-photo-2'),PHOTO,'image/png')]:
+  for fid,body,kind in [(cid('magnet-proof'),PROOF,'application/pdf'),(cid('magnet-photo'),PHOTO,'image/png'),(cid('magnet-photo-2'),WEBP,'image/webp')]:
    if '/files/'+fid in self.path.lower():
     self.send_response(200);self.send_header('Content-Type',kind);self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body);return
   if '/thumbnail/' in self.path:

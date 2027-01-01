@@ -4287,6 +4287,26 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(field("reviewNote-1",app).value as? String, "Bigger header")
   capture("review-bubble-reopened",app)
  }
+ /// Save to Photos takes a PNG and a WebP alike; Photos refuses a WebP handed over as it is.
+ @MainActor func testSavePicturesToPhotos() async throws {
+  try await fixture("reset")
+  let app = openAttachmentChat()
+  let photo = app.descendants(matching:.any)["chat-image-"+uuid("magnet-photo").lowercased()]
+  XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap()
+  let save = app.buttons["Save to Photos"], counter = app.staticTexts["reviewSeriesLabel"]
+  for (step,label) in ["1 of 2","2 of 2"].enumerated() {
+   if step > 0 { app.buttons["reviewNextImage"].tap() }
+   XCTAssertTrue(counter.wait(for:\.label,toEqual:label,timeout:8), "picture \(label)")
+   XCTAssertTrue(save.waitForExistence(timeout:8)); save.tap()
+   // iOS asks once, the first time a device saves.
+   let ask = XCUIApplication(bundleIdentifier:"com.apple.springboard").alerts.firstMatch
+   if step == 0, ask.waitForExistence(timeout:3) { capture("save-permission",app); ask.buttons.element(boundBy:ask.buttons.count-1).tap() }
+   let saved = app.alerts["Saved to Photos."]
+   XCTAssertTrue(saved.waitForExistence(timeout:10), "picture \(label) saved: \(app.alerts.firstMatch.label)")
+   capture("saved-\(step+1)",app)
+   saved.buttons["OK"].tap()
+  }
+ }
  /// Comment and Pen markup on an image from the full-screen viewer: opens in browse mode,
  /// Comment toggle adds spot notes, Pen toggle draws in multiple colors, and the corner pin lets
  /// you add a comment for each unique color used.

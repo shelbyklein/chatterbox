@@ -78,6 +78,7 @@ lines += [
     '        GENERATE_INFOPLIST_FILE: YES',
     '        INFOPLIST_KEY_UILaunchScreen_Generation: YES',
     '        INFOPLIST_KEY_NSLocalNetworkUsageDescription: Isolated test server',
+    '        INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Saves test pictures',
     "        TARGETED_DEVICE_FAMILY: '1,2'",
     '        INFOPLIST_FILE: ChatterboxTestHost-Info.plist',
 ]
