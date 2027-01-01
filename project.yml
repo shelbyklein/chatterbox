@@ -404,6 +404,7 @@ targets:
     - path: Core/Shared/MediaKind.swift
     - path: Core/Shared/PromptUpload.swift
     - path: Core/Shared/FilePaths.swift
+    - path: Core/Shared/BrowserLink.swift
     - path: Core/Shared/ContextEdit.swift
     - path: Core/ChatterboxRuntime/RuntimeWire.swift
     - path: Core/ChatterboxRuntime/RuntimePaths.swift

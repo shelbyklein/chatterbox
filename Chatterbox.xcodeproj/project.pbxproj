@@ -28,6 +28,7 @@
 		0D8842689F17DD0539AB0255 /* ModelPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14558A0837B25DEDA47B363D /* ModelPresets.swift */; };
 		0E9344AA3CF4AA17AF75C4DE /* ContextEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69817F961A85A46645C85D1F /* ContextEdit.swift */; };
 		0F7A27E3AFC7E55003F7CB5F /* PlaceSuggestion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 021EC108AF9A069EC57072CC /* PlaceSuggestion.swift */; };
+		0FAC2B36B92D1FDA35FC750B /* BrowserLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33441772E5834D1399827F42 /* BrowserLink.swift */; };
 		1016D90841D649949DF20CF1 /* BrowserHousekeeping.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F36FB3ED255B46AEDA71584 /* BrowserHousekeeping.swift */; };
 		1200CBE0869805294114FF62 /* StudioClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4983FEA11E2B4C3BD292B2E9 /* StudioClient.swift */; };
 		12069144D157B29FCB0815F3 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = F38DF753D6223FB05FB1D830 /* WidgetSnapshot.swift */; };
@@ -475,10 +476,10 @@
 		0B9673928E888D70EF723F3E /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = Contents/Helpers;
-			dstSubfolderSpec = 1;
+			dstPath = "";
+			dstSubfolderSpec = 6;
 			files = (
-				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
+				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -498,10 +499,10 @@
 		5D97EB4A3D2B1A79108C2EFA /* Embed Dependencies */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
-			dstPath = "";
-			dstSubfolderSpec = 6;
+			dstPath = Contents/Helpers;
+			dstSubfolderSpec = 1;
 			files = (
-				F2378D0FDC17095FE7272E09 /* ChatterboxDaemon in Embed Dependencies */,
+				1E7FD4032ED24902D3C29989 /* ChatterboxHost.app in Embed Dependencies */,
 			);
 			name = "Embed Dependencies";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1873,6 +1874,7 @@
 				0A64724F5E82293ED71B97B7 /* BackgroundTasks.swift in Sources */,
 				FC8AFA8C11A3B37B56B85502 /* BedrockModels.swift in Sources */,
 				1016D90841D649949DF20CF1 /* BrowserHousekeeping.swift in Sources */,
+				0FAC2B36B92D1FDA35FC750B /* BrowserLink.swift in Sources */,
 				33AEA7D914266B6492027766 /* Changelog.swift in Sources */,
 				5CF6485973E969F1B5BAD7CA /* ChatCategory.swift in Sources */,
 				C794786D4F9D8290B05A4C21 /* ChatComputer.swift in Sources */,
