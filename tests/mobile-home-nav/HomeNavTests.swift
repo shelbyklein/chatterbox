@@ -4110,6 +4110,10 @@ final class HomeNavTests: XCTestCase {
   field.typeText("Keep this draft")
   try await fixture("fail",body:["value":true])
   let send = app.buttons["new-chat-start"]
+  // A keyboard coming up late took the tap meant for Send: put it away first.
+  try await settleKeyboard(app, send)
+  app.buttons["Hide keyboard"].firstMatch.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
   reveal(send,app)
   send.tap()
   let open = app.alerts.buttons["Open Chat"]
