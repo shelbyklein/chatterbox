@@ -4151,14 +4151,7 @@ final class HomeNavTests: XCTestCase {
  /// once, with a marked-up copy of each marked page; comments on the photo go as their own message.
  @MainActor func testPDFComments() async throws {
   try await fixture("reset")
-  let app = XCUIApplication()
-  // Its own preferences: no draft left in the session by another test.
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
-                           "CHATTERBOX_PREFERENCES_SUITE":"comments-"+UUID().uuidString]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  let chat = app.buttons["chat-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let app = openAttachmentChat()
   let composer = field("messageComposer",app)
   let pdf = app.buttons["Review PDF: Magnet proof.pdf"]
   XCTAssertTrue(pdf.waitForExistence(timeout:10)); pdf.tap()
@@ -4212,7 +4205,9 @@ final class HomeNavTests: XCTestCase {
                 && app.buttons["reviewListNote-3-1"].exists, "Review lists the notes of both pages")
   XCTAssertTrue(app.staticTexts["Make the title bigger"].exists, "page 2's notes are kept")
   let overall = field("reviewOverallNote",app)
+  for _ in 0..<3 where !(overall.exists && overall.isHittable) { app.collectionViews.firstMatch.swipeUp(velocity:.slow) }
   overall.tap(); overall.typeText("Otherwise ready to print.")
+  try await settleKeyboard(app, app.buttons["reviewListDone"])
   capture("pdf-review-list",app)
   app.buttons["reviewListDone"].tap()
   // Send sends it: the feedback goes to the session, not into the message box.
@@ -4252,13 +4247,7 @@ final class HomeNavTests: XCTestCase {
  /// closes it, Review lists every note, and a listed note opens its bubble again.
  @MainActor func testReviewNoteBubble() async throws {
   try await fixture("reset")
-  let app = XCUIApplication()
-  app.launchEnvironment = ["CHATTERBOX_TEST_HOST":"127.0.0.1", "CHATTERBOX_TEST_CODE":"123456", "CHATTERBOX_TEST_PORT":fixturePort,
-                           "CHATTERBOX_PREFERENCES_SUITE":"note-bubble-"+UUID().uuidString]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
-  let chat = app.buttons["chat-"+uuid("PlayCase Magnets")]
-  XCTAssertTrue(chat.waitForExistence(timeout:10)); chat.tap()
+  let app = openAttachmentChat()
   let pdf = app.buttons["Review PDF: Magnet proof.pdf"]
   XCTAssertTrue(pdf.waitForExistence(timeout:10)); pdf.tap()
   XCTAssertTrue(app.buttons["Comment"].waitForExistence(timeout:10)); app.buttons["Comment"].tap()
@@ -4307,6 +4296,18 @@ final class HomeNavTests: XCTestCase {
    saved.buttons["OK"].tap()
   }
  }
+ /// The keyboard can come up a second or two after the typing and push a sheet up as it does; a
+ /// tap meanwhile misses. Waits until it's up and the sheet's button has stopped moving. (Its
+ /// frame leaves out the 44-point strip of suggestions on top.)
+ @MainActor func settleKeyboard(_ app: XCUIApplication, _ button: XCUIElement) async throws {
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:8), "keyboard")
+  var last = CGRect.null, still = 0
+  for _ in 0..<20 where still < 3 {
+   let now = button.exists ? button.frame : .zero
+   still = now == last ? still+1 : 0; last = now
+   try await Task.sleep(for:.milliseconds(300))
+  }
+ }
  /// Comment and Pen markup on an image from the full-screen viewer: opens in browse mode,
  /// Comment toggle adds spot notes, Pen toggle draws in multiple colors, and the corner pin lets
  /// you add a comment for each unique color used.
@@ -4320,8 +4321,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(picture.waitForExistence(timeout:5), "tapping a picture opens the viewer")
   let commentToggle = app.buttons["reviewCommentToggle"]
   let penToggle = app.buttons["reviewPenToggle"]
-  XCTAssertTrue(commentToggle.waitForExistence(timeout:5), "Comment toggle in the right panel")
-  XCTAssertTrue(penToggle.exists, "Pen toggle in the right panel")
+  // None of them may end up in a "…" menu: beside the picture on a Duo, below it on an iPhone.
+  XCTAssertTrue(commentToggle.waitForExistence(timeout:5) && commentToggle.isHittable, "Comment toggle on screen")
+  XCTAssertTrue(penToggle.exists && penToggle.isHittable, "Pen toggle on screen")
+  XCTAssertTrue(app.buttons["reviewSend"].exists, "Send on screen")
   XCTAssertTrue(app.buttons["reviewPrevImage"].exists, "Previous Image in the right panel")
   XCTAssertTrue(app.buttons["reviewNextImage"].exists, "Next Image in the right panel")
   XCTAssertTrue(app.staticTexts["reviewSeriesLabel"].exists, "Series counter in the bottom bar")
@@ -4366,16 +4369,22 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(blueNote.exists, "Blue color comment field appears")
   redNote.tap(); redNote.typeText("Make border thinner")
   blueNote.tap(); blueNote.typeText("Shift logo up")
+  try await settleKeyboard(app, app.buttons["reviewMarkupNotesDone"])
   capture("image-color-notes",app)
+  XCTAssertLessThanOrEqual(blueNote.frame.maxY, app.keyboards.firstMatch.frame.minY-44, "a color's note stays above the keyboard")
+  XCTAssertTrue(app.buttons["reviewMarkupNotesDone"].isHittable, "Done stays while typing a color's note")
   app.buttons["reviewMarkupNotesDone"].tap()
   app.buttons["reviewList"].tap()
   let overall = field("reviewOverallNote",app)
   XCTAssertTrue(overall.waitForExistence(timeout:5))
   overall.tap(); overall.typeText("Brighter background")
-  // The Duo sheet can hide Done. Navigating back to a saved pin also closes the list.
+  // Done stays while the keyboard is up, once the sheet has finished making room for it.
+  try await settleKeyboard(app, app.buttons["reviewListDone"])
+  capture("image-overall-note",app)
+  XCTAssertLessThanOrEqual(overall.frame.maxY, app.keyboards.firstMatch.frame.minY-44, "the overall note stays above the keyboard")
   let done = app.buttons["reviewListDone"]
-  if done.exists && done.isHittable { done.tap() }
-  else { app.buttons["reviewListNote-1-1"].tap() }
+  XCTAssertTrue(done.exists && done.isHittable, "Done stays while typing the overall note")
+  done.tap()
   XCTAssertTrue(overall.waitForNonExistence(timeout: 4))
   capture("image-review",app)
   app.buttons["reviewSend"].tap()
@@ -4396,6 +4405,36 @@ final class HomeNavTests: XCTestCase {
   XCTAssertEqual(files?[magnets]?.count, 1)
   XCTAssertEqual(files?[magnets]?.first?["pngSize"] as? [Int], [640,480], "markup stays PNG at the fixture photo's resolution")
   capture("image-review-sent",app)
+ }
+ /// With many pen colors, the last one's note is still in view above the keyboard.
+ @MainActor func testManyColorNotesStayAboveKeyboard() async throws {
+  try await fixture("reset")
+  let app = openAttachmentChat()
+  let photo = app.descendants(matching:.any)["chat-image-"+uuid("magnet-photo").lowercased()]
+  XCTAssertTrue(photo.waitForExistence(timeout:10)); photo.tap()
+  let picture = app.descendants(matching:.any)["reviewPicture"]
+  XCTAssertTrue(picture.waitForExistence(timeout:5))
+  app.buttons["reviewPenToggle"].tap()
+  let colors = ["red","orange","yellow","green","blue"]
+  for (i,color) in colors.enumerated() {
+   let swatch = app.buttons["reviewPenColor-"+color]
+   XCTAssertTrue(swatch.waitForExistence(timeout:5), color); swatch.tap()
+   let y = 0.2+0.14*Double(i)
+   picture.coordinate(withNormalizedOffset:CGVector(dx:0.2,dy:y))
+    .press(forDuration:0.05,thenDragTo:picture.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:y+0.05)))
+  }
+  app.buttons["reviewMarkupPin"].tap()
+  XCTAssertTrue(field("reviewColorNote-red",app).waitForExistence(timeout:5))
+  let last = field("reviewColorNote-blue",app)
+  for _ in 0..<3 where !(last.exists && last.isHittable) { app.collectionViews.firstMatch.swipeUp(velocity:.slow) }
+  last.tap(); last.typeText("Shift logo up")
+  let done = app.buttons["reviewMarkupNotesDone"]
+  try await settleKeyboard(app, done)
+  capture("many-color-notes",app)
+  XCTAssertTrue(last.isHittable, "the last color's note is in view")
+  XCTAssertLessThanOrEqual(last.frame.maxY, app.keyboards.firstMatch.frame.minY-44, "the last color's note stays above the keyboard")
+  XCTAssertTrue(done.isHittable); done.tap()
+  XCTAssertTrue(done.waitForNonExistence(timeout:4))
  }
  // MARK: UX panel tour (design/ux-panel/screens)
 
