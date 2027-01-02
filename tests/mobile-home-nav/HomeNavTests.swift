@@ -1453,6 +1453,75 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(page.waitForNonExistence(timeout:5));XCTAssertTrue(reply.isHittable)
  }
 
+ /// With iOS's keyboard up in Agent Browser: what each of its keys sends, and that nothing stays behind.
+ @MainActor func checkTypingGoesToThePage(_ app:XCUIApplication,_ input:XCUIElement) async throws {
+  func actions() async throws -> [[String:Any]] {
+   try await Task.sleep(for:.milliseconds(900))
+   return (try await fixture("browser-actions",method:"GET") as! [[String:Any]]).filter{!["tap","scroll","move"].contains($0["kind"] as? String ?? "")}
+  }
+  /// What was sent since, in short: keys by name, text in quotes.
+  var seen=try await actions().count
+  func new() async throws -> [String] {
+   let all=try await actions()
+   defer {seen=all.count}
+   return all[seen...].map{$0["kind"] as? String=="key" ? $0["key"] as? String ?? "" : $0["kind"] as? String=="insertText" ? "“\($0["text"] as? String ?? "")”" : $0["kind"] as? String ?? ""}
+  }
+  func press(_ word:String) {for letter in word {app.keys[String(letter)].firstMatch.tap()}}
+  press("hello")
+  var got=try await new()
+  XCTAssertEqual(got,["h","e","l","l","o"],"letters go as they're typed")
+  XCTAssertFalse(app.buttons["Send"].exists,"with nothing to send")
+  capture("browser-typed",app)
+  for _ in 0..<7 {app.keys["delete"].firstMatch.tap()}
+  got=try await new()
+  XCTAssertEqual(got,Array(repeating:"Backspace",count:7),"Delete too, and on past what was typed")
+  press("ok")
+  app.buttons["Return"].firstMatch.tap()
+  got=try await new()
+  XCTAssertEqual(got,["o","k","Enter"])
+  XCTAssertTrue(app.keyboards.firstMatch.exists,"the keyboard stays for more")
+  // The space bar as a trackpad.
+  let space=app.keys["space"].firstMatch.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5))
+  press("abcd"); got=try await new()
+  space.press(forDuration:1.2,thenDragTo:space.withOffset(CGVector(dx:-60,dy:0)))
+  got=try await new()
+  print("CBTEST slide \(got)")
+  // Holding the field: Paste and AutoFill, and the lines stay lines.
+  UIPasteboard.general.string="two\nlines"
+  input.press(forDuration:1.2)
+  try await Task.sleep(for:.seconds(1))
+  capture("browser-typing-menu",app)
+  print("CBTEST menu \(app.menuItems.allElementsBoundByIndex.map(\.label)) \(app.collectionViews.buttons.allElementsBoundByIndex.map(\.label))")
+  let paste=app.menuItems["Paste"].firstMatch
+  if paste.exists {
+   paste.tap()
+   let allow=XCUIApplication(bundleIdentifier:"com.apple.springboard").buttons["Allow Paste"]
+   if allow.waitForExistence(timeout:2) {allow.tap()}
+   got=try await new()
+   print("CBTEST pasted \(got)")
+   XCTAssertEqual(got,["“two\nlines”"])
+  } else {XCTFail("no menu on the field")}
+ }
+
+ /// The same on a regular iPhone.
+ @MainActor func testBrowserTypingOnThePage() async throws {
+  try await fixture("reset"); try await fixture("browser-live")
+  let app=chatterboxHome()
+  XCTAssertTrue(app.buttons["Connection"].waitForExistence(timeout:5))
+  app.buttons["Connection"].tap()
+  XCTAssertTrue(app.buttons["menu-browser"].waitForExistence(timeout:5))
+  app.buttons["menu-browser"].tap()
+  XCTAssertTrue(app.descendants(matching:.any)["browser-live-page"].firstMatch.waitForExistence(timeout:10))
+  let type=app.buttons["Type / Paste"].firstMatch
+  guard type.waitForExistence(timeout:5) else { throw XCTSkip("the open Duo has its own keyboard") }
+  type.tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5))
+  try await Task.sleep(for:.seconds(1))
+  try await checkTypingGoesToThePage(app,app.textFields["browser-typing-field"].firstMatch)
+  app.buttons["browser-typing-done"].tap()
+  XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
+ }
+
  /// The closed Duo: the camera covers none of the browser's buttons whichever way it's held, and
  /// typing leaves the page in view, at the field, between the bars and the keyboard.
  @MainActor func testBrowserClosedDuo() async throws {
@@ -1503,7 +1572,7 @@ final class HomeNavTests: XCTestCase {
   taps=try await sent("tap")
   let field=try XCTUnwrap(taps.last?["y"] as? Double)
   app.buttons["Type / Paste"].firstMatch.tap()
-  let input=app.textFields["Type, dictate, or AutoFill to page…"].firstMatch
+  let input=app.textFields["browser-typing-field"].firstMatch
   XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5) && input.exists)
   try await Task.sleep(for:.seconds(1))
   capture("closed-duo-typing",app)
@@ -1534,10 +1603,7 @@ final class HomeNavTests: XCTestCase {
   // On the keys themselves: typeText counts as a hardware keyboard, which puts the keyboard away and
   // brings it back under the next tap (Done's landed on its delete key).
   func press(_ word:String) {for letter in word {app.keys[String(letter)].firstMatch.tap()}}
-  input.tap(); press("hello")
-  app.buttons["Send"].firstMatch.tap()
-  var typed=try await sent("insertText")
-  XCTAssertEqual(typed.last?["text"] as? String,"hello")
+  try await checkTypingGoesToThePage(app,input)
   app.buttons["browser-typing-done"].tap()
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
   try await Task.sleep(for:.seconds(1))
@@ -1553,9 +1619,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertGreaterThan(page.frame.height,150,"the page stays in view on its side")
   XCTAssertLessThan(input.frame.maxY,app.keyboards.firstMatch.frame.minY)
   XCTAssertTrue(app.buttons["Paste"].firstMatch.isHittable && app.buttons["browser-typing-done"].isHittable)
-  press("side"); app.buttons["Send"].firstMatch.tap()
-  typed=try await sent("insertText")
-  XCTAssertEqual(typed.last?["text"] as? String,"side")
+  var typed=try await sent("key").count
+  press("side")
+  typed=try await sent("key").count-typed
+  XCTAssertEqual(typed,4,"each key goes to the page")
   app.buttons["browser-typing-done"].tap()
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:5))
   XCTAssertTrue(app.buttons["Close Agent Browser"].firstMatch.waitForExistence(timeout:5))

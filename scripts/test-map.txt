@@ -133,6 +133,8 @@ scripts/testflight.sh test-release-guard.sh
 Core/Chatterbox/Engine/BrowserHousekeeping.swift  test-browser-housekeeping.sh
 Core/Shared/BrowserTabManager.swift  test-agent-browser-tabs.sh test-mobile-home-nav.sh
 Core/ChatterboxMobile/MobileAgentBrowserView.swift  test-mobile-home-nav.sh
+Core/ChatterboxMobile/BrowserPageTyping.swift  test-browser-typing.sh test-mobile-home-nav.sh
+Core/ChatterboxMobile/BrowserTypingField.swift  test-mobile-home-nav.sh
 Core/Shared/BrowserLink.swift  test-browser-links.sh test-mobile-home-nav.sh
 tests/browser-links/  test-browser-links.sh
 bin/agent-browser  test-browser-links.sh
