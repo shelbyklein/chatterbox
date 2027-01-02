@@ -9,6 +9,9 @@ insists on a language model. Its is a stand-in that says back the words it's giv
 and no agent is ever called.
 
     helper.py             run
+    helper.py --speak     only the voice, for replies read on the phone: a quarter of the memory, and it
+                          never waits for the window's one connection. POST words to /say; their sound
+                          comes back whole (24 kHz, 16-bit, one channel)
     helper.py --download  get the models, each at a fixed version (install.sh)
     helper.py --check     load everything once without the internet (install.sh)
 """
@@ -109,6 +112,36 @@ def download():
     TTSModel.load_model(language="english").get_state_for_audio_prompt(VOICE)
 
 
+def speak(key, ready):
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    from pocket_tts import TTSModel
+
+    model = TTSModel.load_model(language="english")
+    voice = model.get_state_for_audio_prompt(VOICE)
+    one_at_a_time = threading.Lock()
+
+    class Say(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            allowed = hmac.compare_digest(self.headers.get("Authorization", "").encode(), b"Bearer " + key.encode())
+            if not allowed or "Origin" in self.headers:
+                return self.send_error(401)
+            words = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()
+            with one_at_a_time:
+                sound = model.generate_audio(voice, words)
+            data = (sound.clamp(-1, 1) * 32767).short().numpy().tobytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Say)
+    ready(server.server_port)
+    server.serve_forever()
+
+
 def serve(key, ready):
     os.environ["HF_HUB_OFFLINE"] = "1"
     from speech_to_speech.api.openai_realtime import server
@@ -163,7 +196,7 @@ def main():
     def ready(port):
         print(json.dumps({"port": port}), file=out, flush=True)
 
-    serve(key, ready)
+    (speak if "--speak" in sys.argv else serve)(key, ready)
 
 
 if __name__ == "__main__":

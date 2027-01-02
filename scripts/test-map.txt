@@ -206,7 +206,11 @@ Core/Chatterbox/Views/DoodlesView.swift test-mac-doodles.sh
 tests/mac-doodles/ test-mac-doodles.sh
 Core/ChatterboxMobile/MobileReports.swift test-mobile-home-nav.sh
 Core/Chatterbox/Engine/VoiceMode.swift  test-voice.sh
-Core/Chatterbox/Engine/SpokenText.swift  test-voice.sh
+Core/Chatterbox/Engine/HeardWords.swift  test-voice.sh
+Core/Shared/SpokenText.swift  test-voice.sh
+Core/ChatterboxMobile/SpeechListener.swift  test-voice.sh
+Core/ChatterboxMobile/MobileTalk.swift  test-mobile-home-nav.sh
+Core/ChatterboxMobile/MobileReader.swift  test-mobile-home-nav.sh
 Core/Chatterbox/Views/VoiceViews.swift  test-voice.sh
 ChatterboxDaemon/VoiceHelper.swift  test-voice.sh
 bin/voice-lib  test-voice.sh

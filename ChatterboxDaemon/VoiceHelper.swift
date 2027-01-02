@@ -1,5 +1,6 @@
-import Foundation
+import AVFoundation
 import Darwin
+import Foundation
 
 /// Voice mode's helper (bin/voice-lib/helper.py), which listens and speaks on this Mac. Installed
 /// separately, into the data folder's Voice; started when the app first needs it and stopped after ten
@@ -8,6 +9,8 @@ import Darwin
 /// leaves too.
 @MainActor final class VoiceHelper {
     static let shared = VoiceHelper()
+    /// The voice alone, for replies read on the phone: about 1 GB, and apart from the window's.
+    static let speaker = VoiceHelper(speakOnly: true)
 
     private var process: Process?
     private var input: Pipe?
@@ -22,8 +25,10 @@ import Darwin
     private let idleAfter: TimeInterval
     private let folder: URL
     private let library: URL
+    private let speakOnly: Bool
 
-    init(folder: URL = RuntimePaths.data.appendingPathComponent("Voice", isDirectory: true), library: URL? = nil, idleAfter: TimeInterval = 600) {
+    init(folder: URL = RuntimePaths.data.appendingPathComponent("Voice", isDirectory: true), library: URL? = nil, idleAfter: TimeInterval = 600, speakOnly: Bool = false) {
+        self.speakOnly = speakOnly
         self.folder = folder
         self.idleAfter = idleAfter
         self.library = library ?? (Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]))
@@ -82,13 +87,13 @@ import Darwin
     private func launch() async throws {
         let process = Process(), input = Pipe(), output = Pipe()
         process.executableURL = folder.appendingPathComponent("env/bin/python")
-        process.arguments = ["-I", library.appendingPathComponent("helper.py").path]
+        process.arguments = ["-I", library.appendingPathComponent("helper.py").path] + (speakOnly ? ["--speak"] : [])
         process.environment = environment
         process.currentDirectoryURL = folder
         process.standardInput = input
         process.standardOutput = output
         // Its own log, started afresh each time. What's said never goes in it.
-        let log = folder.appendingPathComponent("helper.log")
+        let log = folder.appendingPathComponent(speakOnly ? "speaker.log" : "helper.log")
         FileManager.default.createFile(atPath: log.path, contents: nil, attributes: [.posixPermissions: 0o600])
         process.standardError = (try? FileHandle(forWritingTo: log)) ?? .nullDevice
         let key = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
@@ -117,7 +122,7 @@ import Darwin
         deadline.cancel()
         guard self.process === process, let first, let port = (try? JSON.parse(first))?["port"]?.int else {
             if self.process === process { stop() }
-            throw RuntimeFailure("Voice couldn't start. Details are in helper.log, in \(folder.path).")
+            throw RuntimeFailure("Voice couldn't start. Details are in \(log.lastPathComponent), in \(folder.path).")
         }
         self.port = port
         lastUse = Date()
@@ -151,6 +156,43 @@ import Darwin
             try? await Task.sleep(for: .seconds(3))
             if process.isRunning { process.terminate() }
         }
+    }
+
+    /// These words in the Mac's voice, as a small sound file (AAC).
+    func speech(_ words: String) async throws -> Data {
+        try await start()
+        guard let port else { throw RuntimeFailure("Voice stopped.") }
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/say")!)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        request.httpBody = Data(words.utf8)
+        let (sound, response) = try await Self.session.data(for: request)
+        lastUse = Date()
+        guard (response as? HTTPURLResponse)?.statusCode == 200, !sound.isEmpty else { throw RuntimeFailure("The voice couldn't say that.") }
+        return try await Task.detached(priority: .userInitiated) { try Self.packed(sound) }.value
+    }
+
+    private static let session = URLSession(configuration: .ephemeral)
+
+    /// An eighth of the size, for the trip to the phone.
+    private nonisolated static func packed(_ sound: Data) throws -> Data {
+        let count = sound.count / 2
+        guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 24_000, channels: 1, interleaved: true),
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), let samples = buffer.int16ChannelData?[0] else {
+            throw RuntimeFailure("The voice couldn't say that.")
+        }
+        sound.withUnsafeBytes { UnsafeMutableRawBufferPointer(start: samples, count: count * 2).copyMemory(from: UnsafeRawBufferPointer(rebasing: $0[0..<count * 2])) }
+        buffer.frameLength = AVAudioFrameCount(count)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chatterbox-speech-\(UUID().uuidString).m4a")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Closed, and so finished, when it's let go.
+        try autoreleasepool {
+            let file = try AVAudioFile(forWriting: url, settings: [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 24_000, AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48_000],
+                                       commonFormat: .pcmFormatInt16, interleaved: true)
+            try file.write(from: buffer)
+        }
+        return try Data(contentsOf: url)
     }
 
     private func install() {
@@ -195,6 +237,7 @@ import Darwin
     private func remove() throws {
         guard installer == nil else { throw RuntimeFailure("Voice is still installing.") }
         stop()
+        if self === Self.shared { Self.speaker.stop() }
         problem = nil
         if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
     }

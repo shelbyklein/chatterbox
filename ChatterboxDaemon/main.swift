@@ -129,6 +129,7 @@ Task { @MainActor in
         RuntimeHooks.clearSuggestions={NextSteps.shared.clear($0)}
         RuntimeHooks.agentRunEnded={AgentStore.shared.recordAgentRunEnded(agentID:$0,runSessionID:$1,summary:$2)}
         RuntimeHooks.agentTell={try AgentStore.shared.prepareAgentDelegation(agentID:$0,to:$1)}
+        RuntimeHooks.speech={try await VoiceHelper.speaker.speech($0)}
         RuntimeHooks.firstMessage={model.adoptPendingMain($0)}
         RuntimeHooks.applyScopeApproval={try AgentStore.shared.applyApprovedScopeChange($0)}
         RuntimeHooks.turnEnded={session in

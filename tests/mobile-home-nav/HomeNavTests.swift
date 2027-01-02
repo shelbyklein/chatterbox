@@ -1503,6 +1503,84 @@ final class HomeNavTests: XCTestCase {
   } else {XCTFail("no menu on the field")}
  }
 
+ @MainActor private func shot(_ name:String,_ app:XCUIApplication) {
+  let a=XCTAttachment(screenshot:app.screenshot());a.name=name;a.lifetime = .keepAlways;add(a)
+ }
+
+ /// Read aloud, under a reply: the Mac's voice a piece at a time, Pause, Stop, and the iPhone's voice
+ /// when the Mac has none.
+ @MainActor func testReadAloud() async throws {
+  try await fixture("reset"); try await fixture("voice",body:["on":true])
+  let app=openChatLikeAPhone("Loose chat")
+  let read=app.buttons["read-aloud"].firstMatch
+  XCTAssertTrue(read.waitForExistence(timeout:8)); XCTAssertEqual(read.label,"Read aloud")
+  shot("read-aloud-before",app)
+  read.tap()
+  let pause=app.buttons["Pause Reading"].firstMatch
+  XCTAssertTrue(pause.waitForExistence(timeout:8)); XCTAssertEqual(read.label,"Stop")
+  pause.tap()
+  let go=app.buttons["Continue Reading"].firstMatch
+  XCTAssertTrue(go.waitForExistence(timeout:3))
+  shot("read-aloud-paused",app)
+  try await Task.sleep(for:.seconds(4))
+  XCTAssertTrue(go.exists,"paused, it waits")
+  go.tap()
+  let ended=expectation(for:NSPredicate(format:"label == 'Read aloud'"),evaluatedWith:read)
+  await fulfillment(of:[ended],timeout:20)
+  let said=try await fixture("spoken",method:"GET"), spoken=try XCTUnwrap(said as? [String])
+  XCTAssertGreaterThan(spoken.count,1,"in pieces")
+  let all=spoken.joined(separator:" ")
+  XCTAssertTrue(all.hasPrefix("Phase 3: typography engine. The line breaker now uses Knuth-Plass"),all)
+  XCTAssertTrue(all.contains("There's some code on screen.") && all.contains("There's a table on screen."),all)
+  XCTAssertFalse(all.contains("LineBreaker(") || all.contains("31 rivers"),all)
+
+  try await fixture("voice",body:["on":false])
+  read.tap()
+  XCTAssertTrue(app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH 'Reading in the iPhone'")).firstMatch.waitForExistence(timeout:8))
+  shot("read-aloud-iphone-voice",app)
+  read.tap()
+  let stopped=expectation(for:NSPredicate(format:"label == 'Read aloud'"),evaluatedWith:read)
+  await fulfillment(of:[stopped],timeout:5)
+  XCTAssertFalse(app.buttons["Pause Reading"].exists)
+ }
+
+ /// Hold-to-talk puts words in the message box, held or tapped, and sending while it listens doesn't
+ /// fill the box again. What's "said" is made up: simulators have no recognizer.
+ @MainActor func testHoldToTalk() async throws {
+  try await fixture("reset")
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
+                         "CHATTERBOX_PREFERENCES_SUITE":"cb-talk-"+UUID().uuidString,"CHATTERBOX_TEST_TALK":"! fix the header"]
+  app.launch()
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:18)); tab("Chats",app).tap()
+  let row=app.buttons["chat-"+uuid("Loose chat")]
+  for _ in 0..<4 where !row.waitForExistence(timeout:3) || !row.isHittable {app.swipeUp()}
+  row.tap()
+  let box=app.descendants(matching:.any)["messageComposer"].firstMatch, mic=app.buttons["hold-to-talk"].firstMatch
+  XCTAssertTrue(mic.waitForExistence(timeout:8)); XCTAssertTrue(box.exists)
+  XCTAssertGreaterThanOrEqual(mic.frame.width,44)
+  shot("talk-before",app)
+  mic.press(forDuration:1.5)
+  func says(_ text:String) async { await fulfillment(of:[expectation(for:NSPredicate(format:"value == %@",text),evaluatedWith:box)],timeout:6) }
+  await says("fix the header")
+  XCTAssertEqual(mic.label,"Talk","let go, it has stopped")
+  // A tap keeps listening until the next one.
+  mic.tap()
+  let listening=expectation(for:NSPredicate(format:"label == 'Stop Talking'"),evaluatedWith:mic)
+  await fulfillment(of:[listening],timeout:3)
+  shot("talk-listening",app)
+  await says("fix the header ! fix the header")
+  mic.tap()
+  let stopped=expectation(for:NSPredicate(format:"label == 'Talk'"),evaluatedWith:mic)
+  await fulfillment(of:[stopped],timeout:3)
+  // Sent while it's still listening.
+  mic.tap(); await says("fix the header ! fix the header ! fix the header")
+  app.buttons["Send"].firstMatch.tap()
+  try await Task.sleep(for:.seconds(2))
+  XCTAssertFalse((box.value as? String ?? "").contains("header"),"the box stays empty")
+  XCTAssertEqual(mic.label,"Talk")
+ }
+
  /// The same on a regular iPhone.
  @MainActor func testBrowserTypingOnThePage() async throws {
   try await fixture("reset"); try await fixture("browser-live")

@@ -294,6 +294,7 @@ def reset():
  RATE_LIMIT=None;RATE_RETRIES=[];RATE_RETRIED=None
  global RICH,OFFLINE,SIDECHAT,ABOUT,PRESSURE,WORK_LISTED
  PRESSURE=None
+ global VOICE_CHAT;VOICE_CHAT=False
  RICH=False;OFFLINE=False;SIDECHAT=False;ABOUT=False;WORK_LISTED=False
  desk_reset();tasks_reset();issues_reset()
  automations_reset()
@@ -443,9 +444,9 @@ def detail(id):
                 q('motion','Motion','How should it move when a reply finishes?',['Pulse once','Fade','Nothing'])]})
  # A reply with a 3D model (an STL) to preview.
  if s['title']=='Crystal concept':items.append({'id':cid('model-reply'),'kind':'assistant','text':'The crystal stand is ready.','isStreaming':False,'isCommentary':False,'isPending':False,'attachments':[{'id':cid('model-file'),'name':'stand.stl','mediaType':'application/octet-stream','isImage':False}],'isQueued':False})
- if RICH and s['title'] in RICH_ITEMS:
+ if (RICH or VOICE_CHAT and s['title']=='Loose chat') and (s['title'] in RICH_ITEMS or VOICE_CHAT):
   def item(n,kind,text,extra=None):return dict(dict(id=cid(s['title']+'-rich-%d'%n),kind=kind,text=text,isStreaming=False,isCommentary=False,isPending=False,attachments=[],isQueued=False),**(extra or {}))
-  items=[item(n,*x) for n,x in enumerate(RICH_ITEMS[s['title']])]
+  items=[item(n,*x) for n,x in enumerate(RICH_ITEMS.get(s['title'],RICH_ITEMS['Galley']))]
  presets=[{'id':cid('preset-'+t),'title':t,'backend':b,'isActive':t=='Opus','provider':b,'summary':m} for t,b,m in [('Sol','codex','Codex · GPT-6.1-Sol · Low'),('Opus','claude','Claude · Opus 5.5 · Medium'),('Fable','claude','Claude · Fable 5.1'),('Maestro','codex','Codex · GPT-6-Luna')]]
  options={'backend':'claude','model':'opus','effort':'medium','mode':'bypassPermissions','claudeModels':[{'id':'opus','name':'Opus 5.5','detail':'Best for everyday, complex tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'fable','name':'Fable 5.1','detail':'Most capable for your hardest and longest-running tasks','efforts':['low','medium','high','xhigh','max'],'defaultEffort':'medium'},{'id':'sonnet','name':'Sonnet 5','detail':'Efficient for routine tasks','efforts':['low','medium','high'],'defaultEffort':'medium'},{'id':'haiku','name':'Haiku 5','detail':'Fastest for quick answers','efforts':[],'defaultEffort':None}],'codexModels':[{'id':'gpt-6.1-sol','name':'GPT-6.1-Sol','detail':'','efforts':['low','medium','high'],'defaultEffort':'medium'}],'modes':[{'id':'auto','title':'Auto','detail':'Claude handles permission decisions','systemImage':'wand.and.stars','isUnrestricted':False},{'id':'default','title':'Manual','detail':'Always ask before making changes','systemImage':'hand.raised','isUnrestricted':False},{'id':'acceptEdits','title':'Accept edits','detail':'Automatically accept all file edits','systemImage':'pencil','isUnrestricted':False},{'id':'plan','title':'Plan','detail':'Create a plan before making changes','systemImage':'list.bullet.clipboard','isUnrestricted':False},{'id':'bypassPermissions','title':'Bypass permissions','detail':'Accepts all permissions','systemImage':'exclamationmark.shield','isUnrestricted':True}],'presets':[],'openModels':[{'id':'qwen3.5:9b','name':'qwen3.5:9b','detail':'On Shelby-PC','efforts':[]}]}
  d={'revision':1,'summary':s,'settings':'Claude · Opus','items':items,'earlierCount':0,'options':options}
@@ -512,6 +513,7 @@ RICH_ITEMS={
   ('tool','Ran curl -sI https://sdhq.example/shop',{'toolState':'done'}),
   ('assistant','The shop pages were cached for 4 hours, so price changes showed late. The new rules cache product pages for 10 minutes and bypass the cache for the cart and checkout.',{'workedSeconds':96}),
   ('approval','Run wrangler deploy to publish the new cache rules?',{'isPending':True,'detail':'wrangler deploy --env production','approval':{'isPlan':False,'state':'pending'}})]}
+VOICE=True;SPOKEN=[];VOICE_CHAT=False
 def stl():
  # A binary STL pyramid on a square base.
  import struct
@@ -590,6 +592,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
   if self.path in ('/test/model-colors','/v1/model-colors'):
    MODEL_COLORS=body
    return self.reply(MODEL_COLORS)
+  # Replies read aloud: a second and a half of silence for each piece, or a Mac with no voice.
+  global VOICE,SPOKEN,VOICE_CHAT
+  if self.path=='/test/voice':VOICE=body['on'];SPOKEN=[];VOICE_CHAT=True;return self.reply({'ok':True})
+  if self.path=='/v1/voice/speech':
+   if not VOICE:return self.reply({'error':"Voice isn't installed yet: Settings \u2192 Voice."},409)
+   SPOKEN.append(body['text']);import io,wave
+   f=io.BytesIO();w=wave.open(f,'wb');w.setnchannels(1);w.setsampwidth(2);w.setframerate(24000);w.writeframes(bytes(72000));w.close();b=f.getvalue()
+   self.send_response(200);self.send_header('Content-Type','audio/wav');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
   if self.path=="/test/view-icons":VIEW_ICONS=body;return self.reply({"ok":True})
   global USAGE_COLD,USAGE_READS,USAGE_REFRESHES
   if self.path=='/test/usage-cold':
@@ -1035,6 +1045,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
   self.send_error(404)
  def do_GET(self):
   global BROWSER_SELECTED
+  if self.path=='/test/spoken':return self.reply(SPOKEN)
   if self.path=='/test/report-calls':return self.reply(REPORT_CALLS)
   if self.path.startswith('/v1/reports') and REPORTS:
    if REPORTS_DOWN:return self.reply({'error':'The Mac is asleep.'},503)

@@ -98,8 +98,16 @@
 	<string>Take photos to attach to chats, or scan the pairing code shown by $(CHATTERBOX_APP_NAME) on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Chatterbox finds and talks to Chatterbox on your Mac over your network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hold the microphone in the message box to talk, and your words go in the box. What you say stays on this phone.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Chatterbox saves images from your chats to Photos when you ask it to.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Turns what you say into words for the message box, on this phone.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>

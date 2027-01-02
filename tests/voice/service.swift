@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 // Voice mode, the service's end (VoiceHelper): installed or not, started when asked, stopped when idle,
@@ -87,7 +88,31 @@ func check(_ ok: Bool, _ text: String) { print("\(ok ? "PASS" : "FAIL"): \(text)
     check(status["installed"]?.bool == false, "an older one has to be installed again")
 }
 
+/// The voice alone, for the phone, for real.
+@MainActor func speaking(_ folder: String, _ library: String) async throws {
+    let speaker = VoiceHelper(folder: URL(fileURLWithPath: folder), library: URL(fileURLWithPath: library), speakOnly: true)
+    func timed(_ words: String) async throws -> (Double, Double, Int) {
+        let t = Date(), sound = try await speaker.speech(words), took = Date().timeIntervalSince(t)
+        let file = CommandLine.arguments[1] + "/spoken.m4a"
+        try sound.write(to: URL(fileURLWithPath: file))
+        return (took, try AVAudioPlayer(data: sound).duration, sound.count)
+    }
+    let first = try await timed("The page is fixed, and the button is blue.")
+    check(first.0 < 10 && first.1 > 1.5 && first.1 < 6, String(format: "from asleep, a sentence takes %.1f s, and lasts %.1f", first.0, first.1))
+    let long = try await timed(Array(repeating: "This sentence goes on for a little while, and says what changed.", count: 6).joined(separator: " "))
+    check(long.0 < long.1 / 4 && long.2 < Int(long.1 * 9_000), String(format: "%.0f s of speech takes %.1f s to make, and is %d KB", long.1, long.0, long.2 / 1000))
+    async let a = timed("One."), b = timed("Two, at the same time.")
+    let both = try await (a, b)
+    check(both.0.1 > 0.2 && both.1.1 > both.0.1, "two at once both come back")
+    _ = try await speaker.handle(["action": "stop"])
+    do { let status = try await speaker.handle(["action": "status"]); check(status["running"]?.bool == false, "and it stops") }
+}
+
 Task { @MainActor in
+    let args = CommandLine.arguments
+    if args.count > 3, !args[2].isEmpty {
+        do { try await speaking(args[2], args[3]) } catch { check(false, "speaking stopped: \(error)") }
+    } else { print("SKIP: the voice helper isn't installed here, so nothing was said for real") }
     do { try await run() } catch { check(false, "stopped: \(error)") }
     print(failures == 0 ? "All voice service checks passed." : "\(failures) voice service checks failed.")
     exit(failures == 0 ? 0 : 1)

@@ -28,7 +28,7 @@ func check(_ ok: Bool, _ text: String) { print("\(ok ? "PASS" : "FAIL"): \(text)
         ("! now", "Do it", "Do it ! now"), ("and this", "Do that", "Do that and this"), ("and this", "Do that\n", "Do that\nand this"),
         ("!", "", ""), ("", "Kept", "Kept"), ("Plain words.", "", "Plain words."),
     ] {
-        let got = HeardWords.adding(spoken, to: draft)
+        let got = SpokenText.adding(spoken, to: draft)
         check(got == want, "“\(spoken)” after “\(draft)” is “\(got)”" + (got == want ? "" : ", not “\(want)”"))
     }
 
@@ -70,6 +70,8 @@ func check(_ ok: Bool, _ text: String) { print("\(ok ? "PASS" : "FAIL"): \(text)
     check(pieces == ["What changed. It's fixed. First thing. Second thing. There's a table on screen. There's some code on screen. Done!"], "a whole reply: \(pieces)")
     let long = SpokenText.pieces(Array(repeating: "This sentence goes on for a little while.", count: 60).joined(separator: " "))
     check(long.count > 4 && long.allSatisfy { $0.count <= 450 } && long.joined(separator: " ").count == 60 * 42 - 1, "a long one comes in pieces (\(long.count)), with nothing lost")
+    let phone = SpokenText.pieces(Array(repeating: "This sentence goes on for a little while.", count: 60).joined(separator: " "), first: 140)
+    check(phone[0].count <= 140 && phone[1].count > 300 && phone.joined(separator: " ") == long.joined(separator: " "), "the phone's first piece is short (\(phone[0].count), then \(phone[1].count)), with nothing lost")
     check(SpokenText.pieces("```\ncode\n```\n").count == 1 && SpokenText.pieces("---\n\n***").isEmpty, "nothing to read is nothing")
 }
 
@@ -205,8 +207,35 @@ func check(_ ok: Bool, _ text: String) { print("\(ok ? "PASS" : "FAIL"): \(text)
     check(voice.readingProblem?.text.contains("installed") == true, "under the reply too")
 }
 
+/// What the phone asks for when it reads a reply: paired phones only, and only a few sentences.
+@MainActor func phone() async throws {
+    UserDefaults.standard.setVolatileDomain(["companionEnabled": false, "mobilePushEnabled": false, "keepMacAwake": false], forName: UserDefaults.argumentDomain)
+    let server = CompanionServer.shared, model = AppModel()
+    server.model = model
+    UserDefaults.standard.setVolatileDomain(["companionEnabled": true, "mobilePushEnabled": false, "keepMacAwake": false], forName: UserDefaults.argumentDomain)
+    AppPreferences.defaults.set(true, forKey: "companionEnabled")
+    func ask(_ path: String, _ body: some Encodable, _ token: String? = nil) async throws -> HTTPResponse {
+        await server.respondAsync(to: HTTPRequest(method: "POST", path: path, query: [:], headers: token.map { [Companion.tokenHeader.lowercased(): $0] } ?? [:], body: try Companion.encoder.encode(body)))
+    }
+    let paired = try await ask("/v1/pair", Companion.PairRequest(code: server.pairingCode, deviceName: "Voice test"))
+    let token = try Companion.decoder.decode(Companion.PairResponse.self, from: paired.body).token
+    var said: [String] = []
+    RuntimeHooks.speech = { said.append($0); return Data("sound".utf8) }
+    let path = "/v1/voice/speech"
+    let stranger = try await ask(path, Companion.SpeechRequest(text: "Hello."))
+    check(stranger.status == 401 && said.isEmpty, "a phone that isn't paired hears nothing")
+    let good = try await ask(path, Companion.SpeechRequest(text: "Hello."), token)
+    check(good.status == 200 && good.body == Data("sound".utf8) && said == ["Hello."] && good.contentType == "audio/mp4", "a paired one gets the sound")
+    let empty = try await ask(path, Companion.SpeechRequest(text: ""), token), huge = try await ask(path, Companion.SpeechRequest(text: String(repeating: "a", count: 2001)), token)
+    check(empty.status == 400 && huge.status == 400 && said.count == 1, "nothing, or too much, is refused")
+    RuntimeHooks.speech = { _ in throw RuntimeFailure("Voice isn't installed yet: Settings → Voice.") }
+    let none = try await ask(path, Companion.SpeechRequest(text: "Hello."), token)
+    check(none.status == 409 && String(decoding: none.body, as: UTF8.self).contains("installed"), "without voice installed, it says so")
+}
+
 Task { @MainActor in
     words()
+    do { try await phone() } catch { check(false, "the phone's requests stopped: \(error)") }
     let args = CommandLine.arguments
     if args.count > 3, FileManager.default.fileExists(atPath: args[2] + "/installed") {
         do { try await real(args[2], args[3], args[1]) } catch { check(false, "stopped: \(error)") }

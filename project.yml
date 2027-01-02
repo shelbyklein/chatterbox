@@ -195,6 +195,11 @@ targets:
         - UIInterfaceOrientationLandscapeLeft
         - UIInterfaceOrientationLandscapeRight
         NSCameraUsageDescription: Take photos to attach to chats, or scan the pairing code shown by $(CHATTERBOX_APP_NAME) on your Mac.
+        NSMicrophoneUsageDescription: Hold the microphone in the message box to talk, and your words go in the box. What you say stays on this phone.
+        NSSpeechRecognitionUsageDescription: Turns what you say into words for the message box, on this phone.
+        # Read aloud carries on with the phone locked.
+        UIBackgroundModes:
+        - audio
         NSLocalNetworkUsageDescription: Chatterbox finds and talks to Chatterbox on
           your Mac over your network.
         NSBonjourServices:
