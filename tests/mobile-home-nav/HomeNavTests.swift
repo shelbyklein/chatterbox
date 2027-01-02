@@ -12,6 +12,26 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout: 18))
   return app
  }
+ /// Taps Done in Settings. Scrolling down hides the navigation bar on the Duo; scrolling back shows it.
+ @MainActor private func settingsDone(_ app:XCUIApplication) {
+  let done=app.buttons["Done"]
+  for _ in 0..<4 where !done.exists { app.swipeDown() }
+  XCTAssertTrue(done.waitForExistence(timeout:5)); done.tap()
+ }
+ /// Types in the message box, then waits for it to stop moving. Typed text hides the simulated Duo's
+ /// keyboard, which comes back after the last letter and moves Send out from under the next tap.
+ @MainActor private func typeMessage(_ text:String,_ box:XCUIElement,_ app:XCUIApplication) {
+  box.tap(); box.typeText(text)
+  let keyboard=app.keyboards.firstMatch
+  XCTAssertTrue(keyboard.waitForExistence(timeout:10), "the keyboard comes up")
+  var last=CGRect.null, still=0
+  for _ in 0..<40 where still<3 {
+   let now=box.frame
+   still = now == last && keyboard.exists && now.maxY <= keyboard.frame.minY ? still+1 : 0
+   last=now; usleep(200_000)
+  }
+  XCTAssertGreaterThanOrEqual(still,3, "the message box settles above the keyboard")
+ }
  /// Opens a chat from the Chats tab in an app launched as on a real phone. A tab given as a launch
  /// argument (chatterboxHome) outranks the one tapped later, so coming back to the app returns to it.
  @MainActor private func openChatLikeAPhone(_ name:String) -> XCUIApplication {
@@ -2004,7 +2024,9 @@ final class HomeNavTests: XCTestCase {
   // The test runner can't read another app's clipboard: paste into the message box instead.
   let composer=field("messageComposer", app)
   composer.tap(); composer.press(forDuration:1.0)
-  let paste=app.menuItems["Paste"].exists ? app.menuItems["Paste"] : app.buttons["Paste"]
+  // A menu item or a button, depending on the iOS version: wait for whichever appears.
+  let paste=app.descendants(matching:.any).matching(NSPredicate(format:"label == 'Paste' AND (elementType == %d OR elementType == %d)",
+    XCUIElement.ElementType.menuItem.rawValue,XCUIElement.ElementType.button.rawValue)).firstMatch
   XCTAssertTrue(paste.waitForExistence(timeout:5), "a Paste option"); paste.tap()
   let pasted=(composer.value as? String) ?? ""
   XCTAssertTrue(pasted.hasPrefix("Hey Lauren,") && pasted.contains("• Sitemap: Where") && !pasted.contains("Before you send") && !pasted.contains("Subject"), "only the body, clean: \(pasted)")
@@ -3772,13 +3794,15 @@ final class HomeNavTests: XCTestCase {
 
  @MainActor func testQueuedSinglePrompt() async throws {
   try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
-  deskColumn("working",app) // To do, Working, Ready, Waiting, Done since 2026-12-11
-  let galley=app.buttons["desk-working-"+deskID("Galley")]
-  XCTAssertTrue(galley.waitForExistence(timeout:8)); galley.tap()
+  let app=XCUIApplication()
+  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
+                         "CHATTERBOX_PREFERENCES_SUITE":"queued-"+UUID().uuidString]
+  app.launch()
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:18)); tab("Activity",app).tap()
+  let galley=activity("Working: Galley",app) // a running chat
+  XCTAssertTrue(galley.waitForExistence(timeout:15)); galley.tap()
   let box=field("messageComposer",app)
-  XCTAssertTrue(box.waitForExistence(timeout:10)); box.tap(); box.typeText("Check the banner sizes")
+  XCTAssertTrue(box.waitForExistence(timeout:10)); typeMessage("Check the banner sizes",box,app)
   let queue=app.buttons["queueComposerMessage"]
   XCTAssertTrue(queue.waitForExistence(timeout:5), "a running session queues"); queue.tap()
   let tray=app.descendants(matching:.any)["queued-messages-tray"]
@@ -3797,7 +3821,7 @@ final class HomeNavTests: XCTestCase {
   capture("queued-single-direct", app)
 
   // Queue a second prompt: header appears with Auto-resume on the far left; tapping header bar expands & collapses.
-  box.tap(); box.typeText("And the footer links")
+  typeMessage("And the footer links",box,app)
   XCTAssertTrue(queue.waitForExistence(timeout:5)); queue.tap()
   let toggle=app.buttons["queued-toggle"]
   let autoBtn=app.buttons["queued-auto-resume-toggle"]
@@ -3863,7 +3887,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(box.waitForExistence(timeout:10))
   // Go offline, type a prompt, and tap Send.
   try await fixture("offline")
-  box.tap(); box.typeText("Remember to check the print bleed")
+  typeMessage("Remember to check the print bleed",box,app)
   let sendBtn=app.buttons["Send"]
   XCTAssertTrue(sendBtn.waitForExistence(timeout:5)); sendBtn.tap()
   // Prompt lands safely in the offline waiting card (not lost or stuck unsent in the text box).
@@ -3997,7 +4021,7 @@ final class HomeNavTests: XCTestCase {
   picker.buttons["Left"].tap()
   XCTAssertTrue(picker.buttons["Left"].isSelected)
   capture("hide-keyboard-setting", app)
-  app.buttons["Done"].tap()
+  settingsDone(app)
   let chat = app.buttons["chat-"+uuid("Chatterbox")]
   XCTAssertTrue(chat.waitForExistence(timeout: 6))
   chat.tap()
@@ -4015,7 +4039,7 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(saved.buttons["Left"].isSelected, "setting survives relaunch")
   saved.buttons["None"].tap()
   XCTAssertTrue(saved.buttons["None"].isSelected)
-  app.buttons["Done"].tap()
+  settingsDone(app)
   XCTAssertTrue(chat.waitForExistence(timeout: 6))
   chat.tap()
   XCTAssertTrue(composer.waitForExistence(timeout: 8))
@@ -4069,10 +4093,7 @@ final class HomeNavTests: XCTestCase {
   if app.buttons["Cancel"].exists { app.buttons["Cancel"].tap() }
   else { app.navigationBars["Settings"].tap() }   // a tap outside the popover dismisses it
   XCTAssertTrue(confirm.waitForNonExistence(timeout:5), "dismissed without unpairing")
-  // Scrolling to the footer hides the navigation bar on Duo.
-  for _ in 0..<4 where !app.buttons["Done"].exists { app.swipeDown() }
-  XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout:5))
-  app.buttons["Done"].tap()
+  settingsDone(app)
   XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:5), "still paired")
  }
  /// Usage sheet from the Home Screen widget plus widget quick-start new chats, error recovery,
