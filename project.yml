@@ -120,6 +120,7 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         ChatterboxFlavor: $(CHATTERBOX_FLAVOR)
         ChatterboxThreadLink: 1
+        NSMicrophoneUsageDescription: Hold the microphone button to talk, and your words go in the message box. What you say stays on this Mac.
         CFBundleURLTypes:
         - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER).chat
           CFBundleURLSchemes:

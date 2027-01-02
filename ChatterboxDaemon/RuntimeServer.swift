@@ -253,6 +253,10 @@ import CoreFoundation
             case "pressure":
                 // How hard the Mac is working, and what's held back (PressureMonitor).
                 result=try PressureHooks.snapshot().map{try JSON.value($0)} ?? .null
+            case "voice":
+                // Where the voice helper listens, and its key: this Mac's window only.
+                guard role == "ui" else { throw RuntimeFailure("permission_denied") }
+                result = try await VoiceHelper.shared.handle(r.body)
             case "browserLibrary":
                 guard role == "ui" else { throw RuntimeFailure("permission_denied") }
                 let action = try r.body.decode(BrowserLibrary.Request.self)

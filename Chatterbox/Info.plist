@@ -33,5 +33,7 @@
 	<string>$(CHATTERBOX_FLAVOR)</string>
 	<key>ChatterboxThreadLink</key>
 	<integer>1</integer>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Hold the microphone button to talk, and your words go in the message box. What you say stays on this Mac.</string>
 </dict>
 </plist>
