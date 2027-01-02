@@ -21,7 +21,10 @@ final class HomeNavTests: XCTestCase {
  /// Types in the message box, then waits for it to stop moving. Typed text hides the simulated Duo's
  /// keyboard, which comes back after the last letter and moves Send out from under the next tap.
  @MainActor private func typeMessage(_ text:String,_ box:XCUIElement,_ app:XCUIApplication) {
-  box.tap(); box.typeText(text)
+  box.tap(); box.typeText(text); keyboardSettles(box,app)
+ }
+ /// Waits for the keyboard to be up and the message box to have stopped moving above it.
+ @MainActor private func keyboardSettles(_ box:XCUIElement,_ app:XCUIApplication) {
   let keyboard=app.keyboards.firstMatch
   XCTAssertTrue(keyboard.waitForExistence(timeout:10), "the keyboard comes up")
   var last=CGRect.null, still=0
@@ -462,7 +465,7 @@ final class HomeNavTests: XCTestCase {
  @MainActor func testSwitchTabsFromHub() async throws {
   try await fixture("reset")
   try await fixture("hub-spaces")
-  let app = deskApp(directToDesk:false)
+  let app = freshApp()
   app.launch()
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:18))
   tab("Hubs",app).tap()
@@ -478,7 +481,7 @@ final class HomeNavTests: XCTestCase {
   thread.tap()
   let box = field("messageComposer",app)
   XCTAssertTrue(box.waitForExistence(timeout:8))
-  deskTab(app).tap()
+  tab("Agents",app).tap()
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:6), "Returning to Agents shows the list")
   tab("Hubs",app).tap()
   XCTAssertTrue(box.waitForNonExistence(timeout:4))
@@ -488,7 +491,7 @@ final class HomeNavTests: XCTestCase {
 
  @MainActor func testSwitchTabsKeepsAllChatsScope() async throws {
   try await fixture("reset")
-  let app = deskApp(directToDesk:false)
+  let app = freshApp()
   app.launch()
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:18))
   tab("Chats",app).tap()
@@ -672,7 +675,7 @@ final class HomeNavTests: XCTestCase {
   let field = app.textFields["global-search-field"]
   XCTAssertTrue(field.waitForExistence(timeout: 5))
   field.typeText("archery")
-  let coach = app.buttons["global-result-"+deskID("Coach Archie")]
+  let coach = app.buttons["global-result-"+uuid("Coach Archie")]
   XCTAssertTrue(coach.waitForExistence(timeout:5), "Studio name finds its sessions")
   XCTAssertTrue(app.buttons.matching(NSPredicate(format:"label CONTAINS 'USA Archery Agent'")).firstMatch.exists)
   XCTAssertFalse(app.buttons["global-result-"+uuid("Chatterbox")].exists)
@@ -2625,14 +2628,13 @@ final class HomeNavTests: XCTestCase {
   promoted=try await fixture("promotions",method:"GET") as! [String:[String:Any]]
   XCTAssertNil(promoted["Loose chat"]?["newFolderName"])
  }
- // MARK: The Desk (plans/front-desk.md, plans/desk-board.md)
+ // MARK: Agents
 
-
- /// Agents is Tab 1 (primary pathway to the Desk), keeping the tab bar at five so Chats
+ /// Agents is Tab 1, keeping the tab bar at five so Chats
  /// stays visible; Agent sessions never appear in Projects, Studios, or Chats.
  @MainActor func testAgentsTopLevelTab() async throws {
   try await fixture("reset")
-  let app=deskApp(directToDesk: false); app.launch()
+  let app=freshApp(); app.launch()
   // Fresh launch lands on Agents, showing the scoped Agent card.
   XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:20), "fresh launch opens Agents tab")
   XCTAssertTrue(app.staticTexts["USA Archery"].exists, "Agent card shows its scope subtitle")
@@ -2674,33 +2676,28 @@ final class HomeNavTests: XCTestCase {
  /// card's buttons and the session list's last row end above it.
  @MainActor func testScrollClearsTabBar() async throws {
   try await fixture("reset")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  guard deskPhone(app), app.tabBars.firstMatch.exists else { return }
+  let app=freshApp(); app.launch()
+  XCTAssertTrue(tab("Activity",app).waitForExistence(timeout:20))
+  // The closed Duo's tabs are a column at the side: nothing to clear at the bottom.
+  guard app.tabBars.firstMatch.exists, app.tabBars.firstMatch.frame.width > app.tabBars.firstMatch.frame.height else { return }
   let bar=app.tabBars.firstMatch.frame.minY
-  for _ in 0..<4 { app.swipeUp() }
-  try await Task.sleep(for:.seconds(1))
-  let cards=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","desk-working-")).allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 }
-  let open=cards.max { $0.frame.maxY < $1.frame.maxY }
-  XCTAssertNotNil(open)
-  if let open { XCTAssertLessThanOrEqual(open.frame.maxY, bar, "Working's last card ends above the tab bar (\(open.frame.maxY) vs \(bar))") }
-  capture("desk-scrolled-end", app)
-  deskColumn("todo",app)
-  for _ in 0..<4 { app.swipeUp() }
-  try await Task.sleep(for:.seconds(1))
-  let ignore=app.buttons["desk-ignore-"+deskID("printer")]
-  XCTAssertTrue(ignore.exists)
-  XCTAssertLessThanOrEqual(ignore.frame.maxY, bar, "To do's last button ends above the tab bar (\(ignore.frame.maxY) vs \(bar))")
-  tab("Projects",app).tap()
+  func lastRowClears(_ list:String,_ rows:NSPredicate) async throws {
+   for _ in 0..<6 { app.swipeUp() }
+   try await Task.sleep(for:.seconds(1))
+   let shown=app.descendants(matching:.any).matching(rows).allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 }
+   let last=shown.max { $0.frame.maxY < $1.frame.maxY }
+   XCTAssertNotNil(last, "\(list) has rows")
+   if let last { XCTAssertLessThanOrEqual(last.frame.maxY, bar + 1, "\(list)'s last row ends above the tab bar (\(last.identifier): \(last.frame.maxY) vs \(bar))") }
+   capture(list.lowercased()+"-scrolled-end", app)
+  }
+  tab("Activity",app).tap()
+  XCTAssertTrue(activity("Working: Galley",app).waitForExistence(timeout:10))
+  try await lastRowClears("Activity", NSPredicate(format:"identifier BEGINSWITH 'activity-recent-' OR label BEGINSWITH 'Working: ' OR label BEGINSWITH 'New reply: '"))
+  showAllChats(app)
   XCTAssertTrue(app.buttons["chat-"+uuid("SDHQ")].waitForExistence(timeout:10))
-  for _ in 0..<6 { app.swipeUp() }
-  try await Task.sleep(for:.seconds(1))
-  let rows=app.buttons.matching(NSPredicate(format:"identifier BEGINSWITH %@","chat-")).allElementsBoundByIndex.filter { $0.exists && $0.frame.height > 0 }
-  let last=rows.max { $0.frame.maxY < $1.frame.maxY }
-  XCTAssertNotNil(last)
-  if let last { XCTAssertLessThanOrEqual(last.frame.maxY, bar + 1, "the list's last row ends above the tab bar (\(last.identifier): \(last.frame.maxY) vs \(bar))") }
-  capture("projects-scrolled-end", app)
+  try await lastRowClears("All", NSPredicate(format:"identifier BEGINSWITH 'chat-' AND elementType == %d", XCUIElement.ElementType.button.rawValue))
  }
+
  // MARK: Automations (MobileAutomations.swift)
 
  /// Automations from the ⋯ menu: each routine once (seven weekday automations read "Every
@@ -2895,14 +2892,8 @@ final class HomeNavTests: XCTestCase {
  /// menu starts one (name, brief, agent) and carries the task items.
  @MainActor func testWorkThreads() async throws {
   try await fixture("reset"); try await fixture("tasks"); try await fixture("sidechat")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  deskColumn("ready",app)
-  // The card's text isn't a button: a touch there (often a scroll starting) stays on the Desk.
-  let cardText=app.descendants(matching:.any)["desk-ready-"+uuid("Chatterbox")]
-  XCTAssertTrue(cardText.waitForExistence(timeout:5)); cardText.tap()
-  XCTAssertFalse(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:2), "tapping the text doesn't open the session")
-  let front=app.buttons["desk-ready-open-"+uuid("Chatterbox")]
+  let app=chatterboxHome()
+  let front=app.buttons["chat-"+uuid("Chatterbox")]
   XCTAssertTrue(front.waitForExistence(timeout:5)); front.tap()
   XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
   // Open work threads appear as one-tap pills right above the transcript (Shelby, 2026-12-03),
@@ -2913,21 +2904,21 @@ final class HomeNavTests: XCTestCase {
   // About: a swipe in from the right edge opens it (the title does too), and puts the
   // keyboard away.
   let composerField=field("messageComposer",app)
-  if composerField.waitForExistence(timeout:5) { composerField.tap(); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout:5)) }
-  // From the chat's own right edge, where its bar ends (on a closed Duo the window's edge is
-  // the rail, not the chat).
+  XCTAssertTrue(composerField.waitForExistence(timeout:5)); composerField.tap(); keyboardSettles(composerField,app)
+  // From the chat's own right edge, above the message box (on a closed Duo the window's edge
+  // is the tab column, not the chat).
   let window=app.windows.firstMatch
-  let edgeX=app.navigationBars.firstMatch.frame.maxX-6, midY=window.frame.midY
+  let edgeX=composerField.frame.maxX+12, edgeY=composerField.frame.minY-90
   let origin=window.coordinate(withNormalizedOffset:.zero)
-  origin.withOffset(CGVector(dx:edgeX, dy:midY)).press(forDuration:0.05, thenDragTo:origin.withOffset(CGVector(dx:edgeX-180, dy:midY)))
+  origin.withOffset(CGVector(dx:edgeX, dy:edgeY)).press(forDuration:0.05, thenDragTo:origin.withOffset(CGVector(dx:edgeX-180, dy:edgeY)))
   XCTAssertTrue(app.descendants(matching:.any)["aboutPanel"].waitForExistence(timeout:5), "swiping in from the right edge opens the sidebar")
   XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout:3), "opening the sidebar hides the keyboard")
   openAbout(app)
   let columns=app.buttons["work-chip-C4F14522-94D6-5AF4-BCF1-77AE08737652"], tabs=app.buttons["work-chip-CFD6F12A-EE25-5C7D-BCE0-C004F850001E"]
   XCTAssertTrue(columns.waitForExistence(timeout:8) && tabs.exists, "About lists each work thread")
   XCTAssertEqual(columns.label, "Work thread Desk board columns, Working"); XCTAssertEqual(tabs.label, "Work thread Phone tabs, Ready", "with its state")
-  // Notes first, what it made, the Actions, its tools, where it works; then status.
-  let order=["notes","outputs","work","tools","place","status"].map { app.descendants(matching:.any)["about-section-"+$0].frame.minY }
+  // What it made, the Actions, its tools, where it works; then status and runs.
+  let order=["outputs","work","tools","place","status","runs"].map { app.descendants(matching:.any)["about-section-"+$0].frame.minY }
   XCTAssertEqual(order, order.sorted(), "sections in Shelby's order: \(order)")
   let panel=app.descendants(matching:.any)["aboutPanel"]
   // Scroll inside the drawer (its content runs past the screen, so swipe on the screen, not the element).
@@ -2935,11 +2926,12 @@ final class HomeNavTests: XCTestCase {
     let x=app.windows.firstMatch.frame.maxX-120, o=app.windows.firstMatch.coordinate(withNormalizedOffset:.zero), h=app.windows.firstMatch.frame.height
     o.withOffset(CGVector(dx:x, dy:h*(up ? 0.75 : 0.3))).press(forDuration:0.05, thenDragTo:o.withOffset(CGVector(dx:x, dy:h*(up ? 0.3 : 0.75))))
   }
-  for _ in 0..<4 where !app.buttons["about-archive"].exists { scrollDrawer(true) }
-  XCTAssertTrue(app.buttons["about-rename"].exists && app.buttons["about-archive"].exists, "Actions has the session's own actions")
+  for _ in 0..<4 where !(app.buttons["about-restart"].exists && app.buttons["about-restart"].isHittable) { scrollDrawer(true) }
+  XCTAssertTrue(app.buttons["about-rename"].exists && app.buttons["about-restart"].exists, "Actions has the session's own actions")
+  XCTAssertFalse(app.buttons["about-archive"].exists, "the main Chatterbox thread can't be archived")
   capture("about-actions-section",app)
   for _ in 0..<4 { scrollDrawer(false) }
-  for section in ["status","place","work","outputs","notes","tools","runs"] {
+  for section in ["status","place","work","outputs","tools","runs"] {
    XCTAssertTrue(app.descendants(matching:.any)["about-section-"+section].exists, "About shows its "+section+" section")
   }
   XCTAssertTrue(app.descendants(matching:.any)["about-context"].exists, "a context bar: the Mac reported how full it is")
@@ -2947,22 +2939,16 @@ final class HomeNavTests: XCTestCase {
   XCTAssertTrue(app.descendants(matching:.any)["about-output-pdf"].exists && app.descendants(matching:.any)["about-output-link"].exists
                 && app.descendants(matching:.any)["about-output-draft"].exists && app.buttons["about-thumbnail"].exists, "outputs: an image, a PDF, a published page and a draft")
   XCTAssertTrue(app.staticTexts["graft, MCP server, on"].exists && app.staticTexts["cinema4d, MCP server, off"].exists, "tools as chips, the off one too")
-  XCTAssertTrue(app.descendants(matching:.any)["about-model-row"].exists && app.buttons["model-current"].exists, "the compact model picker")
   capture("phone-about", app)
   // A drawer from the right edge, the whole height (Shelby, 2026-11-20; it dropped from the top).
   let screen=app.windows.firstMatch.frame
   XCTAssertGreaterThan(panel.frame.minX, screen.minX+20, "it leaves the chat showing on the left")
   XCTAssertGreaterThan(panel.frame.height, screen.height*0.6, "the whole height, not a drop-down")
   capture("phone-about-full", app)
-  // The model row opens the picker's menu.
-  app.buttons["model-current"].tap()
-  XCTAssertTrue(modelItem("Sonnet 5",app).waitForExistence(timeout:5), "the model row lists the models")
-  modelItem("Opus 5.5",app).tap()
   // A sparse thread hides what it doesn't have: no Tools or Runs here in a plain work thread (checked below).
-  // The session menu: Start a Work Thread, and Unlink (it carries a task).
+  // The session menu: Start a Work Thread.
   app.buttons["Session Menu"].tap()
-  XCTAssertTrue(app.buttons["menu-start-work"].waitForExistence(timeout:5) && app.buttons["menu-unlink-task"].exists, "the menu: Start a Work Thread and Unlink from Task")
-  XCTAssertFalse(app.buttons["menu-make-task"].exists, "not Make This a Task: it is one")
+  XCTAssertTrue(app.buttons["menu-start-work"].waitForExistence(timeout:5), "the menu: Start a Work Thread")
   app.buttons["menu-start-work"].tap()
   let title=app.textFields["work-title"]
   XCTAssertTrue(title.waitForExistence(timeout:5)); title.tap(); title.typeText("Release notes")
@@ -2987,10 +2973,10 @@ final class HomeNavTests: XCTestCase {
   XCTAssertFalse(app.descendants(matching:.any)["about-section-tools"].exists || app.descendants(matching:.any)["about-section-runs"].exists
                  || app.descendants(matching:.any)["about-section-outputs"].exists, "empty sections are hidden")
   XCTAssertFalse(app.descendants(matching:.any)["about-context"].exists, "no context bar without a real number")
-  app.buttons["chat-title"].tap()
+  aboutButton(app).tap()
   XCTAssertTrue(app.descendants(matching:.any)["aboutPanel"].waitForNonExistence(timeout:5), "the title closes it again")
   app.buttons["Session Menu"].tap()
-  XCTAssertTrue(app.buttons["menu-make-task"].waitForExistence(timeout:5) || app.buttons["menu-unlink-task"].exists, "task items in its menu too")
+  XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout:5), "its menu is open")
   XCTAssertFalse(app.buttons["menu-start-work"].exists, "a work thread can't start work threads")
   // Closed by a tap above it.
   app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.07)).tap()
@@ -3038,11 +3024,16 @@ final class HomeNavTests: XCTestCase {
   if segment.waitForExistence(timeout:3), !segment.isSelected { segment.tap() }
  }
  @MainActor func openAbout(_ app:XCUIApplication) {
-  let title=app.buttons["chat-title"]
-  XCTAssertTrue(title.waitForExistence(timeout:8))
-  if !app.descendants(matching:.any)["aboutPanel"].exists { title.tap() }
+  if !app.descendants(matching:.any)["aboutPanel"].exists { aboutButton(app).tap() }
   XCTAssertTrue(app.descendants(matching:.any)["aboutPanel"].waitForExistence(timeout:5), "the title opens About")
  }
+ /// The title, or the header's sidebar button: a running chat's buttons leave an iPhone no room for the title.
+ @MainActor func aboutButton(_ app:XCUIApplication) -> XCUIElement {
+  let title=app.buttons["chat-title"], side=app.buttons["header-sidebar"]
+  XCTAssertTrue(title.waitForExistence(timeout:3) || side.waitForExistence(timeout:5))
+  return title.exists ? title : side
+ }
+
  /// Wide (an open iPhone Duo, an iPad): About is a column in the session list's place, beside the
  /// conversation, toggled from the title.
  @MainActor func testAboutColumnOnWideLayout() async throws {
@@ -3061,7 +3052,7 @@ final class HomeNavTests: XCTestCase {
   var app = launch(["-mobileAboutColumnOpen", "NO"])
   guard min(app.windows.firstMatch.frame.width,app.windows.firstMatch.frame.height)>=600 else { throw XCTSkip("needs an open Duo or an iPad") }
   func openChatterbox() {
-   XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:15)); tab("Projects",app).tap()
+   XCTAssertTrue(tab("Chatterbox",app).waitForExistence(timeout:15)); tab("Chatterbox",app).tap()
    let project=app.buttons["chat-"+uuid("Chatterbox")]
    XCTAssertTrue(project.waitForExistence(timeout:10)); project.tap()
    XCTAssertTrue(app.staticTexts["Hi! This is Chatterbox."].waitForExistence(timeout:10))
@@ -3111,55 +3102,26 @@ final class HomeNavTests: XCTestCase {
   app.buttons["about-column-close"].tap()
   XCTAssertTrue(app.descendants(matching:.any)["aboutColumn"].waitForNonExistence(timeout:5), "Close hides it")
  }
- /// Fresh preferences for Assistants/Desk tests. By default launches straight into Desk
- /// (`-mobileChatListPage desk`) so board-focused tests stay concise; pass `directToDesk: false`
- /// to test the fresh-launch Assistants landing experience.
- @MainActor func deskApp(directToDesk: Bool = true) -> XCUIApplication {
+ /// An app with fresh preferences: it opens on Agents, the first tab.
+ @MainActor func freshApp() -> XCUIApplication {
   let app=XCUIApplication()
   app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort,
-                         "CHATTERBOX_PREFERENCES_SUITE":"desk-"+UUID().uuidString]
-  if directToDesk { app.launchArguments = ["-mobileChatListPage", "desk"] }
+                         "CHATTERBOX_PREFERENCES_SUITE":"fresh-"+UUID().uuidString]
   return app
  }
- /// Tab 1 (Agents, which hosts the Desk): its tab bar button.
- @MainActor func deskTab(_ app:XCUIApplication) -> XCUIElement {
-  let phone=app.tabBars.buttons["Agents"]
-  return phone.exists ? phone : app.buttons.matching(NSPredicate(format:"label == %@","Agents")).firstMatch
+ /// Chats · All: every session but the Agents', newest first.
+ @MainActor func showAllChats(_ app:XCUIApplication) {
+  tab("Chats",app).tap()
+  let all=app.segmentedControls.buttons["All"].firstMatch
+  XCTAssertTrue(all.waitForExistence(timeout:8)); if !all.isSelected { all.tap() }
  }
- var approve: String { "desk-allow-"+deskID("approval") }
- static let deskColumns=["todo","active","waiting","done"]
- /// The board one column at a time, under tabs (a phone), rather than side by side.
- @MainActor func deskPhone(_ app:XCUIApplication) -> Bool { app.buttons["desk-tab-todo"].exists }
- /// A column's header, side by side (wide).
- @MainActor func deskHeader(_ id:String,_ app:XCUIApplication) -> XCUIElement { app.descendants(matching:.any)["desk-section-"+id] }
- /// Each column's name and count, left to right: its tab's label on a phone, its header's when wide.
- @MainActor func deskCounts(_ app:XCUIApplication) -> [String] {
-  let phone=deskPhone(app)
-  return Self.deskColumns.map { phone ? app.buttons["desk-tab-"+$0].label : deskHeader($0,app).label }
+ /// Opens a session from Chats · All, wherever it lives.
+ @MainActor func openFromAll(_ name:String,_ app:XCUIApplication) {
+  XCTAssertTrue(tab("Chats",app).waitForExistence(timeout:20)); showAllChats(app)
+  let row=app.buttons["chat-"+uuid(name)]
+  XCTAssertTrue(row.waitForExistence(timeout:10)); reveal(row,app); row.tap()
  }
- /// Shows a column: its tab on a phone; wide, the board scrolled sideways (by its header row)
- /// until the column is on screen.
- @MainActor func deskColumn(_ id:String,_ app:XCUIApplication) {
-  if deskPhone(app) { app.buttons["desk-tab-"+id].tap(); return }
-  let header=deskHeader(id,app), window=app.windows.firstMatch
-  for _ in 0..<8 {
-   // The header's frame is its name and count; the column is 320 points wide.
-   let frame=header.frame, width=window.frame.width, right=frame.minX+320
-   guard frame.minX < 0 || right > width else { return }
-   let y=frame.midY, toLeft=right > width
-   let from=window.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:width*(toLeft ? 0.75 : 0.25),dy:y))
-   let to=window.coordinate(withNormalizedOffset:.zero).withOffset(CGVector(dx:width*(toLeft ? 0.3 : 0.7),dy:y))
-   // Held before letting go: no fling past the column.
-   from.press(forDuration:0.05,thenDragTo:to,withVelocity:.slow,thenHoldForDuration:0.2)
-   usleep(400_000)
-  }
- }
- /// The fixture's Desk ids (server.py: uuid5(NAMESPACE_URL, "home:desk-" + name), or a chat's).
- func deskID(_ name:String) -> String {
-  ["approval":"773D2651-D545-5E7B-A576-E90FF28EDEE7","questions":"D9A5D613-012B-5519-BD59-215AB5DB6C89",
-   "banner":"C31C4CB5-3FC1-5902-9C75-2F9B0D2AEA1E","printer":"6C35F22A-7C4E-54AD-9EFD-93BD619DC7C3",
-   "Galley":"B5BBD354-BAAF-5AB3-B7FE-3ACD63B384E2","Coach Archie":"F982B462-68F5-509B-8E10-9946C3F0A1B1"][name]!
- }
+ /// What the app asked the Mac's work-thread endpoint to do, oldest first.
  func deskCalls() async throws -> [[String:Any]] { try await fixture("desk-calls",method:"GET") as? [[String:Any]] ?? [] }
  /// Each new-chat-options query the app made, oldest first.
  func newChatQueries() async throws -> [[String:String]] { try await fixture("new-chat-options",method:"GET") as? [[String:String]] ?? [] }
@@ -3180,8 +3142,7 @@ final class HomeNavTests: XCTestCase {
    XCUIElement.ElementType.button.rawValue, XCUIElement.ElementType.switch.rawValue, XCUIElement.ElementType.menuItem.rawValue, name, name+",")).firstMatch
  }
  /// The note a start leaves on the Desk: it runs in the background, with Open.
- @MainActor func startedNote(_ app:XCUIApplication) -> XCUIElement { app.descendants(matching:.any)["desk-started"] }
- /// Scrolls the Desk until the element is on screen.
+ /// Scrolls until the element is on screen.
  @MainActor func reveal(_ element:XCUIElement,_ app:XCUIApplication) {
   for _ in 0..<5 where !(element.exists && element.isHittable) { app.swipeUp() }
  }
@@ -3310,10 +3271,10 @@ final class HomeNavTests: XCTestCase {
  @MainActor func testAgentCardsExcludeWork() async throws {
   try await fixture("reset")
   try await fixture("space-work")
-  let app = deskApp(directToDesk:false)
+  let app = freshApp()
   app.launchArguments = ["-mobileChatListPage","agents","-deskIntroduced","YES"]
   app.launch()
-  if deskTab(app).waitForExistence(timeout: 10) { deskTab(app).tap() }
+  if tab("Agents",app).waitForExistence(timeout: 10) { tab("Agents",app).tap() }
   let card = app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH 'agent-card-'")).firstMatch
   XCTAssertTrue(card.waitForExistence(timeout:12))
   XCTAssertFalse(app.descendants(matching:.any).matching(NSPredicate(format:"identifier BEGINSWITH 'agent-child-'")).firstMatch.exists)
@@ -3658,11 +3619,8 @@ final class HomeNavTests: XCTestCase {
 
  @MainActor func testQuestionCardHeight() async throws {
   try await fixture("reset"); try await fixture("tall-question")
-  let app=deskApp(); app.launch()
-  XCTAssertTrue(deskTab(app).waitForExistence(timeout:20))
-  deskColumn("working",app)
-  let open=app.buttons["desk-open-"+deskID("questions")]
-  XCTAssertTrue(open.waitForExistence(timeout:8)); reveal(open, app); open.tap()
+  let app=freshApp(); app.launch()
+  openFromAll("Tracker Trapper",app)
   let card=app.descendants(matching:.any)["active-question-composer"]
   XCTAssertTrue(card.waitForExistence(timeout:10), "the question takes the message box's place")
   try await Task.sleep(for:.milliseconds(800))
@@ -4811,83 +4769,32 @@ final class HomeNavTests: XCTestCase {
   executionTimeAllowance = 600  // 27 screens, about 4 minutes: past the default 3-minute limit
   try await fixture("reset"); try await fixture("rich")
   XCUIDevice.shared.orientation = .portrait
-  // The Desk, on a fresh install (it opens there).
-  var app=deskApp(); app.launch()
-  XCTAssertTrue(app.buttons[approve].waitForExistence(timeout:20))
-  let wide = !deskPhone(app)
-  try await uxShot("desk", app)
-  if !wide { deskColumn("working",app); try await uxShot("desk-working", app); deskColumn("ready",app); try await uxShot("desk-ready", app) }
-  deskColumn("todo",app)
-  // Start There: the step that sends a request to a session.
-  let start=app.buttons["desk-start-"+deskID("banner")]
-  if start.waitForExistence(timeout:5) {
-   reveal(start, app); start.tap()
-   if app.buttons["desk-thread-new"].waitForExistence(timeout:8) { try await uxShot("desk-start-there", app) }
-   uxDismiss(app)
-  }
-  // Change Place: the places a request can go.
-  let change=app.buttons["desk-place-"+deskID("banner")]
-  if change.waitForExistence(timeout:5) {
-   reveal(change, app); change.tap()
-   if app.buttons["desk-place-option-Geekify"].waitForExistence(timeout:8) { try await uxShot("desk-change-place", app) }
-   uxDismiss(app)
-  }
-  // A card that needs you swiped left: Silence (a phone; wide, a sideways drag scrolls the board).
-  deskColumn("working",app)
-  let card=app.descendants(matching:.any)["desk-waiting-"+deskID("questions")]
-  if card.waitForExistence(timeout:5) {
-   card.coordinate(withNormalizedOffset:CGVector(dx:0.85,dy:0.5))
-    .press(forDuration:0.05,thenDragTo:card.coordinate(withNormalizedOffset:CGVector(dx:0.6,dy:0.5)),withVelocity:.slow,thenHoldForDuration:0.1)
-   let silence=app.buttons["desk-silence-"+deskID("questions")]
-   if silence.waitForExistence(timeout:5) {
-    try await uxShot("desk-silence-swipe", app)
-    // Tapped: Undo for a few seconds, and the quiet silenced row at the foot of Needs you.
-    silence.tap()
-    if app.buttons["desk-undo-silence"].waitForExistence(timeout:5) {
-     try await Task.sleep(for:.milliseconds(400)); capture("ux-desk-silenced-undo", app)
-     let row=app.buttons["desk-silenced-row"]
-     if row.waitForExistence(timeout:5) { reveal(row, app); row.tap(); try await uxShot("desk-silenced-list", app) }
-    }
-   }
-  }
-  // The ask box, with a request typed.
-  let ask=field("desk-ask",app)
-  app.terminate(); app=deskApp(); app.launch()
-  if ask.waitForExistence(timeout:20) { ask.tap(); ask.typeText("Order more magnet blanks"); try await uxShot("desk-ask", app) }
-  // Nothing waiting: the calm Desk.
-  try await fixture("desk-empty")
-  app.terminate(); app=deskApp(); app.launch()
-  if app.staticTexts["desk-empty-todo"].waitForExistence(timeout:20) { try await uxShot("desk-calm", app) }
-  try await fixture("reset"); try await fixture("rich")
-  app.terminate()
-
-  // The session lists, on the app's own preferences (paired, as after setup).
-  app=XCUIApplication()
-  app.launchEnvironment=["CHATTERBOX_TEST_HOST":"127.0.0.1","CHATTERBOX_TEST_CODE":"123456","CHATTERBOX_TEST_PORT":fixturePort]
-  app.launch()
-  XCTAssertTrue(tab("Projects",app).waitForExistence(timeout:20)); tab("Projects",app).tap()
-  let galley=app.buttons["chat-"+deskID("Galley")]
-  XCTAssertTrue(galley.waitForExistence(timeout:15))
-  try await uxShot("projects", app)
-  if app.buttons["Connection"].exists {
-   app.buttons["Connection"].tap(); try await uxShot("menu", app)
-   // Off the menu: a tap on the title, clear of the rows under it.
-   app.windows.firstMatch.coordinate(withNormalizedOffset:CGVector(dx:0.12,dy:0.115)).tap(); sleep(1)
-  }
-  tab("Studios",app).tap()
-  if app.buttons["studio-select-studio-1"].waitForExistence(timeout:10) {
-   try await uxShot("studios", app)
-   openStudio("studio-1",app)
-   if app.images["Latest image in Coach Archie"].waitForExistence(timeout:10) || true { try await uxShot("studio-usa-archery", app) }
-   if app.buttons["studios-index"].exists { app.buttons["studios-index"].tap() }
-  }
-  tab("Chats",app).tap()
-  if tab("All",app).waitForExistence(timeout:5) { tab("All",app).tap(); try await uxShot("all-sessions", app) }
+  try await fixture("hub-spaces")
+  let app=freshApp(); app.launch()
+  // A fresh install opens on Agents.
+  XCTAssertTrue(app.staticTexts["USA Archery Agent"].waitForExistence(timeout:20))
+  let wide=min(app.windows.firstMatch.frame.width,app.windows.firstMatch.frame.height)>=600
+  try await uxShot("agents", app)
+  tab("Activity",app).tap()
+  XCTAssertTrue(activity("Working: Galley",app).waitForExistence(timeout:15))
+  try await uxShot("activity", app)
+  tab("Chatterbox",app).tap()
+  XCTAssertTrue(app.buttons["chatterbox-new-sidechat"].waitForExistence(timeout:10))
+  try await uxShot("chatterbox", app)
+  app.buttons["Connection"].firstMatch.tap(); try await uxShot("menu", app)
+  app.buttons["menu-projects"].tap(); try await uxShot("projects", app)
+  tab("Hubs",app).tap()
+  let hub=app.buttons["hub-card-PlayCase"]
+  XCTAssertTrue(hub.waitForExistence(timeout:10)); try await uxShot("hubs", app)
+  hub.tap()
+  XCTAssertTrue(app.buttons["hub-space-Product"].waitForExistence(timeout:8)); try await uxShot("hub", app)
+  tab("Chats",app).tap(); try await uxShot("chats", app)
+  showAllChats(app); try await uxShot("all-sessions", app)
+  let galley=app.buttons["chat-"+uuid("Galley")]
 
   // A working session with tool rows, a plan, a failed and passing test run, and a reply
   // with a heading, list, code and a table.
-  tab("Projects",app).tap()
-  XCTAssertTrue(galley.waitForExistence(timeout:10)); galley.tap()
+  XCTAssertTrue(galley.waitForExistence(timeout:10)); reveal(galley,app); galley.tap()
   let reply=app.staticTexts.containing(NSPredicate(format:"label CONTAINS %@","Knuth-Plass")).firstMatch
   XCTAssertTrue(reply.waitForExistence(timeout:10))
   try await uxShot("conversation", app)
@@ -4895,7 +4802,9 @@ final class HomeNavTests: XCTestCase {
   try await uxShot("conversation-top", app)
   // Session Settings, then its model menu.
   if app.buttons["Session Menu"].exists {
-   app.buttons["Session Menu"].tap(); try await uxShot("session-menu", app); app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.5)).tap()
+   app.buttons["Session Menu"].tap(); try await uxShot("session-menu", app)
+   // Off the menu: at the left, clear of its items (Archive is the last).
+   app.coordinate(withNormalizedOffset:CGVector(dx:0.05,dy:0.6)).tap(); sleep(1)
    app.buttons["chat-title"].tap(); try await uxShot("about", app)
    if app.buttons["about-settings"].waitForExistence(timeout:5) {
     app.buttons["about-settings"].tap()
@@ -4909,17 +4818,19 @@ final class HomeNavTests: XCTestCase {
    } else { uxDismiss(app) }
   }
   // An approval waiting in its session.
-  if !wide { app.navigationBars.buttons.element(boundBy:0).tap() }
+  if !wide { goBack(app) }
+  showAllChats(app)
   let sdhq=app.buttons["chat-"+uuid("SDHQ")]
   if sdhq.waitForExistence(timeout:10) {
-   sdhq.tap()
+   reveal(sdhq,app); sdhq.tap()
    if app.buttons["Allow"].waitForExistence(timeout:10) || app.buttons["approval-command"].exists { try await uxShot("approval", app) }
-   if !wide { app.navigationBars.buttons.element(boundBy:0).tap() }
+   if !wide { goBack(app) }
   }
   // Attachments: a PDF proof and a photo in a reply; comments on the photo; the message box
   // with the marked-up copy attached.
   let magnets=app.buttons["chat-"+uuid("PlayCase Magnets")]
   if magnets.waitForExistence(timeout:10) {
+   reveal(magnets,app)
    // Clear of the tab bar first: a row under it takes the tap as the bar's.
    if app.tabBars.firstMatch.exists, magnets.frame.maxY > app.tabBars.firstMatch.frame.minY - 20 { app.swipeUp(); sleep(1) }
    magnets.tap()
@@ -4943,10 +4854,10 @@ final class HomeNavTests: XCTestCase {
      }
     }
    }
-   if !wide, app.navigationBars.buttons.element(boundBy:0).exists { app.navigationBars.buttons.element(boundBy:0).tap() }
+   if !wide { goBack(app) }
   }
   // New Chat begins with the name dialog.
-  tab("Projects",app).tap()
+  tab("Chats",app).tap()
   if app.buttons["New Chat"].firstMatch.waitForExistence(timeout:5) {
    app.buttons["New Chat"].firstMatch.tap()
    if app.alerts["New Chat"].waitForExistence(timeout:5) {
@@ -4972,20 +4883,20 @@ final class HomeNavTests: XCTestCase {
   app.open(URL(string:"chatterbox://usage")!)
   if app.staticTexts.matching(NSPredicate(format:"label BEGINSWITH %@","19% left")).firstMatch.waitForExistence(timeout:8) { try await uxShot("usage", app) }
   uxDismiss(app)
-  // Light mode: the Desk and the working session.
+  // Light mode: Activity and the working session.
   try await fixture("appearance",body:["value":"light"])
   try await Task.sleep(for:.seconds(1.5))
-  deskTab(app).tap()
-  if app.buttons[approve].waitForExistence(timeout:10) { try await uxShot("desk-light", app) }
-  tab("Projects",app).tap()
+  tab("Activity",app).tap()
+  if activity("Working: Galley",app).waitForExistence(timeout:10) { try await uxShot("activity-light", app) }
+  showAllChats(app)
   if galley.waitForExistence(timeout:10) {
-   galley.tap()
+   reveal(galley,app); galley.tap()
    if reply.waitForExistence(timeout:10) { try await uxShot("conversation-light", app) }
   }
   try await fixture("appearance",body:["value":"dark"])
-  if !wide, app.navigationBars.buttons.element(boundBy:0).exists { app.navigationBars.buttons.element(boundBy:0).tap() }
+  if !wide { goBack(app) }
   // The Mac stops answering (the fixture holds every reply past the app's timeout): refresh.
-  tab("Projects",app).tap()
+  showAllChats(app)
   try await fixture("offline")
   if galley.waitForExistence(timeout:5) {
    app.swipeDown()
@@ -5024,7 +4935,7 @@ final class HomeNavTests: XCTestCase {
  func uuid(_ name: String) -> String {
   ["Tracker Trapper": "1D6B8917-B3EC-5A50-ADB6-5CE3526C15EA", "Galley": "B5BBD354-BAAF-5AB3-B7FE-3ACD63B384E2",
    "Chatterbox": "971E8582-9FFF-5D24-A2A2-AC8F6057BB63", "optimization": "2A1682A3-0390-5A12-8CA8-E0E375E1EEFE",
-   "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
+   "SDHQ": "A13D6820-B24D-575B-BF53-A51A5CFE48CF", "Coach Archie": "F982B462-68F5-509B-8E10-9946C3F0A1B1", "Loose chat": "DE705550-FFB1-5E01-980B-CDD999137340",
    "PlayCase Magnets": "CA155E08-F8EA-5578-922C-9F837067459E", "magnet-photo": "614FA2D3-393E-555B-8A8F-95D567E9B9DD",
    "playcase-hub": "44D4F38A-08B0-52A1-94A5-9F2278939653",
    "USA Archery Agent": "62715408-5421-5A4D-8B94-31FAFC704EA2",
